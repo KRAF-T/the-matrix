@@ -1,10 +1,12 @@
 # Sensor recording and replay
 
-Version 1 sessions are directories containing `session.sqlite3` and, only when
+Version 2 sessions are directories containing `session.sqlite3` and, only when
 explicitly enabled, `ground_truth.jsonl`. SQLite stores the configuration,
 calibrations, software/session metadata, command events and each version 1
-sensor contract as JSON. JPEG bytes use base64 and are never recompressed;
-measurements have SHA-256 payload checksums. SQLite transactions persist each
+sensor contract as JSON. Camera image bytes are stored in a native SQLite BLOB
+and are never recompressed; the JSON representation has an empty image field.
+The measurement checksum covers the UTF-8 JSON followed by the BLOB bytes.
+Version 1 sessions with base64 images remain readable and validatable. SQLite transactions persist each
 measurement. A new session starts incomplete, so an interruption cannot create
 a complete session accidentally. Large generated sessions should stay out of Git.
 

@@ -3,7 +3,6 @@ import argparse
 import hashlib
 import json
 import platform
-import sqlite3
 import subprocess
 import time
 import threading
@@ -32,7 +31,7 @@ def record(args):
         robot.close()
         raise ValueError('simulator configuration differs from --config')
     recorder = SessionRecorder(args.session, configuration=robot.configuration, calibrations=sensors.calibrations,
-        metadata={'git_commit': commit, 'git_tracked_files_modified': dirty, 'software_version': 'sensor-record-replay-v1',
+        metadata={'git_commit': commit, 'git_tracked_files_modified': dirty, 'software_version': 'sensor-record-replay-v2',
                   'python': platform.python_version(), 'session_id': sensors.session_id,
                   'random_seed': config.get('simulation', {}).get('random_seed')},
         ground_truth_enabled=args.ground_truth)
@@ -103,8 +102,9 @@ def record(args):
 
 def compare(left, right):
     def fingerprints(path):
-        with sqlite3.connect(f'file:{(Path(path) / "session.sqlite3").resolve()}?mode=ro', uri=True) as db:
-            return list(db.execute('SELECT sensor,sequence,acquisition,kind,sha256 FROM measurements ORDER BY acquisition,ordinal'))
+        return [(sample.metadata.sensor_id, sample.metadata.sequence, sample.metadata.acquisition_time_s,
+                 type(sample).__name__, hashlib.sha256(to_json(sample).encode()).hexdigest())
+                for sample in ReplaySensorSource(path).measurements()]
     a, b = fingerprints(left), fingerprints(right)
     return {'equal_measurements': a == b, 'left_count': len(a), 'right_count': len(b)}
 

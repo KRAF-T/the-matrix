@@ -71,6 +71,45 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(list(ReplaySensorSource(path).measurements()), [])
 
 class IntegrityTests(unittest.TestCase):
+    def test_blob_storage_and_corruption(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'session'
+            camera = CameraFrame(Metadata('cam', 0, 0., 'optical'), 'cam', 'jpeg', 1, 1, 'cal', b'\xff\xd8data\xff\xd9')
+            cal = CameraCalibration('cal', 1, 1, ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.)), 'none', (), 'world', ((1., 0., 0., 0.), (0., 1., 0., 0.), (0., 0., 1., 0.), (0., 0., 0., 1.)))
+            with SessionRecorder(path, configuration={}, calibrations={'cam': cal}) as writer:
+                writer.write(camera)
+                writer.close(complete=True)
+            with sqlite3.connect(path / 'session.sqlite3') as db:
+                self.assertEqual(db.execute('SELECT image FROM measurements').fetchone()[0], camera.image)
+                db.execute('UPDATE measurements SET image=?', (b'changed',))
+            self.assertTrue(any('checksum mismatch' in error for error in validate_session(path)))
+
+    def test_version_one_session_remains_readable(self):
+        import hashlib
+        import json
+        import sqlite3
+        from sensor_foundations.contracts import to_json
+        from sensor_session import compare
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'session'
+            sample = CameraFrame(Metadata('cam', 0, 0., 'optical'), 'cam', 'jpeg', 1, 1, 'cal', b'\xff\xd8old\xff\xd9')
+            cal = CameraCalibration('cal', 1, 1, ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.)), 'none', (), 'world', ((1., 0., 0., 0.), (0., 1., 0., 0.), (0., 0., 1., 0.), (0., 0., 0., 1.)))
+            writer = SessionRecorder(path, configuration={}, calibrations={'cam': cal})
+            writer.close(complete=True)
+            with sqlite3.connect(path / 'session.sqlite3') as db:
+                db.execute('UPDATE info SET value=? WHERE key=?', (json.dumps(1), 'format_version'))
+                payload = to_json(sample)
+                db.execute('INSERT INTO measurements(sensor,sequence,acquisition,kind,payload,sha256) VALUES (?,?,?,?,?,?)', ('cam', 0, 0., 'CameraFrame', payload, hashlib.sha256(payload.encode()).hexdigest()))
+                db.execute('UPDATE info SET value=? WHERE key=?', (json.dumps({'cam': 1}), 'measurement_counts'))
+            self.assertEqual(list(ReplaySensorSource(path).measurements()), [sample])
+            self.assertEqual(validate_session(path), [])
+            other = Path(tmp) / 'v2'
+            with SessionRecorder(other, configuration={}, calibrations={'cam': cal}) as writer:
+                writer.write(sample)
+                writer.close(complete=True)
+            self.assertTrue(compare(path, other)['equal_measurements'])
+
     def test_removed_trailing_row_is_detected(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as tmp:

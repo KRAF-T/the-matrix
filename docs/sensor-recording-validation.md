@@ -36,3 +36,14 @@ tests are skipped. The two barrier integration tests passed separately. Camera
 JPEG and calibration round trips are covered by contract tests; the live
 transport boundary was not separately instrumented to compare original bytes.
 Recording throughput and peak memory limits have not been characterized.
+
+## Preliminary storage comparison
+
+On this machine, a local SQLite microbenchmark wrote 100 copies of the camera
+team's 4624×3472 JPEG (1,106,662 bytes each), committing each row, and read and
+verified each copy. Base64 JSON occupied 147,873,792 bytes and took 0.836 s to
+write and 0.434 s to read; native BLOBs occupied 110,804,992 bytes and took
+0.290 s to write and 0.084 s to read. This is a short cached storage experiment,
+not a sustained disk benchmark or a live camera recording. Version 2 uses
+BLOBs; existing version 1 sessions remain supported. Peak memory and live
+acquisition-to-replay fidelity require the integrated 16 MP test.

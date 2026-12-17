@@ -7,13 +7,33 @@ import math
 import threading
 import sqlite3
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from .contracts import CameraCalibration, CameraFrame, ImuSample, LidarScan, WheelEncoderSample, from_json, to_json
 
 TYPES = {cls.__name__: cls for cls in (CameraFrame, ImuSample, LidarScan, WheelEncoderSample)}
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
+SUPPORTED_VERSIONS = (1, 2)
+
+
+def _digest(payload, image):
+    digest = hashlib.sha256(payload.encode('utf-8'))
+    if image is not None:
+        digest.update(image)
+    return digest.hexdigest()
+
+
+def _decode(kind, payload, image, version):
+    sample = from_json(TYPES[kind], payload)
+    if version == 2:
+        if isinstance(sample, CameraFrame):
+            if image is None or sample.image:
+                raise ValueError('invalid camera BLOB')
+            sample = replace(sample, image=image)
+        elif image is not None:
+            raise ValueError('unexpected image BLOB')
+    return sample
 
 
 def reconcile_barrier(barrier, session_id, counts, gaps, dropped_packets):
@@ -45,7 +65,7 @@ class SessionRecorder:
             CREATE TABLE info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE measurements (ordinal INTEGER PRIMARY KEY, sensor TEXT NOT NULL,
                 sequence INTEGER NOT NULL, acquisition REAL NOT NULL, kind TEXT NOT NULL,
-                payload TEXT NOT NULL, sha256 TEXT NOT NULL);
+                payload TEXT NOT NULL, sha256 TEXT NOT NULL, image BLOB);
             CREATE TABLE events (ordinal INTEGER PRIMARY KEY, kind TEXT NOT NULL,
                 acquisition REAL NOT NULL, payload TEXT NOT NULL);
         ''')
@@ -76,10 +96,11 @@ class SessionRecorder:
         if previous is not None and meta.sequence != previous + 1:
             self.gaps.append([meta.sensor_id, previous, meta.sequence])
         self.last[meta.sensor_id] = meta.sequence
-        payload = to_json(measurement)
-        digest = hashlib.sha256(payload.encode('utf-8')).hexdigest()
-        self.db.execute('INSERT INTO measurements(sensor,sequence,acquisition,kind,payload,sha256) VALUES (?,?,?,?,?,?)',
-                        (meta.sensor_id, meta.sequence, meta.acquisition_time_s, kind, payload, digest))
+        image = measurement.image if isinstance(measurement, CameraFrame) else None
+        payload = to_json(replace(measurement, image=b'') if image is not None else measurement)
+        digest = _digest(payload, image)
+        self.db.execute('INSERT INTO measurements(sensor,sequence,acquisition,kind,payload,sha256,image) VALUES (?,?,?,?,?,?,?)',
+                        (meta.sensor_id, meta.sequence, meta.acquisition_time_s, kind, payload, digest, image))
         # Commit each measurement so a process interruption retains prior samples.
         self.db.commit()
         self.counts[meta.sensor_id] = self.counts.get(meta.sensor_id, 0) + 1
@@ -128,8 +149,9 @@ class ReplaySensorSource:
         self.path = Path(path) / 'session.sqlite3'
         with sqlite3.connect(f'file:{self.path.resolve()}?mode=ro', uri=True) as db:
             info = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM info')}
-        if info.get('format_version') != FORMAT_VERSION:
+        if info.get('format_version') not in SUPPORTED_VERSIONS:
             raise ValueError('unsupported session format')
+        self.version = info['format_version']
         self.calibrations = {key: from_json(CameraCalibration, json.dumps(value))
                              for key, value in info['calibrations'].items()}
         self.mode, self.speed = mode, speed
@@ -141,7 +163,8 @@ class ReplaySensorSource:
         with sqlite3.connect(f'file:{self.path.resolve()}?mode=ro', uri=True) as db:
             first = None
             origin = None
-            for sensor, stamp, kind, payload in db.execute('SELECT sensor,acquisition,kind,payload FROM measurements ORDER BY acquisition,ordinal'):
+            image_column = 'image' if self.version == 2 else 'NULL'
+            for sensor, stamp, kind, payload, image in db.execute(f'SELECT sensor,acquisition,kind,payload,{image_column} FROM measurements ORDER BY acquisition,ordinal'):
                 if self._closed.is_set():
                     break
                 if self.sensors is not None and sensor not in self.sensors:
@@ -154,7 +177,7 @@ class ReplaySensorSource:
                     delay = origin + (stamp - first) / self.speed - time.monotonic()
                     if delay > 0 and self._closed.wait(delay):
                         break
-                yield from_json(TYPES[kind], payload)
+                yield _decode(kind, payload, image, self.version)
 
     def close(self):
         self._closed.set()
@@ -174,8 +197,10 @@ def validate_session(path):
         if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
             errors.append('SQLite integrity check failed')
         info = {k: json.loads(v) for k, v in db.execute('SELECT key,value FROM info')}
-        if info.get('format_version') != FORMAT_VERSION:
+        version = info.get('format_version')
+        if version not in SUPPORTED_VERSIONS:
             errors.append('unsupported format version')
+            return errors
         if info.get('status') != 'complete':
             errors.append('session is incomplete')
         barrier = info.get('completion_barrier')
@@ -189,11 +214,12 @@ def validate_session(path):
         if info.get('measurement_counts') is not None and actual_counts != info['measurement_counts']:
             errors.append('measurement counts differ from completion snapshot')
         last = {}
-        for ordinal, sensor, sequence, stamp, kind, payload, digest in db.execute('SELECT ordinal,sensor,sequence,acquisition,kind,payload,sha256 FROM measurements ORDER BY ordinal'):
+        image_column = 'image' if version == 2 else 'NULL'
+        for ordinal, sensor, sequence, stamp, kind, payload, digest, image in db.execute(f'SELECT ordinal,sensor,sequence,acquisition,kind,payload,sha256,{image_column} FROM measurements ORDER BY ordinal'):
             try:
-                if hashlib.sha256(payload.encode('utf-8')).hexdigest() != digest:
+                if _digest(payload, image) != digest:
                     raise ValueError('checksum mismatch')
-                sample = from_json(TYPES[kind], payload)
+                sample = _decode(kind, payload, image, version)
                 if (sample.metadata.sensor_id, sample.metadata.sequence, sample.metadata.acquisition_time_s) != (sensor, sequence, stamp):
                     raise ValueError('index differs from payload')
                 if barrier is not None and sample.metadata.session_id != barrier['session_id']:
