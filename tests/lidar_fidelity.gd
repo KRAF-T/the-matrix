@@ -54,6 +54,23 @@ func run() -> void:
 	assert(translated.distances_m[449] < static_scan.distances_m[449] - .08)
 	assert(moving.distances_m[449] < static_scan.distances_m[449] - .08)
 	assert(absf(rotated.distances_m[40] - static_scan.distances_m[40]) > .01)
+	# A narrow target crosses the rear-facing ray while the turn is in progress.
+	# Compare with the same target held at its initial position.
+	reset_scan(ideal)
+	wall.set_meta("lidar_size", Vector3(.01, .2, .1))
+	wall.position = Vector3(-.015, .39, 1.0)
+	for tick in range(1, 13):
+		arena.acquire_physical_lidar(float(tick) / 120.0)
+	var held: Dictionary = arena.lidar_samples[0]
+	reset_scan(ideal)
+	for tick in range(1, 13):
+		var t := float(tick) / 120.0
+		wall.position = Vector3(-.015 + .3 * t, .39, 1.0)
+		arena.acquire_physical_lidar(t)
+	var crossing: Dictionary = arena.lidar_samples[0]
+	assert(held.distances_m[225] == 0.0)
+	assert(absf(crossing.distances_m[225] - .95) < .001)
+	wall.set_meta("lidar_size", Vector3(2.0, .2, .1))
 	var degraded := {"measurement_hz": 4500.0, "distance_noise_m": .03, "missing_probability": .2, "spurious_probability": .02, "blind_sectors_rad": [[0.0, .4]]}
 	var noisy := acquire(degraded, "static", 42)
 	var repeated := acquire(degraded, "static", 42)
