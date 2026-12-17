@@ -17,6 +17,7 @@ var wheel_order: Array = CANONICAL_WHEELS.duplicate()
 var chassis_dimensions := Vector3(0.280, 0.22, 0.300)
 var gripper_config: Dictionary = {}
 var camera_resolution := Vector2i(640, 360)
+var camera_settings_by_id: Dictionary = {}
 var wheel_radius := 0.042
 var wheel_half_track := 0.1215
 var wheel_half_wheelbase := 0.092
@@ -223,7 +224,20 @@ func _ready() -> void:
 		sensor_scheduler.configure("lidar_delivery", lidar_hz, sensor_lidar_enabled)
 		var camera_settings: Dictionary = settings.get("cameras", {})
 		for camera_id in ["central", "lateral", "robot"]:
-			var entry: Dictionary = camera_settings.get(camera_id, {})
+			var entry: Dictionary = camera_settings.get(camera_id, {}).duplicate(true)
+			var dimensions: Variant = entry.get("resolution_px", [camera_resolution.x, camera_resolution.y])
+			var default_fov: float = [76.0, 73.0, 66.0][["central", "lateral", "robot"].find(camera_id)]
+			var fov := float(entry.get("fov_deg", default_fov))
+			var quality := float(entry.get("jpeg_quality", 0.85))
+			if not dimensions is Array or dimensions.size() != 2 or int(dimensions[0]) < 16 or int(dimensions[1]) < 16 or int(dimensions[0]) > 8192 or int(dimensions[1]) > 8192 or fov <= 1.0 or fov >= 179.0 or quality < 0.0 or quality > 1.0:
+				push_error("Invalid camera configuration for " + camera_id)
+				get_tree().quit(1)
+				return
+			entry["resolution_px"] = dimensions
+			entry["fov_deg"] = fov
+			entry["jpeg_quality"] = quality
+			entry["calibration_suffix"] = "" if is_equal_approx(fov, default_fov) else "_f%.6f" % fov
+			camera_settings_by_id[camera_id] = entry
 			var frequency := int(entry.get("hz", 0))
 			if frequency <= 0 or frequency > tick_hz:
 				push_error("Invalid camera frequency for " + camera_id)
@@ -253,6 +267,9 @@ func _ready() -> void:
 	if sensor_mode:
 		imu_model.reset(robot.global_transform)
 	build_cameras()
+	if sensor_mode:
+		for i in range(1, 4):
+			cameras[i].fov = float(camera_settings_by_id[CAMERA_IDS[i]].fov_deg)
 
 	var show_hud := true
 	for arg in OS.get_cmdline_user_args():
@@ -324,7 +341,7 @@ func _ready() -> void:
 		add_child(stream)
 		var error := stream.start(stream_port, get_world_3d(), cameras.slice(1, 4),
 			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled or sensor_mode else Callable(),
-			get_match_time if match_mode else Callable(), sensor_mode, CAMERA_IDS.slice(1, 4), sensor_session_id, camera_resolution)
+			get_match_time if match_mode else Callable(), sensor_mode, CAMERA_IDS.slice(1, 4), sensor_session_id, camera_resolution, camera_settings_by_id)
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
@@ -561,12 +578,14 @@ func evaluation_state() -> Dictionary:
 
 func sensor_calibrations() -> Dictionary:
 	var result := {}
-	var width := camera_resolution.x
-	var height := camera_resolution.y
 	var godot_to_standard := Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0))
 	var optical_to_godot := Basis(Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, -1))
 	for i in range(1, 4):
 		var camera: Camera3D = cameras[i]
+		var id: String = CAMERA_IDS[i]
+		var dimensions: Array = camera_settings_by_id.get(id, {}).get("resolution_px", [camera_resolution.x, camera_resolution.y])
+		var width: int = int(dimensions[0])
+		var height: int = int(dimensions[1])
 		var transform := camera.global_transform
 		var parent := "world"
 		if i == 3:
@@ -575,8 +594,7 @@ func sensor_calibrations() -> Dictionary:
 		var rotation := godot_to_standard * transform.basis * optical_to_godot
 		var translation := godot_to_standard * transform.origin
 		var focal := float(height) / (2.0 * tan(deg_to_rad(camera.fov) / 2.0))
-		var id: String = CAMERA_IDS[i]
-		result[id] = {"calibration_id": "sim_%s_%dx%d_v1" % [id, width, height], "width": width, "height": height,
+		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [id, width, height, camera_settings_by_id.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
 			"intrinsic_matrix": [[focal, 0, width / 2.0], [0, focal, height / 2.0], [0, 0, 1]],
 			"distortion_model": "none", "distortion_coefficients": [], "parent_frame": parent,
 			"parent_from_optical": [[rotation.x.x, rotation.y.x, rotation.z.x, translation.x],

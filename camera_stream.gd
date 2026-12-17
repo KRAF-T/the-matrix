@@ -33,15 +33,17 @@ var delivered_sequence := -1
 var capture_sequences := {}
 var stream_camera_ids: Array = []
 var session_id := ""
+var camera_settings: Dictionary = {}
 
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
-		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360)) -> Error:
+		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}) -> Error:
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
 	frame_size = resolution
+	camera_settings = per_camera
 	physics_capture = scheduled_capture
 	stream_camera_ids = camera_ids if not camera_ids.is_empty() else ["central", "lateral", "robot"]
 	session_id = session
@@ -51,8 +53,8 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 	live_time = live_clock
 	samples_per_frame = SENSOR_SAMPLES if sensor_effects else 1
 	for _sample in range(samples_per_frame):
-		for source in sources:
-			add_capture_viewport(world, source)
+		for camera_index in range(sources.size()):
+			add_capture_viewport(world, sources[camera_index], camera_index)
 	if sensor_effects:
 		for camera_index in range(sources.size()):
 			add_sensor_output(camera_index)
@@ -64,10 +66,11 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 	return OK
 
 
-func add_capture_viewport(world: World3D, source: Camera3D) -> void:
+func add_capture_viewport(world: World3D, source: Camera3D, camera_index: int) -> void:
 	var viewport := SubViewport.new()
 	viewport.world_3d = world
-	viewport.size = frame_size
+	var dimensions: Array = camera_settings.get(stream_camera_ids[camera_index], {}).get("resolution_px", [frame_size.x, frame_size.y])
+	viewport.size = Vector2i(int(dimensions[0]), int(dimensions[1]))
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
 	var camera := Camera3D.new()
@@ -221,7 +224,7 @@ func collect_versioned_frame() -> void:
 		var id: String = stream_camera_ids[index]
 		if not id in capture_sequences:
 			continue
-		var jpeg := viewports[index].get_texture().get_image().save_jpg_to_buffer(JPEG_QUALITY)
+		var jpeg := viewports[index].get_texture().get_image().save_jpg_to_buffer(float(camera_settings.get(id, {}).get("jpeg_quality", JPEG_QUALITY)))
 		if jpeg.is_empty():
 			push_error("Échec du rendu d'une caméra.")
 			return
@@ -230,8 +233,8 @@ func collect_versioned_frame() -> void:
 			"frame_id": "camera_" + id, "acquisition_time_s": capture_time,
 			"acquisition_monotonic_us": capture_monotonic_us, "valid": true,
 			"schema_version": 1, "session_id": session_id,
-			"calibration_id": "sim_%s_%dx%d_v1" % [id, frame_size.x, frame_size.y], "encoding": "jpeg",
-			"width": frame_size.x, "height": frame_size.y, "payload_size": jpeg.size()})
+			"calibration_id": "sim_%s_%dx%d_v1%s" % [id, viewports[index].size.x, viewports[index].size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
+			"width": viewports[index].size.x, "height": viewports[index].size.y, "payload_size": jpeg.size()})
 	var scan: Dictionary = captured_lidar
 	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": frame_id,
 		"acquisition_time_s": capture_time, "acquisition_monotonic_us": capture_monotonic_us,
