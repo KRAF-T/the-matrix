@@ -68,7 +68,7 @@ func handle(line: String) -> void:
 				else:
 					arena.remote_drive = Vector3(clampf(float(right), -1, 1),
 						clampf(float(forward), -1, 1), clampf(float(turn), -1, 1))
-					arena.remote_deadline = Time.get_ticks_msec() / 1000.0 + 0.5
+					arena.remote_deadline = (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
 			"gripper":
 				if not arena.match_started or arena.match_ended:
 					error = "match inactif"
@@ -86,6 +86,12 @@ func handle(line: String) -> void:
 				arena.remote_deadline = 0.0
 			"status":
 				pass
+			"evaluation":
+				if not arena.evaluation_enabled:
+					error = "evaluation disabled"
+			"calibrations":
+				if not arena.sensor_mode:
+					error = "sensor mode disabled"
 			"encoder_samples":
 				if not arena.sensor_mode:
 					error = "sensor mode disabled"
@@ -110,6 +116,11 @@ func handle(line: String) -> void:
 	}
 	if arena.sensor_mode or (parsed is Dictionary and parsed.get("sensor_only", false) == true):
 		response.erase("odometry")
+	if parsed is Dictionary and parsed.get("action", "") == "evaluation" and error.is_empty():
+		response["evaluation"] = arena.evaluation_state()
+	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
+		response["calibrations"] = arena.sensor_calibrations()
+		response["session_id"] = arena.sensor_session_id
 	if parsed is Dictionary and parsed.get("action", "") == "encoder_samples" and error.is_empty():
 		# Snapshot and consume: bounded queue drops oldest samples when the client lags.
 		response["encoder_samples"] = arena.encoder_samples.duplicate(true)

@@ -1,0 +1,33 @@
+{
+  "physical_provisional": {
+    "provenance": "Existing simulator constants and mesh placements; not validated hardware measurements.",
+    "wheel_radius_m": 0.042,
+    "mecanum_lever_m": 0.2135,
+    "wheel_order": [
+      "front_left",
+      "rear_left",
+      "front_right",
+      "rear_right"
+    ],
+    "robot_camera_godot_m": [
+      0.0,
+      0.226,
+      -0.103
+    ],
+    "lidar_height_m": 0.39
+  },
+  "simulation": {
+    "physics_hz": 120,
+    "camera_hz": 30,
+    "cameras_enabled": true,
+    "encoder_hz": 100,
+    "encoders_enabled": true,
+    "encoder_ticks_per_revolution": 1024,
+    "lidar_hz": 10,
+    "camera_resolution_px": [
+      640,
+      360
+    ],
+    "random_seed": 0
+  }
+}

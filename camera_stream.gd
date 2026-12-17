@@ -25,14 +25,19 @@ var capture_time := 0.0
 var captured_lidar: Dictionary
 var pending := PackedByteArray()
 var sent := 0
+var physics_capture := false
+var latest_packet := PackedByteArray()
+var latest_sequence := -1
+var delivered_sequence := -1
 
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
-		live_clock := Callable()) -> Error:
+		live_clock := Callable(), scheduled_capture := false) -> Error:
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
+	physics_capture = scheduled_capture
 	sources = source_cameras
 	seek = set_simulation_time
 	get_lidar = lidar_callback
@@ -94,6 +99,7 @@ func _process(_delta: float) -> void:
 		peer = server.take_connection()
 		peer.set_no_delay(true)
 		frame_id = 0
+		delivered_sequence = -1
 		next_frame_usec = Time.get_ticks_usec()
 
 	if peer.poll() != OK or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
@@ -101,6 +107,12 @@ func _process(_delta: float) -> void:
 		return
 	if not pending.is_empty():
 		send_pending()
+		return
+	if physics_capture:
+		if latest_sequence > delivered_sequence and not latest_packet.is_empty():
+			pending = latest_packet
+			delivered_sequence = latest_sequence
+			send_pending()
 		return
 	var now := Time.get_ticks_usec()
 	if capturing or now < next_frame_usec:
@@ -127,6 +139,19 @@ func _process(_delta: float) -> void:
 	capturing = true
 	next_frame_usec = maxi(now, next_frame_usec + roundi(1_000_000.0 / FPS))
 	# Les sous-vues restent capturables quand une autre fenêtre masque Godot.
+	RenderingServer.force_draw(false)
+
+
+func acquire_physics(time: float, sequence: int) -> void:
+	# Skip a scheduled observation if rendering is still busy. Never synthesize frames.
+	if not physics_capture or capturing or DisplayServer.get_name() == "headless":
+		return
+	frame_id = sequence
+	capture_time = time
+	if get_lidar.is_valid():
+		captured_lidar = get_lidar.call().duplicate(true)
+	arm_capture(0)
+	capturing = true
 	RenderingServer.force_draw(false)
 
 
@@ -166,9 +191,13 @@ func collect_frame() -> void:
 		packet.put_u32(distances.size())
 		for distance in distances:
 			packet.put_float(distance)
-	pending = packet.data_array
-	frame_id += 1
-	send_pending()
+	if physics_capture:
+		latest_packet = packet.data_array
+		latest_sequence = frame_id
+	else:
+		pending = packet.data_array
+		frame_id += 1
+		send_pending()
 
 
 func send_pending() -> void:
@@ -183,7 +212,8 @@ func send_pending() -> void:
 
 
 func disconnect_client() -> void:
-	peer.disconnect_from_host()
+	if peer != null:
+		peer.disconnect_from_host()
 	peer = null
 	pending.clear()
 	sent = 0

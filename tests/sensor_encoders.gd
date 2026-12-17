@@ -6,6 +6,13 @@ func _initialize() -> void:
 func run() -> void:
 	var arena = load("res://main.tscn").instantiate()
 	root.add_child(arena)
+	var calibrations: Dictionary = arena.sensor_calibrations()
+	assert(calibrations.size() == 3)
+	var robot_cal: Dictionary = calibrations.robot
+	var expected_focal: float = 360.0 / (2.0 * tan(deg_to_rad(arena.cameras[3].fov) / 2.0))
+	assert(absf(robot_cal.intrinsic_matrix[0][0] - expected_focal) < 0.0001)
+	assert(robot_cal.parent_frame == "robot_base")
+	assert(calibrations.central.parent_frame == "world")
 	arena.match_started = true
 	arena.remote_drive = Vector3(0, 1, 0)
 	arena.remote_deadline = Time.get_ticks_msec() / 1000.0 + 10.0

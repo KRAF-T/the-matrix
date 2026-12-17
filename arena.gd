@@ -55,20 +55,43 @@ var remote_drive := Vector3.ZERO
 var remote_deadline := 0.0
 # Optional sensor foundation mode uses an explicit 120 Hz physics timeline.
 var sensor_mode := false
+var evaluation_enabled := false
 var sensor_scheduler
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
 var sensor_session_id := ""
-const ENCODER_TICKS_PER_REVOLUTION := 1024
+var encoder_ticks_per_revolution := 1024
 const ENCODER_QUEUE_LIMIT := 512
 
 
 func _ready() -> void:
 	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
+	evaluation_enabled = sensor_mode and "--evaluation" in OS.get_cmdline_user_args()
 	if sensor_mode:
-		Engine.physics_ticks_per_second = 120
-		sensor_scheduler = preload("res://sensor_scheduler.gd").new(120)
-		sensor_scheduler.configure("wheel_encoders", 100)
+		var config: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://sensor_config.json"))
+		if not config is Dictionary or not config.get("simulation") is Dictionary:
+			push_error("Invalid sensor configuration")
+			get_tree().quit(1)
+			return
+		var settings: Dictionary = config.simulation
+		seed(int(settings.get("random_seed", 0)))
+		var resolution: Variant = settings.get("camera_resolution_px", [])
+		if not resolution is Array or resolution.size() != 2 or int(resolution[0]) != 640 or int(resolution[1]) != 360:
+			push_error("Only 640x360 camera resolution is supported")
+			get_tree().quit(1)
+			return
+		var tick_hz := int(settings.get("physics_hz", 0))
+		var camera_hz := int(settings.get("camera_hz", 0))
+		var encoder_hz := int(settings.get("encoder_hz", 0))
+		encoder_ticks_per_revolution = int(settings.get("encoder_ticks_per_revolution", 0))
+		if tick_hz <= 0 or camera_hz <= 0 or camera_hz > tick_hz or encoder_hz <= 0 or encoder_hz > tick_hz or encoder_ticks_per_revolution <= 0 or int(settings.get("lidar_hz", 0)) != 10:
+			push_error("Unsupported sensor configuration")
+			get_tree().quit(1)
+			return
+		Engine.physics_ticks_per_second = tick_hz
+		sensor_scheduler = preload("res://sensor_scheduler.gd").new(tick_hz)
+		sensor_scheduler.configure("wheel_encoders", encoder_hz, bool(settings.get("encoders_enabled", true)))
+		sensor_scheduler.configure("cameras", camera_hz, bool(settings.get("cameras_enabled", true)))
 		sensor_session_id = "%s-%s" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
 	physics_mode = "--physics" in OS.get_cmdline_user_args()
 	match_mode = "--match" in OS.get_cmdline_user_args() or sensor_mode
@@ -150,7 +173,7 @@ func _ready() -> void:
 		add_child(stream)
 		var error := stream.start(stream_port, get_world_3d(), cameras.slice(1, 4),
 			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled else Callable(),
-			get_match_time if match_mode else Callable())
+			get_match_time if match_mode else Callable(), sensor_mode)
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
@@ -356,6 +379,44 @@ func get_lidar_scan() -> Dictionary:
 	return {"distances": lidar_scan, "time": last_lidar_time}
 
 
+func evaluation_state() -> Dictionary:
+	var stone_states: Array[Dictionary] = []
+	for stone in stones:
+		stone_states.append({"position_godot_m": [stone.global_position.x, stone.global_position.y, stone.global_position.z],
+			"rotation_godot_rad": [stone.global_rotation.x, stone.global_rotation.y, stone.global_rotation.z]})
+	return {"time_s": simulation_time,
+		"robot_position_godot_m": [robot.global_position.x, robot.global_position.y, robot.global_position.z],
+		"robot_rotation_godot_rad": [robot.global_rotation.x, robot.global_rotation.y, robot.global_rotation.z],
+		"opponent_position_godot_m": [other_robot.global_position.x, other_robot.global_position.y, other_robot.global_position.z],
+		"stones": stone_states}
+
+
+func sensor_calibrations() -> Dictionary:
+	var result := {}
+	var width := 640
+	var height := 360
+	var godot_to_standard := Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0))
+	var optical_to_godot := Basis(Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, -1))
+	for i in range(1, 4):
+		var camera: Camera3D = cameras[i]
+		var transform := camera.global_transform
+		var parent := "world"
+		if i == 3:
+			transform = robot.global_transform.affine_inverse() * transform
+			parent = "robot_base"
+		var rotation := godot_to_standard * transform.basis * optical_to_godot
+		var translation := godot_to_standard * transform.origin
+		var focal := float(height) / (2.0 * tan(deg_to_rad(camera.fov) / 2.0))
+		var id: String = CAMERA_IDS[i]
+		result[id] = {"calibration_id": "sim_%s_v1" % id, "width": width, "height": height,
+			"intrinsic_matrix": [[focal, 0, width / 2.0], [0, focal, height / 2.0], [0, 0, 1]],
+			"distortion_model": "none", "distortion_coefficients": [], "parent_frame": parent,
+			"parent_from_optical": [[rotation.x.x, rotation.y.x, rotation.z.x, translation.x],
+				[rotation.x.y, rotation.y.y, rotation.z.y, translation.y],
+				[rotation.x.z, rotation.y.z, rotation.z.z, translation.z], [0, 0, 0, 1]]}
+	return result
+
+
 func update_lidar(time: float) -> void:
 	if not lidar_enabled:
 		return
@@ -520,15 +581,19 @@ func _physics_process(delta: float) -> void:
 	update_lidar(simulation_time)
 	if sensor_mode:
 		for sample in sensor_scheduler.advance():
+			if sample.sensor_id == "cameras":
+				if stream != null:
+					stream.acquire_physics(simulation_time, sample.sequence)
+				continue
 			var ticks: Array[int] = []
 			for angle in encoder_angles:
-				ticks.append(roundi(angle / TAU * ENCODER_TICKS_PER_REVOLUTION))
+				ticks.append(roundi(angle / TAU * encoder_ticks_per_revolution))
 			encoder_samples.append({
 				"metadata": {"sensor_id": sample.sensor_id, "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "robot_base",
 					"valid": true, "schema_version": 1, "session_id": sensor_session_id},
 				"wheel_ids": ["front_left", "rear_left", "front_right", "rear_right"],
-				"cumulative_ticks": ticks, "ticks_per_revolution": ENCODER_TICKS_PER_REVOLUTION})
+				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution})
 			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
 				encoder_samples.pop_front()
 
@@ -556,7 +621,8 @@ func drive_robot(delta: float) -> void:
 	var forward := float(Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S))
 	var right := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	if match_mode:
-		var drive := remote_drive if Time.get_ticks_msec() / 1000.0 < remote_deadline else Vector3.ZERO
+		var command_time := simulation_time if sensor_mode else Time.get_ticks_msec() / 1000.0
+		var drive := remote_drive if command_time < remote_deadline else Vector3.ZERO
 		right = drive.x
 		forward = drive.y
 		turn = drive.z

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 """Receive synchronized camera images from the local Eurobot simulator."""
 
 import argparse
