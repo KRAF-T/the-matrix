@@ -68,6 +68,19 @@ class WheelEncoderSample:
 
 
 @dataclass(frozen=True)
+class ImuSample:
+    metadata: Metadata
+    angular_velocity_rad_s: tuple[float, float, float]
+    specific_force_m_s2: tuple[float, float, float]
+
+    def __post_init__(self):
+        import math
+        if (len(self.angular_velocity_rad_s) != 3 or len(self.specific_force_m_s2) != 3
+                or not all(math.isfinite(value) for value in self.angular_velocity_rad_s + self.specific_force_m_s2)):
+            raise ValueError("invalid IMU sample")
+
+
+@dataclass(frozen=True)
 class LidarScan:
     metadata: Metadata
     scan_id: int
@@ -116,7 +129,7 @@ def from_json(cls, payload: str):
         value["metadata"] = Metadata(**value["metadata"])
     if cls is CameraFrame:
         value["image"] = base64.b64decode(value["image"]["base64"], validate=True)
-    for key in ("wheel_ids", "cumulative_ticks", "distances_m", "point_time_offsets_s", "valid_points", "intensity", "distortion_coefficients"):
+    for key in ("wheel_ids", "cumulative_ticks", "distances_m", "point_time_offsets_s", "valid_points", "intensity", "distortion_coefficients", "angular_velocity_rad_s", "specific_force_m_s2"):
         if key in value and value[key] is not None:
             value[key] = tuple(value[key])
     for key in ("intrinsic_matrix", "parent_from_optical"):

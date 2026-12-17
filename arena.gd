@@ -73,6 +73,11 @@ var evaluation_last_gripper_status := ""
 var sensor_scheduler
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
+var imu_samples: Array[Dictionary] = []
+var imu_model
+var imu_mount_config: Dictionary = {}
+var imu_gravity := 9.8
+var imu_current := {}
 var sensor_session_id := ""
 var encoder_ticks_per_revolution := 1024
 const ENCODER_QUEUE_LIMIT := 512
@@ -107,16 +112,31 @@ func _ready() -> void:
 			return
 		var tick_hz := int(settings.get("physics_hz", 0))
 		var encoder_hz := int(settings.get("encoder_hz", 0))
+		var imu_hz := int(settings.get("imu_hz", 0))
 		lidar_hz = int(settings.get("lidar_hz", 0))
 		sensor_lidar_enabled = bool(settings.get("lidar_enabled", true))
 		encoder_ticks_per_revolution = int(settings.get("encoder_ticks_per_revolution", 0))
-		if tick_hz <= 0 or encoder_hz <= 0 or encoder_hz > tick_hz or encoder_ticks_per_revolution <= 0 or lidar_hz <= 0 or lidar_hz > tick_hz:
+		if tick_hz <= 0 or imu_hz <= 0 or imu_hz > tick_hz or encoder_hz <= 0 or encoder_hz > tick_hz or encoder_ticks_per_revolution <= 0 or lidar_hz <= 0 or lidar_hz > tick_hz:
 			push_error("Unsupported sensor configuration")
 			get_tree().quit(1)
 			return
 		Engine.physics_ticks_per_second = tick_hz
 		sensor_scheduler = preload("res://sensor_scheduler.gd").new(tick_hz)
 		sensor_scheduler.configure("wheel_encoders", encoder_hz, bool(settings.get("encoders_enabled", true)))
+		sensor_scheduler.configure("imu", imu_hz, bool(settings.get("imu_enabled", true)))
+		var mount: Dictionary = physical.get("imu_mount", {})
+		var position := configured_camera_vector(mount, "position_robot_base_m", Vector3.ZERO)
+		var rpy := configured_camera_vector(mount, "rpy_robot_base_rad", Vector3.ZERO)
+		imu_mount_config = {"parent_frame": "robot_base", "frame_id": "imu",
+			"position_m": [position.x, position.y, position.z], "rpy_rad": [rpy.x, rpy.y, rpy.z]}
+		var gravity := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+		imu_gravity = gravity
+		if gravity <= 0:
+			push_error("Invalid IMU gravity")
+			get_tree().quit(1)
+			return
+		imu_model = preload("res://imu.gd").new()
+		imu_model.configure(position, rpy, gravity)
 		sensor_scheduler.configure("lidar_delivery", lidar_hz, sensor_lidar_enabled)
 		var camera_settings: Dictionary = settings.get("cameras", {})
 		for camera_id in ["central", "lateral", "robot"]:
@@ -147,6 +167,8 @@ func _ready() -> void:
 		robot.rotation.y = PI / 2.0
 	else:
 		update_robot(0.0)
+	if sensor_mode:
+		imu_model.reset(robot.global_transform)
 	build_cameras()
 
 	var show_hud := true
@@ -648,9 +670,22 @@ func _physics_process(delta: float) -> void:
 				evaluation_events.pop_front()
 	update_lidar(simulation_time)
 	if sensor_mode:
+		imu_current = imu_model.advance(robot.global_transform, delta)
 		var camera_samples := {}
 		var send_lidar := false
 		for sample in sensor_scheduler.advance():
+			if sample.sensor_id == "imu":
+				var angular: Vector3 = imu_current.angular_velocity_rad_s
+				var force: Vector3 = imu_current.specific_force_m_s2
+				imu_samples.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence,
+					"acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true,
+					"schema_version": 1, "session_id": sensor_session_id,
+					"acquisition_monotonic_us": Time.get_ticks_usec()},
+					"angular_velocity_rad_s": [angular.x, angular.y, angular.z],
+					"specific_force_m_s2": [force.x, force.y, force.z]})
+				if imu_samples.size() > ENCODER_QUEUE_LIMIT:
+					imu_samples.pop_front()
+				continue
 			if sample.sensor_id == "lidar_delivery":
 				send_lidar = true
 				continue

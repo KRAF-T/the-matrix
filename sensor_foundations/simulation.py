@@ -10,7 +10,7 @@ import math
 import time
 import threading
 import queue
-from .contracts import (RobotCommand, WheelEncoderSample, CameraCalibration, CameraFrame, LidarScan, Metadata, from_json)
+from .contracts import (RobotCommand, WheelEncoderSample, CameraCalibration, CameraFrame, LidarScan, Metadata, ImuSample, from_json)
 
 
 class SimulationConnection:
@@ -55,12 +55,19 @@ class SimulationConnection:
     def calibrations(self):
         data = self.request("calibrations")
         self.lidar_hz = data.get("lidar_hz", 10)
+        self.imu_mount = data.get("imu_mount")
+        self.gravity_m_s2 = data.get("gravity_m_s2")
         return data["session_id"], {name: from_json(CameraCalibration, json.dumps(value))
                                     for name, value in data["calibrations"].items()}
 
     def encoder_samples(self):
         response = self.request("encoder_samples")
         return [from_json(WheelEncoderSample, json.dumps(item)) for item in response["encoder_samples"]]
+
+    def sensor_samples(self):
+        response = self.request("sensor_samples")
+        return ([from_json(WheelEncoderSample, json.dumps(item)) for item in response["encoder_samples"]]
+                + [from_json(ImuSample, json.dumps(item)) for item in response["imu_samples"]])
 
     def close(self):
         try:
@@ -154,7 +161,7 @@ class SimulationSensorSource:
         while not self._stop.is_set():
             now = time.monotonic()
             if now >= next_poll:
-                yield from self.connection.encoder_samples()
+                yield from self.connection.sensor_samples()
                 next_poll = time.monotonic() + self.poll_interval
             try:
                 frame = self._queue.get(timeout=max(0.0, next_poll - time.monotonic()))

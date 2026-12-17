@@ -1,17 +1,23 @@
 import math
 import unittest
-from sensor_foundations.contracts import (Metadata, CameraFrame, WheelEncoderSample, LidarScan, to_json, from_json)
+from sensor_foundations.contracts import (Metadata, CameraFrame, WheelEncoderSample, LidarScan, ImuSample, to_json, from_json)
 from sensor_foundations.frames import (godot_to_robot_vector, robot_to_godot_vector, camera_optical_to_godot_vector, godot_to_camera_optical_vector, transform_xy, inverse_transform_xy)
 
 
 class ContractsTest(unittest.TestCase):
     def test_roundtrip(self):
         m = Metadata('sensor', 2, 1.0, 'robot_base', session_id='session')
-        samples = [CameraFrame(m, 'robot', 'jpeg', 640, 360, 'c1', b'\x00\xff'),
+        samples = [ImuSample(m, (0., 0., 1.), (0., 0., 9.8)),
+                   CameraFrame(m, 'robot', 'jpeg', 640, 360, 'c1', b'\x00\xff'),
                    WheelEncoderSample(m, ('fl', 'rl'), (12, -3), 1024),
                    LidarScan(m, 2, .9, 1., (1., 0.), 0., .1, (0., .05), .02, 12., (True, False))]
         for sample in samples:
             self.assertEqual(from_json(type(sample), to_json(sample)), sample)
+
+    def test_imu_contract_has_no_ground_truth_pose(self):
+        import json
+        sample = ImuSample(Metadata('imu', 0, 0., 'imu'), (0., 0., 0.), (0., 0., 9.8))
+        self.assertEqual(set(json.loads(to_json(sample))), {'metadata', 'angular_velocity_rad_s', 'specific_force_m_s2'})
 
     def test_invalid_version(self):
         with self.assertRaises(ValueError):

@@ -35,8 +35,12 @@ class LifecycleTest(unittest.TestCase):
         # Headless rendering never emits images. Encoder acquisition must continue.
         source = SimulationSensorSource(first, poll_interval=.02)
         measurements = source.measurements()
-        samples = [next(measurements) for _ in range(5)]
-        self.assertTrue(all(sample.metadata.sensor_id == 'wheel_encoders' for sample in samples))
+        samples = [next(measurements) for _ in range(20)]
+        self.assertEqual({sample.metadata.sensor_id for sample in samples}, {'wheel_encoders', 'imu'})
+        self.assertTrue(all(sample.metadata.frame_id == 'imu' for sample in samples if sample.metadata.sensor_id == 'imu'))
+        imu = next(sample for sample in samples if sample.metadata.sensor_id == 'imu')
+        self.assertAlmostEqual(imu.specific_force_m_s2[2], first.gravity_m_s2, places=2)
+        self.assertEqual(imu.metadata.session_id, session)
         source.close()
         first.send(RobotCommand(forward=.5))
         time.sleep(.2)
@@ -56,6 +60,7 @@ class LifecycleTest(unittest.TestCase):
             self.assertNotEqual(third.calibrations()[0], session)
             self.assertFalse(third.request('status')['started'])
             self.assertEqual(third.encoder_samples(), [])
+            self.assertEqual(third.sensor_samples(), [])
 
 
 if __name__ == '__main__':

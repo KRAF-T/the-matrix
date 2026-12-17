@@ -44,6 +44,19 @@
         0.105,
         -0.95
       ]
+    },
+    "imu_mount": {
+      "position_robot_base_m": [
+        0,
+        0,
+        0
+      ],
+      "rpy_robot_base_rad": [
+        0,
+        0,
+        0
+      ],
+      "provenance": "Provisional aligned origin; not a measured hardware mount."
     }
   },
   "simulation": {
@@ -71,6 +84,8 @@
         "enabled": true
       }
     },
-    "lidar_enabled": true
+    "lidar_enabled": true,
+    "imu_hz": 100,
+    "imu_enabled": true
   }
 }

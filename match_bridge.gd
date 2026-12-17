@@ -94,7 +94,7 @@ func handle(line: String) -> void:
 			"calibrations":
 				if not arena.sensor_mode:
 					error = "sensor mode disabled"
-			"encoder_samples":
+			"sensor_samples", "encoder_samples":
 				if not arena.sensor_mode:
 					error = "sensor mode disabled"
 			_: error = "action inconnue"
@@ -126,6 +126,13 @@ func handle(line: String) -> void:
 		response["calibrations"] = arena.sensor_calibrations()
 		response["session_id"] = arena.sensor_session_id
 		response["lidar_hz"] = arena.lidar_hz
+		response["imu_mount"] = arena.imu_mount_config
+		response["gravity_m_s2"] = arena.imu_gravity
+	if parsed is Dictionary and parsed.get("action", "") == "sensor_samples" and error.is_empty():
+		response["imu_samples"] = arena.imu_samples.duplicate(true)
+		arena.imu_samples.clear()
+		response["encoder_samples"] = arena.encoder_samples.duplicate(true)
+		arena.encoder_samples.clear()
 	if parsed is Dictionary and parsed.get("action", "") == "encoder_samples" and error.is_empty():
 		# Snapshot and consume: bounded queue drops oldest samples when the client lags.
 		response["encoder_samples"] = arena.encoder_samples.duplicate(true)

@@ -20,6 +20,7 @@ def main():
         sensors = SimulationSensorSource(robot)
         try:
             print('Calibration IDs:', {key: value.calibration_id for key, value in sensors.calibrations.items()})
+            print('IMU mounting:', robot.imu_mount, 'gravity:', robot.gravity_m_s2, 'm/s²')
             last_command = 0.0
             for measurement in sensors.measurements():
                 now = time.monotonic()
