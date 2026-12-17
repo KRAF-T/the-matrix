@@ -120,7 +120,7 @@ for frame in frames():
 
 Un tour à 10 Hz contient 450 rayons, échantillonnés à 4 500 Hz. Pour les trajectoires scriptées, chaque rayon utilise les positions du robot, du mât adverse et des silhouettes à son instant d'acquisition. `lidar_time_s` indique la fin du tour. Le rayon d'indice `i` correspond à `lidar_time_s - 0.1 + i / 4500` secondes. Le premier tour achevé est disponible à 0,1 s. Avant cela les distances valent zéro. Le dernier tour est transmis avec chaque trame caméra de 30 Hz.
 
-Le faisceau est à 390 mm au-dessus de la table. Le modèle détecte les mâts des caméras fixes, le mât adverse, les silhouettes, les piliers et le trépied. Les bordures de 70 mm et les pierres de 330 mm sont sous le laser. Le mât adverse est une approximation opaque et les éléments qui ne sont pas déclarés comme obstacles lidar restent invisibles. En mode `--physics`, les rayons utilisent une même pose instantanée.
+Le faisceau est à 390 mm au-dessus de la table. Le modèle détecte les mâts des caméras fixes, le mât adverse, les silhouettes, les piliers et le trépied. Les bordures de 70 mm et les pierres de 330 mm sont sous le laser. Le mât adverse est une approximation opaque et les éléments qui ne sont pas déclarés comme obstacles lidar restent invisibles. En mode `--physics`, les rayons sont acquis par lots à chaque pas physique, avec les poses présentes à ce pas. Les horodatages des points reflètent ce regroupement : la résolution temporelle est celle du pas physique, et non celle des 4 500 mesures/s supposées.
 
 Les distances sont géométriques et idéales. Le modèle ne simule pas encore l'erreur de distance, la réflectivité, les mesures manquantes, l'inclinaison du faisceau, l'occultation par le mât du robot ni le protocole UART du LD06. La portée de 12 m indiquée par la fiche correspond à une cible de réflectivité 70 %. Les paramètres réels restent à mesurer avant de tirer des conclusions sur la détection.
 
@@ -157,7 +157,7 @@ with Robot() as robot, sensors() as source:
 
 Les vitesses sont normalisées entre -1 et 1 dans le repère du robot. Une commande de déplacement expire après 0,5 seconde réelle et doit être renouvelée. La déconnexion, `stop` ou la fin du match arrêtent la commande des roues. `robot.status()` renvoie le temps du match et l'état de la pince. La fermeture du client appelle `stop`. Le serveur accepte un seul client de commande et un seul client capteurs à la fois.
 
-Le mode match utilise les collisions et la pince du mode physique, avec un lidar calculé sur une pose instantanée. Les effets temporels `--sensor-effects` ne sont pas encore pris en charge dans ce mode. Le robot adverse suit une trajectoire scriptée avec collisions physiques simplifiées. Il n'y a pas d'évitement automatique fourni par le serveur. Le code de stratégie doit utiliser ses capteurs pour décider quand s'arrêter.
+Le mode match utilise les collisions et la pince du mode physique, avec un lidar acquis par lots à chaque pas physique. Les effets temporels `--sensor-effects` ne sont pas encore pris en charge dans ce mode. Le robot adverse suit une trajectoire scriptée avec collisions physiques simplifiées. Il n'y a pas d'évitement automatique fourni par le serveur. Le code de stratégie doit utiliser ses capteurs pour décider quand s'arrêter.
 
 ## Rejouer et exporter une vue
 
@@ -182,3 +182,5 @@ Utiliser le même nombre de trames et la même cadence pour rejouer la séquence
 Preliminary transport-independent Python contracts, frame conversions, and a standalone tick scheduler are described in [docs/sensor-foundations.md](docs/sensor-foundations.md). Experimental mode `--sensor-foundations` supplies cameras, LiDAR, an idealized six-axis IMU and encoder polling through a sensor-only Python adapter. The architecture documentation describes the current limitations and validation.
 
 Final integration results and remaining acceptance gaps: [docs/integration-validation.md](docs/integration-validation.md).
+
+LiDAR physique : configuration, hypothèses et validation préliminaire dans [docs/lidar-fidelity.md](docs/lidar-fidelity.md).

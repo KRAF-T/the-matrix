@@ -18,7 +18,7 @@ Version 1 Python contracts in `sensor_foundations/contracts.py` carry sensor ID,
 
 Provisional Godot-coordinate camera mounts in metres are robot `(0, 0.226, -0.103)`, central `(0.11, 1.44, -1.12)`, lateral `(1.59, 0.96, 0.72)`, and LiDAR `(0, 0.390, 0)` in the robot frame. Refer to `arena.gd` for look targets and wheel placements. Mounts and geometry derive from the current prototype and are not mechanically validated.
 
-The ideal encoder accumulates commanded wheel rotation, even when collision prevents body motion. It does not model slip, motor dynamics, quantization beyond integer ticks, or imperfections. Match-mode LiDAR casts 450 rays from the current physical pose in one physics step, so the adapter explicitly gives each ray the same acquisition time rather than claiming a rolling physical scan. A distance of zero is invalid; measured intensity is absent. Scripted legacy mode has a different rolling-scan approximation.
+The ideal encoder accumulates commanded wheel rotation, even when collision prevents body motion. It does not model slip, motor dynamics, quantization beyond integer ticks, or imperfections. Match-mode LiDAR acquires rays in physics-step batches, using the current robot and obstacle poses at each step; point offsets identify the actual batch times. See [LiDAR fidelity](lidar-fidelity.md) for timing resolution, profiles and limitations. A distance of zero is invalid; measured intensity is absent. Scripted legacy mode has a different rolling-scan approximation.
 
 ## Six-axis IMU
 

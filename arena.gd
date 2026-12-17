@@ -80,6 +80,15 @@ var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
 var imu_samples: Array[Dictionary] = []
 var lidar_samples: Array[Dictionary] = []
+var rolling_distances := PackedFloat32Array()
+var rolling_times: Array[float] = []
+var rolling_start := 0.0
+var rolling_sequence := 0
+var lidar_parameters: Dictionary = {}
+var lidar_rng := RandomNumberGenerator.new()
+var rolling_period := 0.1
+var rolling_count := Lidar.POINTS
+var pending_lidar: Array[Dictionary] = []
 const LIDAR_QUEUE_LIMIT := 64
 var imu_model
 var imu_mount_config: Dictionary = {}
@@ -138,6 +147,26 @@ func _ready() -> void:
 		var imu_hz := int(settings.get("imu_hz", 0))
 		lidar_hz = int(settings.get("lidar_hz", 0))
 		sensor_lidar_enabled = bool(settings.get("lidar_enabled", true))
+		var lidar_config: Dictionary = settings.get("lidar", {})
+		var profiles: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://lidar_profiles.json"))
+		var profile := str(lidar_config.get("profile", "ideal"))
+		if not profiles is Dictionary or not profiles.has(profile):
+			push_error("Unknown LiDAR profile")
+			get_tree().quit(1)
+			return
+		lidar_parameters = profiles[profile].duplicate(true)
+		for key in ["measurement_hz", "min_range_m", "max_range_m", "mount_position_godot_m", "mount_rotation_godot_rad", "blind_sectors_rad"]:
+			if lidar_config.has(key):
+				lidar_parameters[key] = lidar_config[key]
+		lidar_parameters.merge(lidar_config.get("overrides", {}), true)
+		if not valid_lidar_parameters(lidar_parameters) or lidar_hz <= 0 or float(lidar_parameters.get("measurement_hz", 4500.0)) / (lidar_hz * (1.0 - float(lidar_parameters.get("rotation_variation", 0.0)))) > 2048.0:
+			push_error("Invalid LiDAR configuration")
+			get_tree().quit(1)
+			return
+		lidar_rng.seed = int(settings.get("random_seed", 0))
+		rolling_period = 1.0 / lidar_hz if lidar_hz > 0 else 0.1
+		rolling_count = maxi(1, roundi(float(lidar_parameters.get("measurement_hz", 4500.0)) * rolling_period))
+
 		encoder_ticks_per_revolution = int(settings.get("encoder_ticks_per_revolution", 0))
 		if tick_hz <= 0 or imu_hz <= 0 or imu_hz > tick_hz or encoder_hz <= 0 or encoder_hz > tick_hz or encoder_ticks_per_revolution <= 0 or lidar_hz <= 0 or lidar_hz > tick_hz:
 			push_error("Unsupported sensor configuration")
@@ -327,10 +356,12 @@ func build_table() -> void:
 		if physics_mode:
 			static_collision(Vector3(3.044, RIM_HEIGHT, RIM_THICKNESS), Vector3(0, RIM_HEIGHT / 2.0, side * (TABLE_DEPTH + RIM_THICKNESS) / 2.0))
 			static_collision(Vector3(RIM_THICKNESS, RIM_HEIGHT, TABLE_DEPTH), Vector3(side * (TABLE_WIDTH + RIM_THICKNESS) / 2.0, RIM_HEIGHT / 2.0, 0))
-		box(self, Vector3(TABLE_WIDTH + 2.0 * RIM_THICKNESS, RIM_HEIGHT, RIM_THICKNESS),
+		var long_rim := box(self, Vector3(TABLE_WIDTH + 2.0 * RIM_THICKNESS, RIM_HEIGHT, RIM_THICKNESS),
 			Vector3(0, RIM_HEIGHT / 2.0, side * (TABLE_DEPTH + RIM_THICKNESS) / 2.0), rim)
-		box(self, Vector3(RIM_THICKNESS, RIM_HEIGHT, TABLE_DEPTH),
+		var short_rim := box(self, Vector3(RIM_THICKNESS, RIM_HEIGHT, TABLE_DEPTH),
 			Vector3(side * (TABLE_WIDTH + RIM_THICKNESS) / 2.0, RIM_HEIGHT / 2.0, 0), rim)
+		lidar_obstacle(long_rim, Vector3(TABLE_WIDTH + 2.0 * RIM_THICKNESS, RIM_HEIGHT, RIM_THICKNESS))
+		lidar_obstacle(short_rim, Vector3(RIM_THICKNESS, RIM_HEIGHT, TABLE_DEPTH))
 	for x in [-1.22, 1.22]:
 		for z in [-0.74, 0.74]:
 			box(self, Vector3(0.085, 0.71, 0.085), Vector3(x, -0.445, z), rim)
@@ -375,7 +406,8 @@ func stone_stack(center: Vector3, heading: float, cardboard: Material,
 			stones.append(body)
 			stone = body
 			visual_height = 0.0
-		box(stone, Vector3(0.320, 0.109, 0.110), Vector3(0, visual_height, 0), cardboard)
+		var stone_mesh := box(stone, Vector3(0.320, 0.109, 0.110), Vector3(0, visual_height, 0), cardboard)
+		lidar_obstacle(stone_mesh, Vector3(0.320, 0.109, 0.110))
 		for face in range(4):
 			var label := mesh_at(stone, marker_mesh, Vector3(0, visual_height, 0), marker)
 			label.position += Vector3(0, 0, 0.0552).rotated(Vector3.RIGHT, face * PI / 2.0)
@@ -392,6 +424,10 @@ func build_robot() -> void:
 	var ochre := material(Color("#ffb832"))
 	var housing := material(Color("#263746"))
 	var rubber := material(Color("#20242b"))
+	var self_body := Node3D.new()
+	robot.add_child(self_body)
+	self_body.position = Vector3(0, chassis_dimensions.y / 2.0, 0)
+	lidar_obstacle(self_body, chassis_dimensions)
 	box(robot, Vector3(chassis_dimensions.x, 0.074, chassis_dimensions.z), Vector3(0, 0.083, 0), ochre)
 	box(robot, Vector3(0.195, 0.092, 0.175), Vector3(0, 0.166, 0.020), housing)
 	box(robot, Vector3(0.115, 0.028, 0.079), Vector3(0, 0.226, -0.045), ochre)
@@ -509,6 +545,9 @@ func sensor_calibrations() -> Dictionary:
 func update_lidar(time: float) -> void:
 	if not lidar_enabled:
 		return
+	if physics_mode:
+		acquire_physical_lidar(time)
+		return
 	var period := 1.0 / lidar_hz if sensor_mode else Lidar.SCAN_PERIOD
 	var completed_turn := floori((time + 0.000001) / period)
 	var scan_end := completed_turn * period
@@ -544,6 +583,115 @@ func update_lidar(time: float) -> void:
 		if lidar_display:
 			lidar_display.distances = lidar_scan
 			lidar_display.queue_redraw()
+
+
+# Rays are batched at physics boundaries; every timestamp is the actual world
+# state used for those rays. No interpolation or world rewind is performed.
+func acquire_physical_lidar(time: float) -> void:
+	if not sensor_mode:
+		lidar_parameters = {"measurement_hz": 4500.0}
+	if time <= 0.0:
+		if lidar_scan.is_empty():
+			lidar_scan.resize(Lidar.POINTS)
+			lidar_scan.fill(0.0)
+			last_lidar_time = 0.0
+		return
+	var completed := mini(rolling_count, floori((time - rolling_start) / rolling_period * rolling_count + 0.00001))
+	var minimum := float(lidar_parameters.get("min_range_m", Lidar.MIN_RANGE))
+	var maximum := float(lidar_parameters.get("max_range_m", Lidar.MAX_RANGE))
+	var mount := configured_camera_vector(lidar_parameters, "mount_position_godot_m", Vector3(0, lidar_height, 0))
+	var rotation := configured_camera_vector(lidar_parameters, "mount_rotation_godot_rad", Vector3.ZERO)
+	while rolling_distances.size() < completed:
+		var angle := TAU * float(rolling_distances.size()) / rolling_count
+		var blocked := false
+		for sector in lidar_parameters.get("blind_sectors_rad", []):
+			if sector is Array and sector.size() == 2:
+				var begin := fposmod(float(sector[0]), TAU)
+				var span := fposmod(float(sector[1]) - float(sector[0]), TAU)
+				if fposmod(angle - begin, TAU) <= span:
+					blocked = true
+		var distance := 0.0
+		if not blocked:
+			var error := lidar_rng.randfn(0.0, float(lidar_parameters.get("angular_noise_rad", 0.0)))
+			var hit: Dictionary = Lidar.trace(robot.global_transform, lidar_obstacles, angle + error, mount, rotation, maximum)
+			var ideal: float = hit.distance
+			var probability := clampf(float(hit.reflectivity) * (1.0 - float(lidar_parameters.get("missing_probability", 0.0))) * (1.0 - float(lidar_parameters.get("range_loss", 0.0)) * ideal / maximum), 0.0, 1.0)
+			if ideal >= minimum and lidar_rng.randf() < probability:
+				distance = ideal + lidar_rng.randfn(0.0, float(lidar_parameters.get("distance_noise_m", 0.0)) * (1.0 + ideal / maximum))
+				var quantum := float(lidar_parameters.get("quantization_m", 0.0))
+				if quantum > 0.0:
+					distance = snappedf(distance, quantum)
+				if distance < minimum or distance > maximum:
+					distance = 0.0
+			if lidar_rng.randf() < float(lidar_parameters.get("spurious_probability", 0.0)):
+				distance = lidar_rng.randf_range(minimum, maximum)
+		rolling_distances.append(distance)
+		rolling_times.append(time)
+	if rolling_distances.size() >= rolling_count:
+		var offsets: Array[float] = []
+		var valid: Array[bool] = []
+		var first_time: float = rolling_times[0]
+		for i in range(rolling_distances.size()):
+			offsets.append(rolling_times[i] - first_time)
+			valid.append(rolling_distances[i] > 0.0)
+		var stamp := Time.get_ticks_usec()
+		var scan := {"metadata": {"sensor_id": "lidar", "sequence": rolling_sequence,
+			"acquisition_time_s": time, "frame_id": "lidar", "valid": true,
+			"schema_version": 1, "session_id": sensor_session_id,
+			"acquisition_monotonic_us": stamp},
+			"scan_id": rolling_sequence, "start_time_s": first_time, "end_time_s": time,
+			"distances_m": Array(rolling_distances), "angle_min_rad": 0.0,
+			"angle_increment_rad": -TAU / rolling_count, "point_time_offsets_s": offsets,
+			"min_range_m": minimum, "max_range_m": maximum, "valid_points": valid, "intensity": null}
+		pending_lidar.append({"due": time + float(lidar_parameters.get("latency_s", 0.0)), "scan": scan})
+		rolling_sequence += 1
+		rolling_start += rolling_period
+		var variation := float(lidar_parameters.get("rotation_variation", 0.0))
+		rolling_period = (1.0 / lidar_hz if sensor_mode else Lidar.SCAN_PERIOD) / maxf(0.1, 1.0 + lidar_rng.randf_range(-variation, variation))
+		rolling_count = maxi(1, roundi(float(lidar_parameters.get("measurement_hz", 4500.0)) * rolling_period))
+		rolling_distances = PackedFloat32Array()
+		rolling_times = []
+	while not pending_lidar.is_empty() and pending_lidar[0].due <= time:
+		var delivered: Dictionary = pending_lidar.pop_front().scan
+		lidar_scan = PackedFloat32Array(delivered.distances_m)
+		last_lidar_time = delivered.end_time_s
+		last_lidar_monotonic_us = delivered.metadata.acquisition_monotonic_us
+		if sensor_mode:
+			lidar_samples.append(delivered)
+			if lidar_samples.size() > LIDAR_QUEUE_LIMIT:
+				lidar_samples.pop_front()
+		if lidar_display:
+			lidar_display.distances = lidar_scan
+			lidar_display.queue_redraw()
+
+
+func valid_lidar_parameters(p: Dictionary) -> bool:
+	var minimum := float(p.get("min_range_m", Lidar.MIN_RANGE))
+	var maximum := float(p.get("max_range_m", Lidar.MAX_RANGE))
+	var frequency := float(p.get("measurement_hz", 4500.0))
+	if not is_finite(minimum) or not is_finite(maximum) or minimum < 0.0 or maximum <= minimum or not is_finite(frequency) or frequency <= 0.0 or frequency > 100000.0:
+		return false
+	for key in ["distance_noise_m", "angular_noise_rad", "quantization_m", "latency_s"]:
+		var value := float(p.get(key, 0.0))
+		if not is_finite(value) or value < 0.0:
+			return false
+	for key in ["missing_probability", "spurious_probability", "range_loss", "rotation_variation"]:
+		var value := float(p.get(key, 0.0))
+		if not is_finite(value) or value < 0.0 or value > 1.0 or (key == "rotation_variation" and value >= 1.0):
+			return false
+	if not p.get("blind_sectors_rad", []) is Array:
+		return false
+	for sector in p.get("blind_sectors_rad", []):
+		if not sector is Array or sector.size() != 2 or not is_finite(float(sector[0])) or not is_finite(float(sector[1])):
+			return false
+	for key in ["mount_position_godot_m", "mount_rotation_godot_rad"]:
+		if p.has(key):
+			if not p[key] is Array or p[key].size() != 3:
+				return false
+			for value in p[key]:
+				if not is_finite(float(value)):
+					return false
+	return true
 
 
 func configured_camera_vector(config: Dictionary, key: String, fallback: Vector3) -> Vector3:

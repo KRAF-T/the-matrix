@@ -1,0 +1,11 @@
+# LiDAR fidelity preliminary validation
+
+The deterministic `tests/lidar_fidelity.gd` scenario uses a 2 m wide opaque wall at 1 m, a 120 Hz step, 10 Hz rotation and 4,500 nominal samples/s. It records ideal, degraded, translating-robot and moving-obstacle scans in `results/lidar-fidelity-scans.json`. `plot_lidar.py` renders [the representative scans](results/lidar-fidelity-scans.svg). Points are plotted in their respective sensor frames without motion compensation.
+
+With seed 42, the ideal scan contained 117 valid returns in 450 rays. The degraded scan had 82, of which 73 overlapped ideal hit angles; nine returns fell on ideal miss angles. Of the 73 overlaps, 71 had absolute distance error below 0.2 m, with mean 0.0274 m and maximum 0.0804 m; the other two include large spurious returns. The 0.2 m threshold is a reporting filter, not an asserted sensor specification. The test deliberately adds a blind sector, 20% random missing probability, distance noise and 2% spurious probability, so these counts are scenario-specific rather than hardware estimates.
+
+At index 449 the static range was 0.95009 m; both the translating robot and approaching wall produced 0.85008 m. The 0.10001 m change comes from moving the corresponding scene node between actual physics-boundary acquisitions. The test also checks rotation, seed reproducibility and low-versus-high mounting. `tests/lidar.gd` checks nearest-target occlusion, a thin mast, minimum range and an inclined beam. The headless integration check observes ten contiguous scans in approximately one simulated second with cameras disabled and checks ordered point offsets.
+
+A headless 100-second match completed with 1,000 scans and all cameras disabled. An acquisition-only benchmark against the full scene (38 proxies, static poses) took 0.125 s for 4,500 rays and ten scans on this machine; it excludes physics, rendering and transport. `tests/lidar_benchmark.gd` reproduces the measurement.
+
+This is preliminary evidence, not the complete requested validation matrix. It does not yet quantify angular-error distributions, target-level detection probability across ranges and reflectivities, crossing trajectories, or false positives over repeated trials. The raw plots do not establish LD06 accuracy.
