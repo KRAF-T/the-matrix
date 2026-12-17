@@ -1,0 +1,100 @@
+{
+  "match_ended": true,
+  "last_status": {
+    "ended": true,
+    "error": "",
+    "gripper": {
+      "height": 0.055,
+      "holding": false,
+      "status": "mors bloqu\u00e9s",
+      "target_height": 0.055
+    },
+    "ok": true,
+    "started": true,
+    "time": 100.0
+  },
+  "wall_s": 100.46645795798395,
+  "simulation_speed": 0.9953570777007086,
+  "clock_uncertainty_ms": 1.6565829864703119,
+  "receiver_dropped_packets": 0,
+  "sensors": {
+    "central": {
+      "count": 2999,
+      "first_sequence": 0,
+      "last_sequence": 2999,
+      "missing_between_received": 1,
+      "non_increasing": 0,
+      "acquisition_hz_received": 29.989996665555186,
+      "delivery_hz": 30.00353004341263,
+      "latency_ms_p50": 13.316374970600009,
+      "latency_ms_p95": 16.113457968458533,
+      "latency_ms_p99": 17.710749991238117,
+      "latency_ms_max": 59.149333043023944
+    },
+    "imu": {
+      "count": 10000,
+      "first_sequence": 0,
+      "last_sequence": 9999,
+      "missing_between_received": 0,
+      "non_increasing": 0,
+      "acquisition_hz_received": 100.00666777796299,
+      "delivery_hz": 100.06840301031886,
+      "latency_ms_p50": 23.181541939266026,
+      "latency_ms_p95": 34.27804203238338,
+      "latency_ms_p99": 38.88595791067928,
+      "latency_ms_max": 75.05516696255654
+    },
+    "lateral": {
+      "count": 2999,
+      "first_sequence": 0,
+      "last_sequence": 2999,
+      "missing_between_received": 1,
+      "non_increasing": 0,
+      "acquisition_hz_received": 29.989996665555186,
+      "delivery_hz": 30.00353080671449,
+      "latency_ms_p50": 13.319041929207742,
+      "latency_ms_p95": 16.115750069729984,
+      "latency_ms_p99": 17.713541979901493,
+      "latency_ms_max": 59.1580830514431
+    },
+    "lidar": {
+      "count": 1000,
+      "first_sequence": 0,
+      "last_sequence": 999,
+      "missing_between_received": 0,
+      "non_increasing": 0,
+      "acquisition_hz_received": 10.0,
+      "delivery_hz": 10.004777289461515,
+      "latency_ms_p50": 13.61004204954952,
+      "latency_ms_p95": 16.69454202055931,
+      "latency_ms_p99": 18.83908302988857,
+      "latency_ms_max": 54.469874943606555
+    },
+    "robot": {
+      "count": 2999,
+      "first_sequence": 0,
+      "last_sequence": 2999,
+      "missing_between_received": 1,
+      "non_increasing": 0,
+      "acquisition_hz_received": 29.989996665555186,
+      "delivery_hz": 30.00353110698758,
+      "latency_ms_p50": 13.32179200835526,
+      "latency_ms_p95": 16.11791702453047,
+      "latency_ms_p99": 17.7153330296278,
+      "latency_ms_max": 59.17387502267957
+    },
+    "wheel_encoders": {
+      "count": 10000,
+      "first_sequence": 0,
+      "last_sequence": 9999,
+      "missing_between_received": 0,
+      "non_increasing": 0,
+      "acquisition_hz_received": 100.00666777796299,
+      "delivery_hz": 100.068394080159,
+      "latency_ms_p50": 23.185041965916753,
+      "latency_ms_p95": 34.279791987501085,
+      "latency_ms_p99": 38.88595791067928,
+      "latency_ms_max": 75.05395798943937
+    }
+  }
+}

@@ -10,6 +10,10 @@ const LIFT_SPEED := 0.10
 const JAW_SPEED := 0.06
 const STONE_SIZE := Vector3(0.320, 0.109, 0.110)
 
+var jaw_open := JAW_OPEN
+var jaw_contact := JAW_CONTACT
+var stone_center_z := STONE_CENTER_Z
+var jaw_dimensions := Vector3(0.012, 0.045, 0.14)
 var robot: CharacterBody3D
 var stones: Array[RigidBody3D]
 var jaws: Array[Node3D] = []
@@ -26,7 +30,16 @@ var jaw_collisions: Array[CollisionShape3D] = []
 var bridge_collision: CollisionShape3D
 
 
-func setup(body: CharacterBody3D, candidates: Array[RigidBody3D]) -> void:
+func setup(body: CharacterBody3D, candidates: Array[RigidBody3D], config: Dictionary = {}) -> void:
+	jaw_open = float(config.get("jaw_open_m", JAW_OPEN))
+	jaw_contact = float(config.get("jaw_contact_m", JAW_CONTACT))
+	stone_center_z = float(config.get("stone_center_z_m", STONE_CENTER_Z))
+	var dims: Array = config.get("jaw_dimensions_m", [0.012, 0.045, 0.14])
+	assert(dims.size() == 3 and jaw_open >= jaw_contact and jaw_contact > 0)
+	jaw_dimensions = Vector3(float(dims[0]), float(dims[1]), float(dims[2]))
+	assert(jaw_dimensions.x > 0 and jaw_dimensions.y > 0 and jaw_dimensions.z > 0)
+	opening = jaw_open
+	target_opening = jaw_open
 	robot = body
 	stones = candidates
 	bridge = Node3D.new()
@@ -36,14 +49,15 @@ func setup(body: CharacterBody3D, candidates: Array[RigidBody3D]) -> void:
 	var pad := StandardMaterial3D.new()
 	pad.albedo_color = Color("#262f38")
 	add_part(bridge, Vector3(0.30, 0.018, 0.018), Vector3(0, 0, -0.16), metal)
-	bridge_collision = make_collision(Vector3(0.30, 0.018, 0.018))
+	# Keep a 1 mm horizontal buffer around visible parts at wall contacts.
+	bridge_collision = make_collision(Vector3(0.302, 0.018, 0.020))
 	for side in [-1.0, 1.0]:
 		var jaw := Node3D.new()
 		bridge.add_child(jaw)
 		jaws.append(jaw)
-		jaw_collisions.append(make_collision(Vector3(0.012, 0.045, 0.14)))
-		add_part(jaw, Vector3(0.012, 0.045, 0.14), Vector3(0, 0, -0.22), metal)
-		add_part(jaw, Vector3(0.006, 0.028, 0.028), Vector3(-side * 0.009, 0, STONE_CENTER_Z), pad)
+		jaw_collisions.append(make_collision(jaw_dimensions + Vector3(0.002, 0, 0.002)))
+		add_part(jaw, jaw_dimensions, Vector3(0, 0, -0.22), metal)
+		add_part(jaw, Vector3(0.006, 0.028, 0.028), Vector3(-side * 0.009, 0, stone_center_z), pad)
 	update_visuals()
 
 
@@ -79,7 +93,7 @@ func lift_clearance() -> void:
 
 func open() -> void:
 	pending_close = false
-	target_opening = JAW_OPEN
+	target_opening = jaw_open
 	if is_instance_valid(held):
 		robot.remove_collision_exception_with(held)
 		held.freeze = false
@@ -92,7 +106,7 @@ func close() -> void:
 	if is_instance_valid(held):
 		return
 	pending_close = true
-	target_opening = JAW_CONTACT
+	target_opening = jaw_contact
 	status = "fermeture"
 
 
@@ -105,7 +119,7 @@ func advance(delta: float) -> void:
 		if pending_close:
 			pending_close = false
 			try_grasp()
-	if pending_close and is_equal_approx(opening, JAW_CONTACT):
+	if pending_close and is_equal_approx(opening, jaw_contact):
 		pending_close = false
 		try_grasp()
 	var next_height := move_toward(height, target_height, LIFT_SPEED * delta)
@@ -162,8 +176,8 @@ func try_grasp() -> void:
 			continue
 		var local := robot.to_local(stone.global_position)
 		var orientation := absf(robot.global_basis.x.dot(stone.global_basis.x))
-		var error := absf(local.x) + absf(local.z - STONE_CENTER_Z) + absf(local.y - height)
-		if absf(local.x) <= 0.003 and absf(local.z - STONE_CENTER_Z) <= 0.018 \
+		var error := absf(local.x) + absf(local.z - stone_center_z) + absf(local.y - height)
+		if absf(local.x) <= 0.003 and absf(local.z - stone_center_z) <= 0.018 \
 				and absf(local.y - height) <= 0.008 and orientation >= 0.995 and error < best_error:
 			best = stone
 			best_error = error

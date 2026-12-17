@@ -9,13 +9,13 @@ const MIN_RANGE := 0.02
 # A completed turn samples both scripted robot poses at each ray's acquisition time.
 static func scan(robot: Node3D, obstacles: Array[Node3D], time: float,
 		robot_pose: Callable = Callable(), moving_obstacle: Node3D = null,
-		obstacle_pose: Callable = Callable(), venue_pose: Callable = Callable()) -> PackedFloat32Array:
+		obstacle_pose: Callable = Callable(), venue_pose: Callable = Callable(), sensor_height: float = HEIGHT, scan_period: float = SCAN_PERIOD) -> PackedFloat32Array:
 	var result := PackedFloat32Array()
 	result.resize(POINTS)
 	for i in range(POINTS):
-		var ray_time := maxf(0.0, time - SCAN_PERIOD + SCAN_PERIOD * float(i) / POINTS)
+		var ray_time := maxf(0.0, time - scan_period + scan_period * float(i) / POINTS)
 		var pose: Transform3D = robot_pose.call(ray_time) if robot_pose.is_valid() else robot.global_transform
-		var origin := pose * Vector3(0, HEIGHT, 0)
+		var origin := pose * Vector3(0, sensor_height, 0)
 		var angle := TAU * float(i) / POINTS
 		var direction := pose.basis * Vector3(sin(angle), 0, -cos(angle))
 		var nearest := MAX_RANGE
