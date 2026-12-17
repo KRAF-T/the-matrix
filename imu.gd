@@ -9,6 +9,31 @@ var gravity_world := Vector3(0, -9.81, 0)
 var previous_pose := Transform3D.IDENTITY
 var previous_velocity := Vector3.ZERO
 var initialized := false
+var effects: Dictionary = {}
+var rng := RandomNumberGenerator.new()
+var gyro_drift := Vector3.ZERO
+var accel_drift := Vector3.ZERO
+var elapsed := 0.0
+
+func configure_effects(settings: Dictionary, random_seed: int) -> void:
+	effects = settings.duplicate(true)
+	rng.seed = random_seed
+
+func vector_setting(key: String, fallback: Vector3) -> Vector3:
+	var value: Array = effects.get(key, [fallback.x, fallback.y, fallback.z])
+	return Vector3(float(value[0]), float(value[1]), float(value[2]))
+
+func noise(sigma: float) -> Vector3:
+	return Vector3(rng.randfn(0, sigma), rng.randfn(0, sigma), rng.randfn(0, sigma)) if sigma > 0 else Vector3.ZERO
+
+func finish_axis(value: float, quantum: float, limit: float) -> float:
+	var result := clampf(value, -limit, limit)
+	return roundf(result / quantum) * quantum if quantum > 0 else result
+
+func finish_vector(value: Vector3, prefix: String) -> Vector3:
+	var quantum := float(effects.get(prefix + "_quantization", 0.0))
+	var limit := float(effects.get(prefix + "_saturation", 1.0e20))
+	return Vector3(finish_axis(value.x, quantum, limit), finish_axis(value.y, quantum, limit), finish_axis(value.z, quantum, limit))
 
 func configure(position: Vector3, rpy: Vector3, gravity: float = 9.81) -> void:
 	var rotation := Basis(Vector3.RIGHT, rpy.x) * Basis(Vector3.UP, rpy.y) * Basis(Vector3.BACK, rpy.z)
@@ -41,7 +66,12 @@ func advance(chassis: Transform3D, delta: float) -> Dictionary:
 		"specific_force_m_s2": GODOT_TO_STANDARD * specific_local}
 	return apply_effects(ideal, delta)
 
-# Extension point for future bias, noise, saturation or quantization models.
-# Delivery latency belongs to the scheduler/transport, not this measurement model.
-func apply_effects(ideal: Dictionary, _delta: float) -> Dictionary:
-	return ideal
+# Imperfections apply in the mounted sensor frame; delivery latency is handled by the arena.
+func apply_effects(ideal: Dictionary, delta: float) -> Dictionary:
+	elapsed += delta
+	gyro_drift += noise(float(effects.get("gyro_walk", 0.0)) * sqrt(delta))
+	accel_drift += noise(float(effects.get("accel_walk", 0.0)) * sqrt(delta))
+	var vibration := sin(TAU * float(effects.get("vibration_hz", 0.0)) * elapsed)
+	var gyro: Vector3 = ideal.angular_velocity_rad_s * vector_setting("gyro_scale", Vector3.ONE) + vector_setting("gyro_bias", Vector3.ZERO) + gyro_drift + noise(float(effects.get("gyro_noise", 0.0))) + vector_setting("gyro_vibration", Vector3.ZERO) * vibration
+	var accel: Vector3 = ideal.specific_force_m_s2 * vector_setting("accel_scale", Vector3.ONE) + vector_setting("accel_bias", Vector3.ZERO) + accel_drift + noise(float(effects.get("accel_noise", 0.0))) + vector_setting("accel_vibration", Vector3.ZERO) * vibration
+	return {"angular_velocity_rad_s": finish_vector(gyro, "gyro"), "specific_force_m_s2": finish_vector(accel, "accel")}
