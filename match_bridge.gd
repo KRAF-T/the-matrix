@@ -129,6 +129,8 @@ func handle(line: String) -> void:
 		response["imu_mount"] = arena.imu_mount_config
 		response["gravity_m_s2"] = arena.imu_gravity
 	if parsed is Dictionary and parsed.get("action", "") == "sensor_samples" and error.is_empty():
+		response["lidar_samples"] = arena.lidar_samples.duplicate(true)
+		arena.lidar_samples.clear()
 		response["imu_samples"] = arena.imu_samples.duplicate(true)
 		arena.imu_samples.clear()
 		response["encoder_samples"] = arena.encoder_samples.duplicate(true)

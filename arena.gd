@@ -74,6 +74,8 @@ var sensor_scheduler
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
 var imu_samples: Array[Dictionary] = []
+var lidar_samples: Array[Dictionary] = []
+const LIDAR_QUEUE_LIMIT := 64
 var imu_model
 var imu_mount_config: Dictionary = {}
 var imu_gravity := 9.8
@@ -501,6 +503,22 @@ func update_lidar(time: float) -> void:
 				other_robot, scripted_other_pose, scripted_person_pose)
 		last_lidar_time = acquisition_time
 		last_lidar_monotonic_us = Time.get_ticks_usec()
+		if sensor_mode and completed_turn > 0:
+			lidar_samples.append({"metadata": {"sensor_id": "lidar", "sequence": completed_turn - 1,
+				"acquisition_time_s": acquisition_time, "frame_id": "lidar", "valid": true,
+				"schema_version": 1, "session_id": sensor_session_id,
+				"acquisition_monotonic_us": last_lidar_monotonic_us},
+				"scan_id": completed_turn - 1, "start_time_s": acquisition_time,
+				"end_time_s": acquisition_time, "distances_m": Array(lidar_scan),
+				"angle_min_rad": 0.0, "angle_increment_rad": -TAU / Lidar.POINTS,
+				"point_time_offsets_s": [], "min_range_m": Lidar.MIN_RANGE,
+				"max_range_m": Lidar.MAX_RANGE, "valid_points": [], "intensity": null})
+			var scan: Dictionary = lidar_samples.back()
+			for distance in lidar_scan:
+				scan.point_time_offsets_s.append(0.0)
+				scan.valid_points.append(distance > 0.0)
+			if lidar_samples.size() > LIDAR_QUEUE_LIMIT:
+				lidar_samples.pop_front()
 		if lidar_display:
 			lidar_display.distances = lidar_scan
 			lidar_display.queue_redraw()
@@ -687,7 +705,6 @@ func _physics_process(delta: float) -> void:
 					imu_samples.pop_front()
 				continue
 			if sample.sensor_id == "lidar_delivery":
-				send_lidar = true
 				continue
 			if str(sample.sensor_id).begins_with("camera_"):
 				camera_samples[str(sample.sensor_id).trim_prefix("camera_")] = sample.sequence

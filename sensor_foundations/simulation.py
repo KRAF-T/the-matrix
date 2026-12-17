@@ -67,7 +67,8 @@ class SimulationConnection:
     def sensor_samples(self):
         response = self.request("sensor_samples")
         return ([from_json(WheelEncoderSample, json.dumps(item)) for item in response["encoder_samples"]]
-                + [from_json(ImuSample, json.dumps(item)) for item in response["imu_samples"]])
+                + [from_json(ImuSample, json.dumps(item)) for item in response["imu_samples"]]
+                + [from_json(LidarScan, json.dumps(item)) for item in response["lidar_samples"]])
 
     def close(self):
         try:
@@ -142,15 +143,6 @@ class SimulationSensorSource:
                             session_id=self.session_id, acquisition_monotonic_us=frame.acquisition_monotonic_us)
             yield CameraFrame(meta, camera_id, "jpeg", calibration.width,
                               calibration.height, calibration.calibration_id, jpeg)
-        if frame.lidar is not None and frame.lidar_time_s and frame.lidar_time_s != self._last_scan_time:
-            self._last_scan_time = frame.lidar_time_s
-            count = len(frame.lidar)
-            seq = max(0, round(frame.lidar_time_s * getattr(self.connection, "lidar_hz", 10)) - 1)
-            meta = Metadata("lidar", seq, frame.lidar_time_s, "lidar", session_id=self.session_id,
-                            acquisition_monotonic_us=frame.lidar_monotonic_us)
-            yield LidarScan(meta, seq, frame.lidar_time_s, frame.lidar_time_s,
-                            frame.lidar, 0.0, -2 * math.pi / count, (0.0,) * count,
-                            0.02, 12.0, tuple(distance > 0 for distance in frame.lidar))
 
     def measurements(self):
         if self._worker is not None or self._stop.is_set():

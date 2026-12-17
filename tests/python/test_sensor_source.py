@@ -24,15 +24,12 @@ class SourceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'calibration changed'):
             list(source._decode_frame(wrong_calibration))
 
-    def test_repeated_lidar_is_only_yielded_once(self):
+    def test_embedded_legacy_lidar_not_redelivered(self):
         images = {name: b'jpeg' for name in ('central', 'lateral', 'robot')}
-        frames = [Frame(0, .1, images, (1., 0.), .1), Frame(1, .133, images, (1., 0.), .1), Frame(2, .2, images, (1., 0.), .2)]
+        frames = [Frame(0, .1, images, (1., 0.), .1), Frame(1, .133, images, (1., 0.), .1)]
         source = SimulationSensorSource(FakeConnection())
         samples = [sample for frame in frames for sample in source._decode_frame(frame)]
-        scans = [sample for sample in samples if isinstance(sample, LidarScan)]
-        self.assertEqual([scan.scan_id for scan in scans], [0, 1])
-        self.assertEqual(scans[0].valid_points, (True, False))
-        self.assertIsNone(scans[0].intensity)
+        self.assertFalse(any(isinstance(sample, LidarScan) for sample in samples))
 
 
 if __name__ == '__main__':

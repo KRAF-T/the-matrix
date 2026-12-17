@@ -27,6 +27,23 @@ class LifecycleTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=10)
 
+    def test_slow_consumer_bounded_queues(self):
+        _, connection = self.launch()
+        with connection:
+            connection.calibrations()
+            connection.start()
+            time.sleep(7.5)
+            samples = connection.sensor_samples()
+            by_id = {}
+            for sample in samples:
+                by_id.setdefault(sample.metadata.sensor_id, []).append(sample)
+            for name, limit in [('wheel_encoders', 512), ('imu', 512), ('lidar', 64)]:
+                values = by_id[name]
+                self.assertEqual(len(values), limit)
+                self.assertGreater(values[0].metadata.sequence, 0)
+                self.assertEqual(values[-1].metadata.sequence - values[0].metadata.sequence + 1, limit)
+            print('Bounded queues:', {name: (len(values), values[0].metadata.sequence, values[-1].metadata.sequence) for name, values in by_id.items()})
+
     def test_disconnect_stop_and_new_session(self):
         process, first = self.launch()
         session, _ = first.calibrations()
@@ -35,12 +52,16 @@ class LifecycleTest(unittest.TestCase):
         # Headless rendering never emits images. Encoder acquisition must continue.
         source = SimulationSensorSource(first, poll_interval=.02)
         measurements = source.measurements()
-        samples = [next(measurements) for _ in range(20)]
-        self.assertEqual({sample.metadata.sensor_id for sample in samples}, {'wheel_encoders', 'imu'})
+        samples = [next(measurements) for _ in range(80)]
+        self.assertTrue({'wheel_encoders', 'imu', 'lidar'}.issubset({sample.metadata.sensor_id for sample in samples}))
         self.assertTrue(all(sample.metadata.frame_id == 'imu' for sample in samples if sample.metadata.sensor_id == 'imu'))
         imu = next(sample for sample in samples if sample.metadata.sensor_id == 'imu')
         self.assertAlmostEqual(imu.specific_force_m_s2[2], first.gravity_m_s2, places=2)
         self.assertEqual(imu.metadata.session_id, session)
+        lidar = next(sample for sample in samples if sample.metadata.sensor_id == 'lidar')
+        self.assertEqual(lidar.metadata.frame_id, 'lidar')
+        self.assertEqual(lidar.scan_id, lidar.metadata.sequence)
+        self.assertIsNone(lidar.intensity)
         source.close()
         first.send(RobotCommand(forward=.5))
         time.sleep(.2)
