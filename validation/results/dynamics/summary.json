@@ -1,0 +1,598 @@
+{
+  "ideal": {
+    "stationary": {
+      "position_error_m": 0.0,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 0.0,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.0,
+        0.0
+      ],
+      "final_odometry_m": [
+        0.0,
+        0.0
+      ],
+      "stall_samples": 0
+    },
+    "straight_braking": {
+      "position_error_m": 9.053373022879785e-05,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 3.901252268940959e-07,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.0,
+        -0.189583122730255
+      ],
+      "final_odometry_m": [
+        0.0,
+        -0.18967365646048379
+      ],
+      "stall_samples": 0
+    },
+    "lateral": {
+      "position_error_m": 4.382619178583402e-05,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 0.0,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.341250240802765,
+        0.0
+      ],
+      "final_odometry_m": [
+        0.34120641461097917,
+        0.0
+      ],
+      "stall_samples": 0
+    },
+    "rotation": {
+      "position_error_m": 0.0,
+      "heading_error_rad": 0.0004700500836540833,
+      "imu_forward_accel_rmse_m_s2": 0.0,
+      "imu_yaw_rate_rmse_rad_s": 1.006216869068377e-05,
+      "final_actual_m": [
+        0.0,
+        0.0
+      ],
+      "final_odometry_m": [
+        0.0,
+        0.0
+      ],
+      "stall_samples": 0
+    },
+    "combined": {
+      "position_error_m": 0.00017022580194035427,
+      "heading_error_rad": 0.00017068428683053583,
+      "imu_forward_accel_rmse_m_s2": 6.602911231542535e-07,
+      "imu_yaw_rate_rmse_rad_s": 5.543300961616733e-06,
+      "final_actual_m": [
+        0.0578266531229019,
+        -0.238327771425247
+      ],
+      "final_odometry_m": [
+        0.05765920138881978,
+        -0.23835837764028786
+      ],
+      "stall_samples": 0
+    },
+    "square": {
+      "position_error_m": 4.939083811097022e-09,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 1.1232063502800298e-05,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        -3.49245965480804e-09,
+        3.49245965480804e-09
+      ],
+      "final_odometry_m": [
+        7.37257477290143e-18,
+        5.637851296924623e-18
+      ],
+      "stall_samples": 0
+    },
+    "reduced_traction": {
+      "position_error_m": 0.22176865300619317,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 3.277079125245541e-06,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.0,
+        -0.119437761604786
+      ],
+      "final_odometry_m": [
+        0.0,
+        -0.34120641461097917
+      ],
+      "stall_samples": 0
+    },
+    "lateral_slip": {
+      "position_error_m": 0.22176865300619317,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 0.0,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.119437761604786,
+        0.0
+      ],
+      "final_odometry_m": [
+        0.34120641461097917,
+        0.0
+      ],
+      "stall_samples": 0
+    },
+    "one_wheel": {
+      "position_error_m": 0.13871880556212382,
+      "heading_error_rad": 0.319672286510468,
+      "imu_forward_accel_rmse_m_s2": 7.3018359870732865e-06,
+      "imu_yaw_rate_rmse_rad_s": 2.5839284511951483e-06,
+      "final_actual_m": [
+        -0.110587812960148,
+        -0.257461309432983
+      ],
+      "final_odometry_m": [
+        0.0,
+        -0.34120641461097917
+      ],
+      "stall_samples": 0
+    },
+    "border": {
+      "position_error_m": 0.02718622705151119,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 1.4738310654124702e-05,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.0,
+        -0.708893001079559
+      ],
+      "final_odometry_m": [
+        0.0,
+        -0.7360792281310702
+      ],
+      "stall_samples": 161
+    },
+    "blockage": {
+      "position_error_m": 0.34120641461097917,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 0.0,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.0,
+        0.0
+      ],
+      "final_odometry_m": [
+        0.0,
+        -0.34120641461097917
+      ],
+      "stall_samples": 0
+    },
+    "recovery": {
+      "position_error_m": 0.11086082270824618,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 1.3649468124597087e-05,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.0,
+        -0.230345591902733
+      ],
+      "final_odometry_m": [
+        0.0,
+        -0.34120641461097917
+      ],
+      "stall_samples": 0
+    },
+    "payload": {
+      "position_error_m": 4.606136596485566e-05,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 1.8651061931787618e-05,
+      "imu_yaw_rate_rmse_rad_s": 0.0,
+      "final_actual_m": [
+        0.0,
+        -0.341252475976944
+      ],
+      "final_odometry_m": [
+        0.0,
+        -0.34120641461097917
+      ],
+      "stall_samples": 0
+    }
+  },
+  "nominal": {
+    "stationary": {
+      "position_error_m": 0.0,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 0.028443332691894203,
+      "imu_yaw_rate_rmse_rad_s": 0.0020804493485764137,
+      "final_actual_m": [
+        0.0,
+        0.0
+      ],
+      "final_odometry_m": [
+        0.0,
+        0.0
+      ],
+      "stall_samples": 0
+    },
+    "straight_braking": {
+      "position_error_m": 0.007403612968665863,
+      "heading_error_rad": 0.0016498031453480166,
+      "imu_forward_accel_rmse_m_s2": 0.0287791042986992,
+      "imu_yaw_rate_rmse_rad_s": 0.002399727910815662,
+      "final_actual_m": [
+        -0.000590551877394319,
+        -0.179629817605019
+      ],
+      "final_odometry_m": [
+        -0.00043274817622365383,
+        -0.18703174863561461
+      ],
+      "stall_samples": 0
+    },
+    "lateral": {
+      "position_error_m": 0.01884841522556054,
+      "heading_error_rad": 0.002716205898130042,
+      "imu_forward_accel_rmse_m_s2": 0.026494179388451767,
+      "imu_yaw_rate_rmse_rad_s": 0.0024131951891864863,
+      "final_actual_m": [
+        0.304702550172806,
+        0.00205958355218172
+      ],
+      "final_odometry_m": [
+        0.3235479217977296,
+        0.0017208730066323587
+      ],
+      "stall_samples": 0
+    },
+    "rotation": {
+      "position_error_m": 0.0006885221510702657,
+      "heading_error_rad": 0.041926220955887494,
+      "imu_forward_accel_rmse_m_s2": 0.02905809117531347,
+      "imu_yaw_rate_rmse_rad_s": 0.0024432368027294633,
+      "final_actual_m": [
+        -0.00251122494228184,
+        0.000321989035001025
+      ],
+      "final_odometry_m": [
+        -0.0018252230322567938,
+        0.0003808459118839693
+      ],
+      "stall_samples": 0
+    },
+    "combined": {
+      "position_error_m": 0.008651540865503354,
+      "heading_error_rad": 0.02082708689442736,
+      "imu_forward_accel_rmse_m_s2": 0.029751641951249352,
+      "imu_yaw_rate_rmse_rad_s": 0.002460721997644647,
+      "final_actual_m": [
+        0.0552955903112888,
+        -0.215649276971817
+      ],
+      "final_odometry_m": [
+        0.05859111611607365,
+        -0.2236485687540607
+      ],
+      "stall_samples": 0
+    },
+    "square": {
+      "position_error_m": 0.002909033971412853,
+      "heading_error_rad": 0.0002463363509881411,
+      "imu_forward_accel_rmse_m_s2": 0.029692499603337773,
+      "imu_yaw_rate_rmse_rad_s": 0.0023792435529919947,
+      "final_actual_m": [
+        0.00746434135362506,
+        -0.00183475995436311
+      ],
+      "final_odometry_m": [
+        0.01037325503705699,
+        -0.0018612142390163366
+      ],
+      "stall_samples": 0
+    },
+    "reduced_traction": {
+      "position_error_m": 0.21353709759668368,
+      "heading_error_rad": 0.002173927512596041,
+      "imu_forward_accel_rmse_m_s2": 0.02910686127670854,
+      "imu_yaw_rate_rmse_rad_s": 0.002582720146540971,
+      "final_actual_m": [
+        -0.000275232887361199,
+        -0.110015876591206
+      ],
+      "final_odometry_m": [
+        -0.001140909337703115,
+        -0.3235512194604812
+      ],
+      "stall_samples": 0
+    },
+    "lateral_slip": {
+      "position_error_m": 0.2112920813499912,
+      "heading_error_rad": 0.002716205898129598,
+      "imu_forward_accel_rmse_m_s2": 0.03140423389612469,
+      "imu_yaw_rate_rmse_rad_s": 0.0026714238302472087,
+      "final_actual_m": [
+        0.11225701123476,
+        0.00100316922180355
+      ],
+      "final_odometry_m": [
+        0.32354789358336766,
+        0.0017149820891657372
+      ],
+      "stall_samples": 0
+    },
+    "one_wheel": {
+      "position_error_m": 0.12851218194538183,
+      "heading_error_rad": 0.3037381836747577,
+      "imu_forward_accel_rmse_m_s2": 0.030050960673101413,
+      "imu_yaw_rate_rmse_rad_s": 0.002714996414869137,
+      "final_actual_m": [
+        -0.101111344993114,
+        -0.242796301841736
+      ],
+      "final_odometry_m": [
+        -0.0011411228284698963,
+        -0.3235510886268834
+      ],
+      "stall_samples": 0
+    },
+    "border": {
+      "position_error_m": 0.026926225540883388,
+      "heading_error_rad": 0.0,
+      "imu_forward_accel_rmse_m_s2": 0.029563125426826712,
+      "imu_yaw_rate_rmse_rad_s": 0.0026682732005271683,
+      "final_actual_m": [
+        0.0,
+        -0.708894729614258
+      ],
+      "final_odometry_m": [
+        2.430221300183733e-06,
+        -0.7358209550454718
+      ],
+      "stall_samples": 154
+    },
+    "blockage": {
+      "position_error_m": 0.32355336198806833,
+      "heading_error_rad": 0.004828267397935182,
+      "imu_forward_accel_rmse_m_s2": 0.03036539104949568,
+      "imu_yaw_rate_rmse_rad_s": 0.002431609662363654,
+      "final_actual_m": [
+        0.0,
+        0.0
+      ],
+      "final_odometry_m": [
+        -0.001135523945446555,
+        -0.32355136939773765
+      ],
+      "stall_samples": 0
+    },
+    "recovery": {
+      "position_error_m": 0.10715513196838884,
+      "heading_error_rad": 0.00044529033580920085,
+      "imu_forward_accel_rmse_m_s2": 0.02892911429426751,
+      "imu_yaw_rate_rmse_rad_s": 0.0024289040128058523,
+      "final_actual_m": [
+        -0.000830751261673868,
+        -0.216396614909172
+      ],
+      "final_odometry_m": [
+        -0.0011327823850197831,
+        -0.32355132121908337
+      ],
+      "stall_samples": 0
+    },
+    "payload": {
+      "position_error_m": 0.009021209877401445,
+      "heading_error_rad": 0.002676777874474734,
+      "imu_forward_accel_rmse_m_s2": 0.029578418096438748,
+      "imu_yaw_rate_rmse_rad_s": 0.0022281452210300232,
+      "final_actual_m": [
+        -0.00152155593968928,
+        -0.31222003698349
+      ],
+      "final_odometry_m": [
+        -0.001112135273201279,
+        -0.3212319514510145
+      ],
+      "stall_samples": 0
+    }
+  },
+  "stress": {
+    "stationary": {
+      "position_error_m": 9.152764190318567e-05,
+      "heading_error_rad": 0.0003017667123708101,
+      "imu_forward_accel_rmse_m_s2": 0.14242461468476655,
+      "imu_yaw_rate_rmse_rad_s": 0.020861778699778778,
+      "final_actual_m": [
+        0.0,
+        0.0
+      ],
+      "final_odometry_m": [
+        6.436884658802785e-05,
+        6.506889288503934e-05
+      ],
+      "stall_samples": 0
+    },
+    "straight_braking": {
+      "position_error_m": 0.06687233359455723,
+      "heading_error_rad": 0.05959321686952279,
+      "imu_forward_accel_rmse_m_s2": 0.1462770371702937,
+      "imu_yaw_rate_rmse_rad_s": 0.023685778677223997,
+      "final_actual_m": [
+        -0.0185553096234798,
+        -0.111695133149624
+      ],
+      "final_odometry_m": [
+        -0.003501488056420864,
+        -0.17685103431451388
+      ],
+      "stall_samples": 0
+    },
+    "lateral": {
+      "position_error_m": 0.14770434408295696,
+      "heading_error_rad": 0.05601226256736602,
+      "imu_forward_accel_rmse_m_s2": 0.13455879756603142,
+      "imu_yaw_rate_rmse_rad_s": 0.024167367629072126,
+      "final_actual_m": [
+        0.148315250873566,
+        0.0263175070285797
+      ],
+      "final_odometry_m": [
+        0.2935628958665733,
+        -0.0005096226159027037
+      ],
+      "stall_samples": 0
+    },
+    "rotation": {
+      "position_error_m": 0.018415533851461593,
+      "heading_error_rad": 0.4125763814419412,
+      "imu_forward_accel_rmse_m_s2": 0.1448572219295277,
+      "imu_yaw_rate_rmse_rad_s": 0.024560781655591737,
+      "final_actual_m": [
+        0.00423973379656672,
+        -0.0244441237300634
+      ],
+      "final_odometry_m": [
+        0.0064800496392848905,
+        -0.006165369069004189
+      ],
+      "stall_samples": 0
+    },
+    "combined": {
+      "position_error_m": 0.08993849437554176,
+      "heading_error_rad": 0.12053628748254663,
+      "imu_forward_accel_rmse_m_s2": 0.15026712356679145,
+      "imu_yaw_rate_rmse_rad_s": 0.024549109019523042,
+      "final_actual_m": [
+        0.0224601738154888,
+        -0.116907201707363
+      ],
+      "final_odometry_m": [
+        0.06165685356848211,
+        -0.1978550433517246
+      ],
+      "stall_samples": 0
+    },
+    "square": {
+      "position_error_m": 0.014059943138358837,
+      "heading_error_rad": 0.001809023429080181,
+      "imu_forward_accel_rmse_m_s2": 0.15492381148377798,
+      "imu_yaw_rate_rmse_rad_s": 0.023775499429756805,
+      "final_actual_m": [
+        0.00840495247393847,
+        -0.000332677096594125
+      ],
+      "final_odometry_m": [
+        0.02237085352255766,
+        -0.0019561329641991482
+      ],
+      "stall_samples": 0
+    },
+    "reduced_traction": {
+      "position_error_m": 0.22645972958873622,
+      "heading_error_rad": 0.03421732710567715,
+      "imu_forward_accel_rmse_m_s2": 0.15306952677600835,
+      "imu_yaw_rate_rmse_rad_s": 0.025807886647153624,
+      "final_actual_m": [
+        -0.0102415950968862,
+        -0.0670460611581802
+      ],
+      "final_odometry_m": [
+        -0.005788735159786494,
+        -0.29346200839640835
+      ],
+      "stall_samples": 0
+    },
+    "lateral_slip": {
+      "position_error_m": 0.21500009489799976,
+      "heading_error_rad": 0.05631399947741489,
+      "imu_forward_accel_rmse_m_s2": 0.16835455276721173,
+      "imu_yaw_rate_rmse_rad_s": 0.02676291013651252,
+      "final_actual_m": [
+        0.080637127161026,
+        0.0296762958168983
+      ],
+      "final_odometry_m": [
+        0.29349602559028315,
+        -0.000591346404326753
+      ],
+      "stall_samples": 0
+    },
+    "one_wheel": {
+      "position_error_m": 0.1078002053157737,
+      "heading_error_rad": 0.2333050652399491,
+      "imu_forward_accel_rmse_m_s2": 0.15420685607893617,
+      "imu_yaw_rate_rmse_rad_s": 0.02717442485450003,
+      "final_actual_m": [
+        -0.0666483417153358,
+        -0.204575926065445
+      ],
+      "final_odometry_m": [
+        -0.005655215040850996,
+        -0.2934619360141046
+      ],
+      "stall_samples": 0
+    },
+    "border": {
+      "position_error_m": 0.02648024234447828,
+      "heading_error_rad": 0.0003017667123708101,
+      "imu_forward_accel_rmse_m_s2": 0.15746221848887157,
+      "imu_yaw_rate_rmse_rad_s": 0.02675634638349174,
+      "final_actual_m": [
+        0.0,
+        -0.708892583847046
+      ],
+      "final_odometry_m": [
+        0.0003229719621220303,
+        -0.735370856519824
+      ],
+      "stall_samples": 145
+    },
+    "blockage": {
+      "position_error_m": 0.293582851286024,
+      "heading_error_rad": 0.0012070668494836845,
+      "imu_forward_accel_rmse_m_s2": 0.16078777963855964,
+      "imu_yaw_rate_rmse_rad_s": 0.02431602277956465,
+      "final_actual_m": [
+        0.0,
+        0.0
+      ],
+      "final_odometry_m": [
+        -0.005723374896732096,
+        -0.2935270576097256
+      ],
+      "stall_samples": 0
+    },
+    "recovery": {
+      "position_error_m": 0.1594191430477461,
+      "heading_error_rad": 0.07220648730127976,
+      "imu_forward_accel_rmse_m_s2": 0.1514281851224847,
+      "imu_yaw_rate_rmse_rad_s": 0.02437849187170793,
+      "final_actual_m": [
+        -0.0232583116739988,
+        -0.135018244385719
+      ],
+      "final_odometry_m": [
+        -0.005653095795354985,
+        -0.2934623024754564
+      ],
+      "stall_samples": 0
+    },
+    "payload": {
+      "position_error_m": 0.10310493220613563,
+      "heading_error_rad": 0.09970368945925401,
+      "imu_forward_accel_rmse_m_s2": 0.15398265787938936,
+      "imu_yaw_rate_rmse_rad_s": 0.022336676525802058,
+      "final_actual_m": [
+        -0.0341603644192219,
+        -0.183753743767738
+      ],
+      "final_odometry_m": [
+        -0.005402211243989199,
+        -0.2827668523502973
+      ],
+      "stall_samples": 0
+    }
+  },
+  "repeatability": {
+    "rows": 2340,
+    "same_length": true,
+    "physical_and_sensor_values_identical": true
+  }
+}

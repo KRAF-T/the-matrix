@@ -78,6 +78,12 @@ var evaluation_last_gripper_status := ""
 var sensor_scheduler
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
+var drivetrain = preload("res://drivetrain.gd").new()
+var dynamics_profile: Dictionary = {}
+var encoder_settings: Dictionary = {}
+var encoder_rng := RandomNumberGenerator.new()
+var pending_encoders: Array[Dictionary] = []
+var pending_imu: Array[Dictionary] = []
 var imu_samples: Array[Dictionary] = []
 var lidar_samples: Array[Dictionary] = []
 var rolling_distances := PackedFloat32Array()
@@ -109,6 +115,23 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 		var settings: Dictionary = config.simulation
+		var profiles: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://dynamics_profiles.json"))
+		var profile_name := str(settings.get("dynamics_profile", "ideal"))
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--dynamics-profile="):
+				profile_name = arg.trim_prefix("--dynamics-profile=")
+		if not profiles.has(profile_name) or not profiles[profile_name] is Dictionary:
+			push_error("Unknown dynamics profile: " + profile_name)
+			get_tree().quit(1)
+			return
+		dynamics_profile = profiles[profile_name].duplicate(true)
+		for section in ["drivetrain", "encoder", "imu"]:
+			var overrides: Dictionary = settings.get("dynamics_overrides", {}).get(section, {})
+			if not dynamics_profile.has(section): dynamics_profile[section] = {}
+			dynamics_profile[section].merge(overrides, true)
+		drivetrain.configure(dynamics_profile.drivetrain)
+		encoder_settings = dynamics_profile.encoder
+		encoder_rng.seed = int(encoder_settings.get("random_seed", int(settings.get("random_seed", 0)) + 1))
 		var physical: Dictionary = config.get("physical_provisional", {})
 		wheel_order = physical.get("wheel_order", CANONICAL_WHEELS)
 		var sorted_order := wheel_order.duplicate()
@@ -148,13 +171,13 @@ func _ready() -> void:
 		lidar_hz = int(settings.get("lidar_hz", 0))
 		sensor_lidar_enabled = bool(settings.get("lidar_enabled", true))
 		var lidar_config: Dictionary = settings.get("lidar", {})
-		var profiles: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://lidar_profiles.json"))
+		var lidar_profiles: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://lidar_profiles.json"))
 		var profile := str(lidar_config.get("profile", "ideal"))
-		if not profiles is Dictionary or not profiles.has(profile):
+		if not lidar_profiles is Dictionary or not lidar_profiles.has(profile):
 			push_error("Unknown LiDAR profile")
 			get_tree().quit(1)
 			return
-		lidar_parameters = profiles[profile].duplicate(true)
+		lidar_parameters = lidar_profiles[profile].duplicate(true)
 		for key in ["measurement_hz", "min_range_m", "max_range_m", "mount_position_godot_m", "mount_rotation_godot_rad", "blind_sectors_rad"]:
 			if lidar_config.has(key):
 				lidar_parameters[key] = lidar_config[key]
@@ -189,6 +212,7 @@ func _ready() -> void:
 			return
 		imu_model = preload("res://imu.gd").new()
 		imu_model.configure(position, rpy, gravity)
+		imu_model.configure_effects(dynamics_profile.imu, int(dynamics_profile.imu.get("random_seed", int(settings.get("random_seed", 0)) + 2)))
 		sensor_scheduler.configure("lidar_delivery", lidar_hz, sensor_lidar_enabled)
 		var camera_settings: Dictionary = settings.get("cameras", {})
 		for camera_id in ["central", "lateral", "robot"]:
@@ -261,9 +285,18 @@ func _ready() -> void:
 			stream_port = 8765
 		match_bridge = preload("res://match_bridge.gd").new()
 		add_child(match_bridge)
-		var bridge_error: Error = match_bridge.start(self, 8766)
+		var match_port := 8766
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--match-port="):
+				var value := arg.trim_prefix("--match-port=")
+				if not value.is_valid_int() or int(value) < 1 or int(value) > 65535:
+					push_error("Invalid match port")
+					get_tree().quit(1)
+					return
+				match_port = int(value)
+		var bridge_error: Error = match_bridge.start(self, match_port)
 		if bridge_error != OK:
-			push_error("Port de commande 8766 indisponible : " + error_string(bridge_error))
+			push_error("Port de commande %d indisponible : %s" % [match_port, error_string(bridge_error)])
 			get_tree().quit(1)
 			return
 	if venue_enabled:
@@ -510,6 +543,11 @@ func evaluation_state() -> Dictionary:
 		"robot_rotation_godot_rad": [robot.global_rotation.x, robot.global_rotation.y, robot.global_rotation.z],
 		"robot_velocity_godot_mps": [evaluation_robot_velocity.x, evaluation_robot_velocity.y, evaluation_robot_velocity.z],
 		"robot_yaw_rate_radps": evaluation_robot_yaw_rate,
+		"requested_wheel_rad_s": Array(drivetrain.requested), "actual_wheel_rad_s": Array(drivetrain.actual),
+		"wheel_rotation_rad": Array(encoder_angles), "traction_body_velocity": [drivetrain.effective.x, drivetrain.effective.y, drivetrain.effective.z],
+		"traction_parameters": dynamics_profile.get("drivetrain", {}).duplicate(true), "surface_traction": drivetrain.surface_traction.duplicate(), "collision_stalled": drivetrain.collision_stalled,
+		"wheel_inferred_body_velocity": [Mecanum.body_velocity(drivetrain.actual, wheel_radius, wheel_half_track + wheel_half_wheelbase).x, Mecanum.body_velocity(drivetrain.actual, wheel_radius, wheel_half_track + wheel_half_wheelbase).y, Mecanum.body_velocity(drivetrain.actual, wheel_radius, wheel_half_track + wheel_half_wheelbase).z],
+		"actual_body_velocity": [evaluation_robot_velocity.dot(robot.global_basis.x), -evaluation_robot_velocity.dot(robot.global_basis.z), evaluation_robot_yaw_rate],
 		"opponent_position_godot_m": [other_robot.global_position.x, other_robot.global_position.y, other_robot.global_position.z],
 		"opponent_rotation_godot_rad": [other_robot.global_rotation.x, other_robot.global_rotation.y, other_robot.global_rotation.z],
 		"opponent_velocity_godot_mps": [evaluation_opponent_velocity.x, evaluation_opponent_velocity.y, evaluation_opponent_velocity.z],
@@ -865,12 +903,12 @@ func _physics_process(delta: float) -> void:
 			if sample.sensor_id == "imu":
 				var angular: Vector3 = imu_current.angular_velocity_rad_s
 				var force: Vector3 = imu_current.specific_force_m_s2
-				imu_samples.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence,
+				pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true,
 					"schema_version": 1, "session_id": sensor_session_id,
 					"acquisition_monotonic_us": Time.get_ticks_usec()},
 					"angular_velocity_rad_s": [angular.x, angular.y, angular.z],
-					"specific_force_m_s2": [force.x, force.y, force.z]})
+					"specific_force_m_s2": [force.x, force.y, force.z], "_deliver_at": simulation_time + float(dynamics_profile.imu.get("latency_s", 0.0))})
 				if imu_samples.size() > ENCODER_QUEUE_LIMIT:
 					imu_samples.pop_front()
 				continue
@@ -882,16 +920,27 @@ func _physics_process(delta: float) -> void:
 			var ticks: Array[int] = []
 			for wheel_id in wheel_order:
 				var wheel_index: int = CANONICAL_WHEELS.find(wheel_id)
-				ticks.append(roundi(encoder_angles[wheel_index] / TAU * encoder_ticks_per_revolution))
-			encoder_samples.append({
+				var scales: Array = encoder_settings.get("calibration_scale", [1.0, 1.0, 1.0, 1.0])
+				var noise_ticks := float(encoder_settings.get("noise_ticks", 0.0))
+				var noise := encoder_rng.randfn(0, noise_ticks) if noise_ticks > 0 else 0.0
+				ticks.append(roundi(encoder_angles[wheel_index] / TAU * encoder_ticks_per_revolution * float(scales[wheel_index]) + noise))
+			if encoder_rng.randf() < float(encoder_settings.get("drop_probability", 0.0)):
+				continue
+			pending_encoders.append({
 				"metadata": {"sensor_id": sample.sensor_id, "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "robot_base",
 					"valid": true, "schema_version": 1, "session_id": sensor_session_id,
 					"acquisition_monotonic_us": Time.get_ticks_usec()},
 				"wheel_ids": wheel_order.duplicate(),
-				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution})
+				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(encoder_settings.get("latency_s", 0.0))})
 			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
 				encoder_samples.pop_front()
+		for pair in [[pending_encoders, encoder_samples], [pending_imu, imu_samples]]:
+			while not pair[0].is_empty() and pair[0][0]._deliver_at <= simulation_time + 0.000000001:
+				var delivered: Dictionary = pair[0].pop_front()
+				delivered.erase("_deliver_at")
+				pair[1].append(delivered)
+				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
 		if (not camera_samples.is_empty() or send_lidar) and stream != null:
 			stream.acquire_physics(simulation_time, camera_samples)
 
@@ -913,6 +962,20 @@ func static_collision(size: Vector3, center: Vector3, layer := 1) -> void:
 	add_box_shape(body, size, center)
 
 
+# Surface rectangles use world X/Z bounds in metres. Later rectangles override
+# earlier ones; each wheel contact samples independently.
+func update_wheel_surfaces() -> void:
+	var offsets := [Vector3(-wheel_half_track, 0, -wheel_half_wheelbase), Vector3(-wheel_half_track, 0, wheel_half_wheelbase), Vector3(wheel_half_track, 0, -wheel_half_wheelbase), Vector3(wheel_half_track, 0, wheel_half_wheelbase)]
+	var zones: Array = dynamics_profile.get("drivetrain", {}).get("surface_zones", [])
+	for i in range(4):
+		var point: Vector3 = robot.global_transform * offsets[i]
+		var factor := 1.0
+		for zone in zones:
+			var bounds: Array = zone.bounds_xz
+			if point.x >= float(bounds[0]) and point.x <= float(bounds[1]) and point.z >= float(bounds[2]) and point.z <= float(bounds[3]):
+				factor = clampf(float(zone.traction), 0.0, 1.0)
+		drivetrain.surface_traction[i] = factor
+
 func drive_robot(delta: float) -> void:
 	# Physical key codes use QWERTY positions: W/A/Q correspond to Z/Q/A on AZERTY.
 	var turn := float(Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_Q)) - float(Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_E))
@@ -927,7 +990,12 @@ func drive_robot(delta: float) -> void:
 	var speeds := Mecanum.wheel_speeds(forward * ROBOT_SPEED, right * ROBOT_SPEED,
 		turn * ROBOT_TURN_RATE, wheel_radius, (wheel_half_track + wheel_half_wheelbase), ROBOT_SPEED)
 	var command := Mecanum.body_velocity(speeds, wheel_radius, (wheel_half_track + wheel_half_wheelbase))
+	if sensor_mode:
+		update_wheel_surfaces()
+		command = drivetrain.advance(speeds, delta, wheel_radius, wheel_half_track + wheel_half_wheelbase, is_instance_valid(gripper.held))
 	var body := robot as CharacterBody3D
+	var start_position := body.global_position
+	var rotation_blocked := false
 	if command.z != 0.0:
 		var shape_query := PhysicsShapeQueryParameters3D.new()
 		var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
@@ -945,6 +1013,8 @@ func drive_robot(delta: float) -> void:
 					break
 		if rotation_clear and (not gripper.held or gripper.payload_clear(candidate * gripper.held_relative)):
 			body.global_transform = candidate
+		else:
+			rotation_blocked = true
 	var motion := (body.global_basis.x * command.x - body.global_basis.z * command.y) * delta
 	if gripper.held and motion.length_squared() > 0.000000001:
 		var payload_target := body.global_transform * gripper.held_relative
@@ -977,9 +1047,15 @@ func drive_robot(delta: float) -> void:
 	else:
 		body.position += motion
 	body.position.y = 0.0
+	if sensor_mode:
+		var intended_distance := motion.length()
+		var progress := (body.global_position - start_position).dot(motion) / (intended_distance * intended_distance) if intended_distance > 0.000001 else 1.0
+		var obstruction := (intended_distance > 0.000001 and progress < float(drivetrain.config.get("collision_blocked_fraction", 0.5))) or (rotation_blocked and intended_distance <= 0.000001)
+		drivetrain.resolve_obstruction(obstruction, delta)
 	for i in range(wheels.size()):
-		encoder_angles[i] += speeds[i] * delta
-		wheels[i].rotation.x = fmod(wheels[i].rotation.x - speeds[i] * delta, TAU)
+		var wheel_speed: float = drivetrain.actual[i] if sensor_mode else speeds[i]
+		encoder_angles[i] += wheel_speed * delta
+		wheels[i].rotation.x = fmod(wheels[i].rotation.x - wheel_speed * delta, TAU)
 
 
 func get_match_time() -> float:
