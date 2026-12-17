@@ -16,6 +16,20 @@ TYPES = {cls.__name__: cls for cls in (CameraFrame, ImuSample, LidarScan, WheelE
 FORMAT_VERSION = 1
 
 
+def reconcile_barrier(barrier, session_id, counts, gaps, dropped_packets):
+    """Account for every scheduled identity in a frozen simulator session."""
+    expected = {key: int(count) for key, count in barrier['expected'].items() if count}
+    received = dict(counts)
+    sensors = expected.keys() | received.keys()
+    missing = {key: expected.get(key, 0) - received.get(key, 0) for key in sensors
+               if expected.get(key, 0) != received.get(key, 0)}
+    result = {'expected': expected, 'recorded': received, 'count_difference': missing,
+              'sequence_discontinuities': list(gaps), 'receiver_dropped_packets': dropped_packets,
+              'session_matches': barrier['session_id'] == session_id}
+    complete = not missing and not gaps and not dropped_packets and result['session_matches']
+    return complete, result
+
+
 class SessionRecorder:
     """Synchronous writer: a slow disk backpressures the caller, never drops rows.
 
@@ -42,6 +56,7 @@ class SessionRecorder:
         self._info('metadata', metadata or {})
         self.db.commit()
         self.last = {}
+        self.counts = {}
         self.gaps = []
         self.ground_truth_enabled = ground_truth_enabled
         self.truth = (path / "ground_truth.jsonl").open("x", encoding="utf-8") if ground_truth_enabled else None
@@ -56,6 +71,8 @@ class SessionRecorder:
             raise TypeError('unsupported measurement')
         meta = measurement.metadata
         previous = self.last.get(meta.sensor_id)
+        if previous is None and meta.sequence != 0:
+            self.gaps.append([meta.sensor_id, -1, meta.sequence])
         if previous is not None and meta.sequence != previous + 1:
             self.gaps.append([meta.sensor_id, previous, meta.sequence])
         self.last[meta.sensor_id] = meta.sequence
@@ -65,6 +82,7 @@ class SessionRecorder:
                         (meta.sensor_id, meta.sequence, meta.acquisition_time_s, kind, payload, digest))
         # Commit each measurement so a process interruption retains prior samples.
         self.db.commit()
+        self.counts[meta.sensor_id] = self.counts.get(meta.sensor_id, 0) + 1
 
     def event(self, kind, acquisition_time_s, value):
         if kind == 'ground_truth' and not self.ground_truth_enabled:
@@ -160,6 +178,13 @@ def validate_session(path):
             errors.append('unsupported format version')
         if info.get('status') != 'complete':
             errors.append('session is incomplete')
+        barrier = info.get('completion_barrier')
+        if barrier is not None:
+            expected = {key: value for key, value in barrier['expected'].items() if value}
+            if expected != dict(db.execute('SELECT sensor,count(*) FROM measurements GROUP BY sensor')):
+                errors.append('measurements do not match completion barrier')
+            if barrier.get('session_id') != info.get('metadata', {}).get('session_id'):
+                errors.append('completion barrier session mismatch')
         actual_counts = dict(db.execute('SELECT sensor,count(*) FROM measurements GROUP BY sensor'))
         if info.get('measurement_counts') is not None and actual_counts != info['measurement_counts']:
             errors.append('measurement counts differ from completion snapshot')
@@ -171,6 +196,14 @@ def validate_session(path):
                 sample = from_json(TYPES[kind], payload)
                 if (sample.metadata.sensor_id, sample.metadata.sequence, sample.metadata.acquisition_time_s) != (sensor, sequence, stamp):
                     raise ValueError('index differs from payload')
+                if barrier is not None and sample.metadata.session_id != barrier['session_id']:
+                    raise ValueError('measurement session differs from barrier')
+                if isinstance(sample, CameraFrame):
+                    calibration = info.get('calibrations', {}).get(sample.camera_id)
+                    if calibration is None or sample.calibration_id != calibration.get('calibration_id'):
+                        raise ValueError('missing or inconsistent camera calibration')
+                if sensor not in last and sequence != 0 and barrier is not None:
+                    raise ValueError('initial sequence is missing')
                 if sensor in last and sequence != last[sensor] + 1:
                     raise ValueError('sequence discontinuity')
                 last[sensor] = sequence

@@ -54,6 +54,7 @@ class SimulationConnection:
 
     def calibrations(self):
         data = self.request("calibrations")
+        self.configuration = data.get("configuration")
         self.lidar_hz = data.get("lidar_hz", 10)
         self.imu_mount = data.get("imu_mount")
         self.gravity_m_s2 = data.get("gravity_m_s2")

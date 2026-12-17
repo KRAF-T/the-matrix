@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sensor_foundations.contracts import CameraFrame, ImuSample, Metadata
+from sensor_foundations.contracts import CameraCalibration, CameraFrame, ImuSample, Metadata
 from sensor_foundations.recording import SessionRecorder, ReplaySensorSource, inspect_session, validate_session
 
 
@@ -12,7 +12,8 @@ class RecordingTests(unittest.TestCase):
             path = Path(tmp) / 'session'
             camera = CameraFrame(Metadata('cam', 0, 2.0, 'optical'), 'cam', 'jpeg', 1, 1, 'cal', b'\xff\xd8\xff\x00')
             imu = ImuSample(Metadata('imu', 0, 1.0, 'imu'), (1., 2., 3.), (4., 5., 6.))
-            with SessionRecorder(path, configuration={'imu': True}, calibrations={}) as writer:
+            cal = CameraCalibration('cal', 1, 1, ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.)), 'none', (), 'world', ((1., 0., 0., 0.), (0., 1., 0., 0.), (0., 0., 1., 0.), (0., 0., 0., 1.)))
+            with SessionRecorder(path, configuration={'imu': True}, calibrations={'cam': cal}) as writer:
                 writer.write(camera)
                 writer.write(imu)
                 writer.close(complete=True)
@@ -93,3 +94,21 @@ class CalibrationTests(unittest.TestCase):
             writer = SessionRecorder(path, configuration={}, calibrations={'cam': calibration})
             writer.close(complete=True)
             self.assertEqual(ReplaySensorSource(path).calibrations['cam'], calibration)
+
+class BarrierTests(unittest.TestCase):
+    def test_loss_accounting_and_disabled_sensors(self):
+        from sensor_foundations.recording import reconcile_barrier
+        barrier = {'session_id': 's', 'expected': {'imu': 3, 'disabled_camera': 0}}
+        self.assertTrue(reconcile_barrier(barrier, 's', {'imu': 3}, [], 0)[0])
+        ok, report = reconcile_barrier(barrier, 's', {'imu': 2}, [['imu', -1, 1]], 0)
+        self.assertFalse(ok)
+        self.assertEqual(report['count_difference'], {'imu': 1})
+        self.assertFalse(reconcile_barrier(barrier, 's', {'imu': 3}, [], 1)[0])
+        self.assertFalse(reconcile_barrier(barrier, 'other', {'imu': 3}, [], 0)[0])
+
+    def test_missing_initial_measurement_is_a_gap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            writer = SessionRecorder(Path(tmp) / 'session', configuration={}, calibrations={})
+            writer.write(ImuSample(Metadata('imu', 3, 1., 'imu'), (0., 0., 0.), (0., 0., 1.)))
+            writer.close(complete=True)
+            self.assertEqual(inspect_session(Path(tmp) / 'session')['status'], 'incomplete')

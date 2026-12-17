@@ -77,6 +77,7 @@ var evaluation_opponent_velocity := Vector3.ZERO
 var evaluation_robot_yaw_rate := 0.0
 var evaluation_last_gripper_status := ""
 var sensor_scheduler
+var sensor_configuration: Dictionary = {}
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
 var drivetrain = preload("res://drivetrain.gd").new()
@@ -110,11 +111,16 @@ func _ready() -> void:
 	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
 	evaluation_enabled = sensor_mode and "--evaluation" in OS.get_cmdline_user_args()
 	if sensor_mode:
-		var config: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://sensor_config.json"))
+		var config_path := "res://sensor_config.json"
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--sensor-config="):
+				config_path = arg.trim_prefix("--sensor-config=")
+		var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(config_path))
 		if not config is Dictionary or not config.get("simulation") is Dictionary:
 			push_error("Invalid sensor configuration")
 			get_tree().quit(1)
 			return
+		sensor_configuration = config.duplicate(true)
 		var settings: Dictionary = config.simulation
 		var profiles: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://dynamics_profiles.json"))
 		var profile_name := str(settings.get("dynamics_profile", "ideal"))
@@ -577,6 +583,24 @@ func sensor_calibrations() -> Dictionary:
 				[rotation.x.y, rotation.y.y, rotation.z.y, translation.y],
 				[rotation.x.z, rotation.y.z, rotation.z.z, translation.z], [0, 0, 0, 1]]}
 	return result
+
+
+func recording_barrier() -> Dictionary:
+	# Called from the main thread: freeze physics before reading the counters.
+	# Pending rendered camera packets may still arrive after this snapshot.
+	paused = true
+	remote_drive = Vector3.ZERO
+	var expected := {}
+	for id in sensor_scheduler.sensors:
+		var state: Dictionary = sensor_scheduler.sensors[id]
+		if not state.enabled or id == "lidar_delivery":
+			continue
+		var output_id: String = str(id).trim_prefix("camera_") if str(id).begins_with("camera_") else str(id)
+		expected[output_id] = int(state.sequence)
+	if sensor_lidar_enabled:
+		expected["lidar"] = maxi(0, last_lidar_turn)
+	return {"session_id": sensor_session_id, "time_s": simulation_time,
+		"expected": expected, "match_ended": match_ended}
 
 
 func update_lidar(time: float) -> void:

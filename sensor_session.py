@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from sensor_foundations.contracts import RobotCommand, to_json
-from sensor_foundations.recording import ReplaySensorSource, SessionRecorder, inspect_session, validate_session
+from sensor_foundations.recording import ReplaySensorSource, SessionRecorder, inspect_session, validate_session, reconcile_barrier
 
 
 def record(args):
@@ -21,57 +21,84 @@ def record(args):
         commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True, stderr=subprocess.DEVNULL).strip()
     except (OSError, subprocess.CalledProcessError):
         commit = None
+    try:
+        dirty = subprocess.call(['git', 'diff', '--quiet', 'HEAD', '--'], stderr=subprocess.DEVNULL) != 0
+    except OSError:
+        dirty = None
     robot = SimulationConnection(host=args.host, port=args.command_port, timeout=20)
     sensors = SimulationSensorSource(robot, camera_port=args.camera_port)
-    recorder = SessionRecorder(args.session, configuration=config, calibrations=sensors.calibrations,
-        metadata={'git_commit': commit, 'software_version': 'sensor-record-replay-v1',
+    if robot.configuration != config:
+        sensors.close()
+        robot.close()
+        raise ValueError('simulator configuration differs from --config')
+    recorder = SessionRecorder(args.session, configuration=robot.configuration, calibrations=sensors.calibrations,
+        metadata={'git_commit': commit, 'git_tracked_files_modified': dirty, 'software_version': 'sensor-record-replay-v1',
                   'python': platform.python_version(), 'session_id': sensors.session_id,
                   'random_seed': config.get('simulation', {}).get('random_seed')},
         ground_truth_enabled=args.ground_truth)
-    started = time.monotonic()
     last_command = last_truth = 0.0
     monitor_errors = []
+    barrier = []
+    barrier_requested = threading.Event()
     def monitor():
         try:
-            while not sensors._stop.wait(.1):
-                status = robot.request("status")
-                if status["ended"] or status["time"] >= args.seconds:
-                    sensors._stop.wait(.5)
+            while not sensors._stop.wait(.05):
+                status = robot.request('status')
+                if status['ended'] or status['time'] >= args.seconds:
+                    barrier_requested.set()
+                    barrier.append(robot.request('recording_barrier')['barrier'])
+                    deadline = time.monotonic() + args.drain_timeout
+                    expected = {key: count for key, count in barrier[0]['expected'].items() if count}
+                    while time.monotonic() < deadline and not sensors._stop.is_set():
+                        if recorder.counts == expected:
+                            break
+                        sensors._stop.wait(.02)
                     sensors._stop.set()
                     return
         except Exception as error:
             monitor_errors.append(error)
             sensors._stop.set()
+    completed = False
+    normal_exit = False
     try:
         robot.start()
         monitor_thread = threading.Thread(target=monitor, daemon=True)
         monitor_thread.start()
         for sample in sensors.measurements():
+            if sample.metadata.session_id != sensors.session_id:
+                raise ValueError('measurement belongs to another session')
             recorder.write(sample)
             now = time.monotonic()
-            if args.forward is not None and now - last_command >= .2:
+            if not barrier_requested.is_set() and args.forward is not None and now - last_command >= .2:
                 command = RobotCommand(forward=args.forward)
-                robot.send(command)
-                recorder.event('command', sample.metadata.acquisition_time_s, asdict(command))
-                last_command = now
-            if args.ground_truth and now - last_truth >= .2:
+                try:
+                    robot.send(command)
+                except RuntimeError:
+                    if not barrier_requested.is_set() and not robot.request('status')['ended']:
+                        raise
+                else:
+                    recorder.event('command', sample.metadata.acquisition_time_s, asdict(command))
+                    last_command = now
+            if not barrier_requested.is_set() and args.ground_truth and now - last_truth >= .2:
                 evaluation = robot.request('evaluation')
                 recorder.event('ground_truth', evaluation['time'], evaluation['evaluation'])
                 last_truth = now
+        normal_exit = True
     finally:
         sensors.close()
-        if "monitor_thread" in locals():
+        if 'monitor_thread' in locals():
             monitor_thread.join(timeout=3)
-        # The simulator can silently lose initial and trailing samples. Until it
-        # exposes source counters, completion cannot honestly be certified.
-        recorder._info('source_dropped_packets', sensors.dropped_packets)
-        recorder._info('incomplete_reason', 'simulator transport has no end-to-end loss accounting')
-        recorder.close()
+        if barrier:
+            recorder._info('completion_barrier', barrier[0])
+            reconciled, accounting = reconcile_barrier(barrier[0], sensors.session_id, recorder.counts, recorder.gaps, sensors.dropped_packets)
+            completed = normal_exit and not monitor_errors and reconciled
+            recorder._info('loss_accounting', accounting)
+        recorder.close(complete=completed)
         robot.close()
     if monitor_errors:
-        raise RuntimeError("recording monitor failed") from monitor_errors[0]
+        raise RuntimeError('recording monitor failed') from monitor_errors[0]
     print(json.dumps(inspect_session(args.session), indent=2))
-    return 1
+    return 0 if completed else 1
 
 
 def compare(left, right):
@@ -92,6 +119,7 @@ def main():
     rec.add_argument('--command-port', type=int, default=8766)
     rec.add_argument('--camera-port', type=int, default=8765)
     rec.add_argument('--seconds', type=float, default=100)
+    rec.add_argument('--drain-timeout', type=float, default=5.0)
     rec.add_argument('--forward', type=float)
     rec.add_argument('--ground-truth', action='store_true')
     for name in ('inspect', 'validate', 'stats', 'replay'):

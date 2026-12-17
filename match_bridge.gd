@@ -86,6 +86,9 @@ func handle(line: String) -> void:
 			"stop":
 				arena.remote_drive = Vector3.ZERO
 				arena.remote_deadline = 0.0
+			"recording_barrier":
+				if not arena.sensor_mode or not arena.match_started:
+					error = "recording barrier unavailable"
 			"status", "clock_sync":
 				pass
 			"evaluation":
@@ -122,7 +125,10 @@ func handle(line: String) -> void:
 		response.erase("odometry")
 	if parsed is Dictionary and parsed.get("action", "") == "evaluation" and error.is_empty():
 		response["evaluation"] = arena.evaluation_state()
+	if parsed is Dictionary and parsed.get("action", "") == "recording_barrier" and error.is_empty():
+		response["barrier"] = arena.recording_barrier()
 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
+		response["configuration"] = arena.sensor_configuration
 		response["calibrations"] = arena.sensor_calibrations()
 		response["session_id"] = arena.sensor_session_id
 		response["lidar_hz"] = arena.lidar_hz

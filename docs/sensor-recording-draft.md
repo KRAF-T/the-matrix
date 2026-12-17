@@ -1,52 +1,64 @@
-# Sensor recording prototype
+# Sensor recording and replay
 
-This prototype is not a complete recorder integration. `SessionRecorder` writes a
-version 1 SQLite database containing JSON-serialized version 1 contracts. JPEG
-bytes are base64 encoded without recompression. Configuration and calibration
-are stored as JSON; each measurement has a SHA-256 payload checksum. SQLite is
-portable and supports interrupted writes. A session starts incomplete and only an
-explicit `close(complete=True)` marks it complete, provided no sequence gap was
-observed. That flag is a caller assertion, not proof of source completeness:
-initial or trailing losses and absent enabled streams cannot yet be detected.
+Version 1 sessions are directories containing `session.sqlite3` and, only when
+explicitly enabled, `ground_truth.jsonl`. SQLite stores the configuration,
+calibrations, software/session metadata, command events and each version 1
+sensor contract as JSON. JPEG bytes use base64 and are never recompressed;
+measurements have SHA-256 payload checksums. SQLite transactions persist each
+measurement. A new session starts incomplete, so an interruption cannot create
+a complete session accidentally. Large generated sessions should stay out of Git.
 
-Replay is independent of Godot. It orders by acquisition time and then recording
-order; out-of-order input is reordered. Filtering uses sensor IDs and an inclusive
-time interval. Offline and manual modes yield on demand; realtime sleeps according
-to acquisition timestamps and speed. Each call to `measurements()` starts again.
-The production replay iterator reads only measurements, never events or truth.
-Events require an explicit opt-in to record ground truth. Simulator-side queues can
-still drop samples and need further work before lossless capture can be claimed.
+## Completion and loss accounting
 
-Run `python sensor_session.py inspect SESSION`, `validate SESSION`, or
-`replay SESSION [--realtime --speed 2]`. Validation checks SQLite integrity,
-payload hashes, consistency of row indexes with payloads, and sequence continuity.
-It does not authenticate metadata, detect deleted trailing rows, or prove that
-all expected measurements were received.
+The simulator is a live source with bounded queues and can lose data under load.
+At the requested simulation time, the recorder sends `recording_barrier`. Godot
+freezes physics on its main thread and returns the session identity and final
+scheduled count for each enabled sensor. Camera packets already being rendered or
+sent may still arrive. The recorder continues consuming until all expected counts
+have been persisted or the configurable drain timeout expires. It then compares
+counts and contiguous sequence numbers beginning at zero, checks session identity,
+and checks the camera receiver's packet-drop counter. The snapshot, received
+counts and discrepancies are stored in the database. A mismatch, queue drop,
+connection error, interruption or timeout leaves the session incomplete and returns
+a nonzero exit code. This detects loss rather than backpressuring the simulator.
+The barrier freezes the simulator; start a fresh instance for another recording.
 
-## Prototype simulator recording and live freshness
+The scheduled counts cover the complete match from sequence zero. They do not
+prove that a simulated rendering operation succeeded; a failed rendering or
+transport delivery manifests as a count/sequence mismatch. This is a simulator
+protocol, not a guarantee for future hardware sources. Clock synchronization and
+sensor-level invalidity remain represented by the underlying contracts.
 
-Start the simulator separately with `--sensor-foundations --clean`, then run
+## Commands
+
+Start `godot --path . -- --sensor-foundations --clean`, then
 `python sensor_session.py record /path/to/new-session --seconds 100`. Use
 `--forward 0.2` to send and record drive commands, and `--ground-truth` only
 with Godot's `--evaluation` option to write separate `ground_truth.jsonl`.
-The configuration file passed with `--config` must match the one loaded by Godot.
-The command returns a nonzero status and marks the session incomplete because
-camera and polled queues do not expose enough accounting to prove losslessness.
-Do not treat this prototype as an acceptance-quality capture.
+The configuration passed with `--config` must match what Godot loaded; to choose
+another configuration, pass `--sensor-config=/absolute/path.json` to Godot.
+For concurrent instances, set Godot's `--stream-port` and `--command-port`, and
+pass corresponding `--camera-port` and `--command-port` to the recorder.
+The requested duration is in simulation time; the barrier may occur later due to
+control polling. Use `--drain-timeout` to set the maximum time allowed to drain.
 
-`python sensor_session.py stats SESSION` summarizes acquisition counts and time
-ranges; `compare LEFT RIGHT` compares measurement content and order. The example
-`python -m examples.perception --session SESSION` uses the same `process(source)`
-function as `python -m examples.perception` against a live simulator. A live
-`FreshSensorSource` wrapper accepts a maximum age and a clock offset, and counts
-stale and missing-timestamp observations. It requires a trustworthy clock mapping;
-it does not change or make the underlying bounded simulator queues lossless.
+`python sensor_session.py inspect SESSION`, `stats SESSION`, `validate SESSION`,
+`compare LEFT RIGHT`, and `replay SESSION [--realtime --speed 2]` run without
+Godot. Validation checks SQLite integrity, measurement hashes, index/payload
+consistency, calibration identity, session identity, sequence continuity, the
+completion snapshot and final counts. These checks are not cryptographic
+attestation: metadata, commands and ground-truth files are not authenticated.
 
-To run beside another simulator, use `--stream-port=18775 --command-port=18776`
-when starting Godot and pass `--camera-port 18775 --command-port 18776` to
-`record`. The recorder stops after the simulator clock reaches `--seconds`
-(or the match ends); this is simulation time, not wall time. A match already
-in progress does not start a new recording at time zero. Use a fresh instance.
-Generate the reproducible synthetic example with
-`python -m examples.create_session /tmp/sensor-example`, then replay it with
-`python -m examples.perception --session /tmp/sensor-example`.
+Replay sorts by acquisition timestamp, then recorded ordinal for ties, including
+out-of-order arrivals. Sensor and inclusive time filters are supported. Offline
+and manual modes yield on demand; realtime waits according to timestamps and
+speed. Each `measurements()` call starts again. The production replay interface
+never yields ground truth. Generate a small synthetic example with
+`python -m examples.create_session /tmp/sensor-example`; run
+`python -m examples.perception --session /tmp/sensor-example`. The same
+`process(source)` function works with a live simulator source.
+
+`FreshSensorSource` is a separate live-consumer wrapper with a configurable
+maximum measurement age and counters for stale or missing-timestamp observations.
+It requires a trustworthy mapping between source and consumer monotonic clocks.
+It does not change the underlying bounded queues or serve lossless replay.

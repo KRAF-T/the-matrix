@@ -1,34 +1,38 @@
-# Prototype validation status
+# Sensor recording validation
 
-A graphical Godot instance on isolated ports recorded one full match on this
-machine. The default configuration enabled all six streams; the simulator ran
-with `--sensor-foundations --clean --evaluation`, and the recorder sent drive
-commands. The 100.0-second acquisition interval produced 3,000 frames per
-camera, 10,000 IMU samples, 10,000 encoder samples, and 1,000 LiDAR scans.
-Each sensor's first sequence was 0 and its final sequence was count minus one;
-no sequence discontinuities or receiver packet drops were reported. The SQLite
-file was 438,206,464 bytes; the separate ground-truth file was 4,047,863 bytes,
-with 472 truth samples and 472 command records. The large session is not in Git.
+A graphical Godot instance on isolated ports recorded a full 100.0-second match
+with the default configuration, `--sensor-foundations --clean --evaluation`,
+drive commands and separate opt-in ground truth. The completion barrier froze
+the source and reported 3,000 scheduled frames for each camera, 10,000 IMU
+samples, 10,000 encoder samples and 1,000 LiDAR scans. The session contained
+exactly those 30,000 measurements, with sequences beginning at zero and no gaps,
+no receiver packet drops, and matching session identity. It was marked complete.
+The validator reported no errors. The SQLite file was 439,107,584 bytes;
+separate ground truth was 4,113,700 bytes, with 479 samples and 479 command
+records. The large session is not stored in Git.
 
-The simulator was stopped before replay. Two offline runs of the example
-processed all 30,000 observations and produced SHA-256
-`ac702c83fdf5e3c3dbcc69856859d5b32626f078be4b4775bd9f876455133722`.
-One replay took 5.80 seconds wall time (about 5,170 observations/s); this
-includes deserialization and example processing. A point-in-time RSS reading
-showed 29,408 KiB for the recorder and 290,208 KiB for Godot; these are not
-peak measurements. The payload/checksum/index/sequence validator took 2.29 s
-and returned only `session is incomplete`.
+The isolated simulator was stopped before two offline replays of the complete
+session. Both processed all 30,000 measurements and produced SHA-256
+`f009d99eea5e00d4d043dd5c31efb1ebac30760a072a479ed8dd650afe975f5a`.
+The two runs took 26.56 and 28.01 seconds respectively on this machine, including
+JSON deserialization and example processing. Validation took 11.94 seconds.
+A point-in-time RSS reading during recording was 26,080 KiB for the recorder and
+148,960 KiB for Godot; these are snapshots, not peak memory or guarantees.
 
-The observed match counts and sequences match the expected nominal schedules,
-but the transport does not expose a lossless end-to-end completion barrier or
-source-side accounting. The recorder therefore deliberately marks simulator
-sessions incomplete. These numbers do not establish guaranteed losslessness,
-recording throughput limits, peak memory, or correctness on other configurations.
+The opt-in integration suite starts separate headless simulators on isolated ports.
+With cameras, LiDAR and IMU disabled, only encoders appeared in the barrier and
+the session completed and validated. In the slow-consumer test, processing was
+delayed until the bounded encoder queue overflowed. One observed run scheduled
+695 measurements and retained 512, starting at sequence 183: 183 measurements
+were missing. The automated test confirms the recorder reports a count difference,
+marks the session incomplete and fails integrity validation. This is explicit loss
+detection, not source backpressure or a lossless guarantee under overload.
 
-`python3 -m unittest discover -s tests/python -v`: 19 tests run, 17 passed,
-2 simulator integration tests skipped. Tests cover serialization including JPEG
-bytes, replay ordering/filtering/repeatability, interrupted and gapped sessions,
-count snapshot integrity, freshness counters, and ground-truth isolation.
-Disabled-sensor and slow-consumer behavior still require end-to-end simulator
-validation. Exact input-to-recording JPEG and calibration equality was tested
-with contracts, not separately instrumented at the live transport boundary.
+Run `python3 -m unittest discover -s tests/python -q` for unit tests and
+`RUN_RECORDING_INTEGRATION=1 python3 -m unittest discover -s tests/python -p
+test_recording_integration.py -v` for the two local-port integration tests.
+The default suite has 23 tests, of which 19 pass and 4 opt-in Godot integration
+tests are skipped. The two barrier integration tests passed separately. Camera
+JPEG and calibration round trips are covered by contract tests; the live
+transport boundary was not separately instrumented to compare original bytes.
+Recording throughput and peak memory limits have not been characterized.
