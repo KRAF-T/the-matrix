@@ -1,0 +1,152 @@
+{
+  "samples": [
+    {
+      "profile": "legacy",
+      "distance_m": 0.8,
+      "angle_deg": 0,
+      "background": 1.0,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 0.8766660000000259,
+      "corner_rmse_px": 0.9669683821772155,
+      "translation_error_m": 0.01604165378533281,
+      "rotation_error_deg": 8.301547298268174
+    },
+    {
+      "profile": "legacy",
+      "distance_m": 1.5,
+      "angle_deg": 35,
+      "background": 1.0,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 0.4290419999999351,
+      "corner_rmse_px": 1.6881541563783709,
+      "translation_error_m": 0.3009678415963214,
+      "rotation_error_deg": 70.25265367398568
+    },
+    {
+      "profile": "legacy",
+      "distance_m": 0.8,
+      "angle_deg": 0,
+      "background": 0.7,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 0.5480409999996105,
+      "corner_rmse_px": 1.0998617595050348,
+      "translation_error_m": 0.03500995743788823,
+      "rotation_error_deg": 7.11500459698665
+    },
+    {
+      "profile": "development",
+      "distance_m": 0.8,
+      "angle_deg": 0,
+      "background": 1.0,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 0.618290999999882,
+      "corner_rmse_px": 0.9859661464336001,
+      "translation_error_m": 0.024356317643842256,
+      "rotation_error_deg": 2.813312755209172
+    },
+    {
+      "profile": "development",
+      "distance_m": 1.5,
+      "angle_deg": 35,
+      "background": 1.0,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 0.529875000000235,
+      "corner_rmse_px": 1.5130564362554046,
+      "translation_error_m": 0.15688436515522808,
+      "rotation_error_deg": 68.1668233345751
+    },
+    {
+      "profile": "development",
+      "distance_m": 0.8,
+      "angle_deg": 0,
+      "background": 0.7,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 0.664708999999597,
+      "corner_rmse_px": 0.7645452007671639,
+      "translation_error_m": 0.009652332639913101,
+      "rotation_error_deg": 1.3218157971274256
+    },
+    {
+      "profile": "intermediate",
+      "distance_m": 0.8,
+      "angle_deg": 0,
+      "background": 1.0,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 4.929874999999306,
+      "corner_rmse_px": 0.7326300833739757,
+      "translation_error_m": 0.0024405428192741875,
+      "rotation_error_deg": 5.915117333884395e-06
+    },
+    {
+      "profile": "intermediate",
+      "distance_m": 1.5,
+      "angle_deg": 35,
+      "background": 1.0,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 3.6803330000001466,
+      "corner_rmse_px": 0.5988363150341264,
+      "translation_error_m": 0.008070977695379254,
+      "rotation_error_deg": 0.3816766148201187
+    },
+    {
+      "profile": "intermediate",
+      "distance_m": 0.8,
+      "angle_deg": 0,
+      "background": 0.7,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 4.771040999999698,
+      "corner_rmse_px": 0.7326300833739757,
+      "translation_error_m": 0.0024405428192741875,
+      "rotation_error_deg": 5.915117333884395e-06
+    },
+    {
+      "profile": "hawkeye_reference",
+      "distance_m": 0.8,
+      "angle_deg": 0,
+      "background": 1.0,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 19.081708999999947,
+      "corner_rmse_px": 0.7409581996140162,
+      "translation_error_m": 0.0011577407644077116,
+      "rotation_error_deg": 4.00455336570039e-06
+    },
+    {
+      "profile": "hawkeye_reference",
+      "distance_m": 1.5,
+      "angle_deg": 35,
+      "background": 1.0,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 19.954166999999856,
+      "corner_rmse_px": 0.6643737736613532,
+      "translation_error_m": 0.008081353452894664,
+      "rotation_error_deg": 0.2481629384472462
+    },
+    {
+      "profile": "hawkeye_reference",
+      "distance_m": 0.8,
+      "angle_deg": 0,
+      "background": 0.7,
+      "detected": true,
+      "false_detections": 0,
+      "latency_ms": 21.209666999999044,
+      "corner_rmse_px": 0.7409581996140162,
+      "translation_error_m": 0.0011577407644077116,
+      "rotation_error_deg": 4.00455336570039e-06
+    }
+  ],
+  "opencv": "4.5.5",
+  "active_marker_m": 0.08,
+  "peak_rss_native_units": 234782720,
+  "limitations": "Controlled isolated static 3-D marker on white or grey backgrounds; no match, occlusion, temporal effects, stack or moving objects."
+}

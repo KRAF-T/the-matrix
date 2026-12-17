@@ -246,11 +246,22 @@ func _ready() -> void:
 				push_error("Invalid camera configuration for " + camera_id)
 				get_tree().quit(1)
 				return
+			var effect_profiles: Dictionary = settings.get("camera_effect_profiles", {})
+			var effect_profile := str(entry.get("effects_profile", ""))
+			if not effect_profile.is_empty() and not effect_profiles.has(effect_profile):
+				push_error("Unknown camera effects profile for " + camera_id)
+				get_tree().quit(1)
+				return
 			var effects: Variant = entry.get("effects", {})
 			if not effects is Dictionary:
 				push_error("Invalid camera effects for " + camera_id)
 				get_tree().quit(1)
 				return
+			if not effect_profile.is_empty():
+				var merged_effects: Dictionary = effect_profiles[effect_profile].duplicate(true)
+				merged_effects.merge(effects, true)
+				effects = merged_effects
+			entry["effects"] = effects
 			var distortion: Variant = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0])
 			if not distortion is Array or distortion.size() != 5:
 				push_error("Invalid distortion coefficients for " + camera_id)
@@ -267,11 +278,52 @@ func _ready() -> void:
 					push_error("Invalid camera effect " + key + " for " + camera_id)
 					get_tree().quit(1)
 					return
+			var focus: Variant = effects.get("focus", {})
+			if not focus is Dictionary or not str(focus.get("mode", "fixed")) in ["fixed", "auto"]:
+				push_error("Invalid focus configuration for " + camera_id)
+				get_tree().quit(1)
+				return
+			for key in ["distance_m", "max_distance_m", "response_m_s", "blur_px_per_diopter", "max_blur_px"]:
+				var focus_value: Variant = focus.get(key, 1.0)
+				if not (focus_value is int or focus_value is float) or not is_finite(float(focus_value)) or float(focus_value) <= 0.0:
+					push_error("Invalid focus parameter " + key + " for " + camera_id)
+					get_tree().quit(1)
+					return
+			var crop: Variant = entry.get("crop", {})
+			if not crop is Dictionary:
+				push_error("Invalid crop for " + camera_id)
+				get_tree().quit(1)
+				return
+			if not crop.is_empty():
+				var reference: Variant = crop.get("reference_resolution_px", [])
+				var rect: Variant = crop.get("rect_px", [])
+				if not reference is Array or reference.size() != 2 or not rect is Array or rect.size() != 4:
+					push_error("Invalid crop dimensions for " + camera_id)
+					get_tree().quit(1)
+					return
+				for item in reference + rect:
+					if not (item is int or item is float) or not is_finite(float(item)):
+						push_error("Invalid crop coordinate for " + camera_id)
+						get_tree().quit(1)
+						return
+				if float(reference[0]) <= 0 or float(reference[1]) <= 0 or float(rect[0]) < 0 or float(rect[1]) < 0 or float(rect[2]) <= 0 or float(rect[3]) <= 0 or float(rect[0]) + float(rect[2]) > float(reference[0]) or float(rect[1]) + float(rect[3]) > float(reference[1]):
+					push_error("Crop outside reference for " + camera_id)
+					get_tree().quit(1)
+					return
+				var scale := maxf(float(dimensions[0]) / float(rect[2]), float(dimensions[1]) / float(rect[3]))
+				var render_size := [ceili(float(reference[0]) * scale), ceili(float(reference[1]) * scale)]
+				if render_size[0] > 8192 or render_size[1] > 8192:
+					push_error("Crop requires render dimensions above 8192 for " + camera_id)
+					get_tree().quit(1)
+					return
+				entry["render_resolution_px"] = render_size
 			entry["noise_seed"] = int(settings.get("random_seed", 0)) + int(entry.get("noise_seed", 0))
 			entry["resolution_px"] = dimensions
 			entry["fov_deg"] = fov
 			entry["jpeg_quality"] = quality
 			entry["calibration_suffix"] = "" if is_equal_approx(fov, default_fov) else "_f%.6f" % fov
+			if not crop.is_empty():
+				entry["calibration_suffix"] += "_c" + JSON.stringify(crop).sha256_text().substr(0, 12)
 			if bool(effects.get("enabled", false)) and distortion.any(func(x): return float(x) != 0.0):
 				entry["calibration_suffix"] += "_d" + JSON.stringify(distortion).sha256_text().substr(0, 12)
 			camera_settings_by_id[camera_id] = entry
@@ -319,7 +371,12 @@ func _ready() -> void:
 		elif arg == "--shake":
 			shake = true
 		elif arg.begins_with("--bridge-port="):
-			command_port = int(arg.trim_prefix("--bridge-port="))
+			var value := arg.get_slice("=", 1)
+			if not value.is_valid_int() or int(value) < 1 or int(value) > 65535:
+				push_error("Invalid command port: " + value)
+				get_tree().quit(1)
+				return
+			command_port = int(value)
 		elif arg == "--sensor-effects":
 			sensor_effects = true
 		elif arg == "--venue":
@@ -467,9 +524,9 @@ func build_stones() -> void:
 	var cardboard := material(Color("#b98b51"))
 	var marker := material(Color.WHITE)
 	marker.albedo_texture = STONE_TAG
-	marker.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	marker.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	var marker_mesh := QuadMesh.new()
-	marker_mesh.size = Vector2(0.100, 0.100)
+	marker_mesh.size = Vector2(0.1066666667, 0.1066666667)
 
 	# Approximate centers read from the grid in figure 8. Positive Z faces the public.
 	for side in [-1.0, 1.0]:
@@ -632,11 +689,16 @@ func sensor_calibrations() -> Dictionary:
 			parent = "robot_base"
 		var rotation := godot_to_standard * transform.basis * optical_to_godot
 		var translation := godot_to_standard * transform.origin
-		var focal := float(height) / (2.0 * tan(deg_to_rad(camera.fov) / 2.0))
+		var crop: Dictionary = camera_settings_by_id.get(id, {}).get("crop", {})
+		var ref: Array = crop.get("reference_resolution_px", [width, height])
+		var rect: Array = crop.get("rect_px", [0, 0, ref[0], ref[1]])
+		var focal := float(ref[1]) / (2.0 * tan(deg_to_rad(camera.fov) / 2.0))
+		var sx := float(width) / float(rect[2])
+		var sy := float(height) / float(rect[3])
 		var effects: Dictionary = camera_settings_by_id.get(id, {}).get("effects", {})
 		var coefficients: Array = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0]) if bool(effects.get("enabled", false)) else []
 		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [id, width, height, camera_settings_by_id.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
-			"intrinsic_matrix": [[focal, 0, width / 2.0], [0, focal, height / 2.0], [0, 0, 1]],
+			"intrinsic_matrix": [[focal * sx, 0, (float(ref[0]) / 2.0 - float(rect[0])) * sx], [0, focal * sy, (float(ref[1]) / 2.0 - float(rect[1])) * sy], [0, 0, 1]],
 			"distortion_model": "brown_conrady" if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else "none", "distortion_coefficients": coefficients if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else [], "parent_frame": parent,
 			"parent_from_optical": [[rotation.x.x, rotation.y.x, rotation.z.x, translation.x],
 				[rotation.x.y, rotation.y.y, rotation.z.y, translation.y],

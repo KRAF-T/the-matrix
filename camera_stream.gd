@@ -39,6 +39,9 @@ var physical_outputs: Array = []
 var physical_materials: Array = []
 var history_textures: Array = []
 var history_times: Array = []
+var focus_distances: Array = []
+var focus_times: Array = []
+var focus_radii: Array = []
 var effect_phase := 0
 
 
@@ -78,7 +81,7 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 func add_capture_viewport(world: World3D, source: Camera3D, camera_index: int) -> void:
 	var viewport := SubViewport.new()
 	viewport.world_3d = world
-	var dimensions: Array = camera_settings.get(stream_camera_ids[camera_index], {}).get("resolution_px", [frame_size.x, frame_size.y])
+	var dimensions: Array = camera_settings.get(stream_camera_ids[camera_index], {}).get("render_resolution_px", camera_settings.get(stream_camera_ids[camera_index], {}).get("resolution_px", [frame_size.x, frame_size.y]))
 	viewport.size = Vector2i(int(dimensions[0]), int(dimensions[1]))
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
@@ -116,13 +119,20 @@ func add_physical_output(index: int) -> void:
 	var effects: Dictionary = settings.get("effects", {})
 	history_textures.append(null)
 	history_times.append(-1.0)
-	if not bool(effects.get("enabled", false)):
+	var focus: Dictionary = effects.get("focus", {})
+	focus_distances.append(float(focus.get("distance_m", 1.0)))
+	focus_times.append(-1.0)
+	focus_radii.append(float(effects.get("focus_radius_px", 0.0)) if bool(effects.get("enabled", false)) else 0.0)
+	if not bool(effects.get("enabled", false)) and settings.get("crop", {}).is_empty():
 		physical_outputs.append(null)
 		physical_materials.append(null)
 		return
+	if not bool(effects.get("enabled", false)):
+		effects = {}
 	var viewport := SubViewport.new()
 	viewport.disable_3d = true
-	viewport.size = viewports[index].size
+	var dimensions: Array = settings.get("resolution_px", [frame_size.x, frame_size.y])
+	viewport.size = Vector2i(int(dimensions[0]), int(dimensions[1]))
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
 	var rect := ColorRect.new()
@@ -130,15 +140,20 @@ func add_physical_output(index: int) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = PHYSICAL_SHADER
 	material.set_shader_parameter("current_image", viewports[index].get_texture())
-	var focal := float(viewport.size.y) / (2.0 * tan(deg_to_rad(sources[index].fov) / 2.0))
-	material.set_shader_parameter("focal_normalized", Vector2(focal / viewport.size.x, focal / viewport.size.y))
+	var crop: Dictionary = settings.get("crop", {})
+	var ref: Array = crop.get("reference_resolution_px", [viewport.size.x, viewport.size.y])
+	var rect_crop: Array = crop.get("rect_px", [0, 0, ref[0], ref[1]])
+	var focal := float(ref[1]) / (2.0 * tan(deg_to_rad(sources[index].fov) / 2.0))
+	material.set_shader_parameter("focal_normalized", Vector2(focal / float(ref[0]), focal / float(ref[1])))
+	material.set_shader_parameter("crop_offset", Vector2(float(rect_crop[0]) / float(ref[0]), float(rect_crop[1]) / float(ref[1])))
+	material.set_shader_parameter("crop_scale", Vector2(float(rect_crop[2]) / float(ref[0]), float(rect_crop[3]) / float(ref[1])))
 	var coeffs: Array = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0])
 	material.set_shader_parameter("radial", Vector3(float(coeffs[0]), float(coeffs[1]), float(coeffs[4])))
 	material.set_shader_parameter("tangential", Vector2(float(coeffs[2]), float(coeffs[3])))
 	material.set_shader_parameter("exposure_gain", float(effects.get("exposure_gain", 1.0)))
 	material.set_shader_parameter("noise_std", float(effects.get("noise_std", 0.0)))
 	material.set_shader_parameter("focus_radius_px", float(effects.get("focus_radius_px", 0.0)))
-	material.set_shader_parameter("pixel_size", Vector2(1.0 / viewport.size.x, 1.0 / viewport.size.y))
+	material.set_shader_parameter("pixel_size", Vector2(1.0 / viewports[index].size.x, 1.0 / viewports[index].size.y))
 	material.set_shader_parameter("readout_s", float(effects.get("readout_s", 0.0)))
 	material.set_shader_parameter("exposure_s", float(effects.get("exposure_s", 0.0)))
 	rect.material = material
@@ -161,10 +176,13 @@ func render_physical_effects() -> void:
 		material.set_shader_parameter("previous_image", current if history_textures[index] == null else history_textures[index])
 		material.set_shader_parameter("history_interval_s", 0.0 if history_times[index] < 0.0 else capture_time - history_times[index])
 		var effects: Dictionary = camera_settings[id].get("effects", {})
+		if not bool(effects.get("enabled", false)):
+			effects = {}
 		var variation := float(effects.get("exposure_variation", 0.0))
 		var variation_hz := float(effects.get("exposure_variation_hz", 1.0))
 		var gain := float(effects.get("exposure_gain", 1.0)) * maxf(0.0, 1.0 + variation * sin(TAU * variation_hz * capture_time))
 		material.set_shader_parameter("exposure_gain", gain)
+		material.set_shader_parameter("focus_radius_px", focus_radii[index])
 		material.set_shader_parameter("random_seed", float(int(camera_settings[id].get("noise_seed", 0)) + int(capture_sequences[id]) * 17))
 		history_textures[index] = current
 		history_times[index] = capture_time
@@ -242,6 +260,8 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 				var frequency := float(effects.get("vibration_hz", 0.0))
 				transform.basis = transform.basis * Basis(Vector3.RIGHT, vibration * sin(TAU * frequency * time))
 			capture_cameras[camera_index].global_transform = transform
+			if bool(effects.get("enabled", false)) and effects.has("focus"):
+				update_focus(camera_index, transform, effects, time)
 			viewports[camera_index].render_target_update_mode = SubViewport.UPDATE_ONCE
 	capturing = true
 	effect_phase = 0
@@ -250,6 +270,26 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 			effect_phase = 1
 			break
 	RenderingServer.force_draw(false)
+
+
+func update_focus(index: int, camera_transform: Transform3D, effects: Dictionary, time: float) -> void:
+	# A center-ray rangefinder is an approximation, not the hardware AF algorithm.
+	var focus: Dictionary = effects.get("focus", {})
+	var maximum := float(focus.get("max_distance_m", 5.0))
+	var origin := camera_transform.origin
+	var query := PhysicsRayQueryParameters3D.create(origin, origin - camera_transform.basis.z * maximum)
+	query.collide_with_bodies = true
+	var hit: Dictionary = viewports[index].world_3d.direct_space_state.intersect_ray(query)
+	var target := maximum if hit.is_empty() else maxf(0.01, origin.distance_to(hit.position))
+	var distance: float = focus_distances[index]
+	if str(focus.get("mode", "fixed")) == "auto":
+		var elapsed := 0.0 if focus_times[index] < 0.0 else maxf(0.0, time - focus_times[index])
+		distance = move_toward(distance, target, float(focus.get("response_m_s", 1.0)) * elapsed)
+	focus_distances[index] = distance
+	focus_times[index] = time
+	var defocus := absf(1.0 / maxf(0.01, distance) - 1.0 / target)
+	focus_radii[index] = minf(float(focus.get("max_blur_px", 8.0)),
+		float(effects.get("focus_radius_px", 0.0)) + float(focus.get("blur_px_per_diopter", 2.0)) * defocus)
 
 
 func arm_capture(sample: int) -> void:
@@ -319,8 +359,8 @@ func collect_versioned_frame() -> void:
 			"frame_id": "camera_" + id, "acquisition_time_s": capture_time,
 			"acquisition_monotonic_us": capture_monotonic_us, "valid": true,
 			"schema_version": 1, "session_id": session_id,
-			"calibration_id": "sim_%s_%dx%d_v1%s" % [id, viewports[index].size.x, viewports[index].size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
-			"width": viewports[index].size.x, "height": viewports[index].size.y, "payload_size": jpeg.size()})
+			"calibration_id": "sim_%s_%dx%d_v1%s" % [id, output.size.x, output.size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
+			"width": output.size.x, "height": output.size.y, "payload_size": jpeg.size()})
 	var scan: Dictionary = captured_lidar
 	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": frame_id,
 		"acquisition_time_s": capture_time, "acquisition_monotonic_us": capture_monotonic_us,

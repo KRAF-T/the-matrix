@@ -55,5 +55,47 @@ func run() -> void:
 		push_error("Noise seed did not reproduce/change image")
 		quit(1)
 		return
-	print("Rendered temporal row weighting, exposure gain and seeded noise verified.")
+	var grid := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	grid.fill(Color.BLACK)
+	for y in range(32):
+		for x in range(32, 64):
+			grid.set_pixel(x, y, Color.RED)
+	mat.set_shader_parameter("current_image", ImageTexture.create_from_image(grid))
+	mat.set_shader_parameter("history_interval_s", 0.0)
+	mat.set_shader_parameter("noise_std", 0.0)
+	mat.set_shader_parameter("exposure_gain", 1.0)
+	mat.set_shader_parameter("crop_offset", Vector2(0.5, 0.0))
+	mat.set_shader_parameter("crop_scale", Vector2(0.5, 0.5))
+	RenderingServer.force_draw(false)
+	var cropped := view.get_texture().get_image().get_pixel(32, 32)
+	if cropped.r < 0.9 or cropped.g > 0.1:
+		push_error("Crop sampled the wrong region: %s" % cropped)
+		quit(1)
+		return
+	var point := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	point.fill(Color.BLACK)
+	for y in range(30, 35):
+		for x in range(53, 58):
+			point.set_pixel(x, y, Color.WHITE)
+	mat.set_shader_parameter("current_image", ImageTexture.create_from_image(point))
+	mat.set_shader_parameter("crop_offset", Vector2.ZERO)
+	mat.set_shader_parameter("crop_scale", Vector2.ONE)
+	mat.set_shader_parameter("focal_normalized", Vector2.ONE)
+	mat.set_shader_parameter("radial", Vector3(0.8, 0.0, 0.0))
+	RenderingServer.force_draw(false)
+	var distorted := view.get_texture().get_image()
+	var total := 0.0
+	var weighted_x := 0.0
+	for y in range(20, 45):
+		for x in range(45, 64):
+			var intensity := distorted.get_pixel(x, y).r
+			total += intensity
+			weighted_x += float(x) * intensity
+	var centroid := weighted_x / total if total > 0 else -1.0
+	var expected := 55.0 + 0.8 * pow(23.0, 3.0) / pow(64.0, 2.0)
+	if absf(centroid - expected) > 1.0:
+		push_error("Radial distortion disagrees with Brown-Conrady projection: %f vs %f" % [centroid, expected])
+		quit(1)
+		return
+	print("Rendered temporal, exposure, seeded noise, crop and radial distortion verified.")
 	quit()

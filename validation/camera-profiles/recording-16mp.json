@@ -1,0 +1,11 @@
+{
+  "frames": 10,
+  "jpeg_bytes": 1119412,
+  "jpeg_sha256": "90d0551a39143a0b25e4a36f871c579ef51604df404f5afd7f0db1e01042deb7",
+  "sqlite_bytes": 14970880,
+  "record_s": 0.05749375,
+  "validate_s": 0.066005083,
+  "replay_s": 0.08843654199999998,
+  "peak_rss_native_units": 54837248,
+  "limitation": "Repeated previously captured image; no live capture, barrier or loss validation."
+}

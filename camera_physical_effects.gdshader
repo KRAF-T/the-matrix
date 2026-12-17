@@ -3,6 +3,8 @@ render_mode unshaded;
 uniform sampler2D current_image : filter_linear, repeat_disable;
 uniform sampler2D previous_image : filter_linear, repeat_disable;
 uniform vec2 focal_normalized = vec2(1.0);
+uniform vec2 crop_offset = vec2(0.0);
+uniform vec2 crop_scale = vec2(1.0);
 uniform vec3 radial = vec3(0.0);
 uniform vec2 tangential = vec2(0.0);
 uniform float exposure_gain = 1.0;
@@ -28,7 +30,7 @@ float random_value(vec2 p) {
 }
 void fragment() {
     // Invert the Brown-Conrady model to sample an undistorted render.
-    vec2 target = (UV - vec2(0.5)) / focal_normalized;
+    vec2 target = (crop_offset + UV * crop_scale - vec2(0.5)) / focal_normalized;
     vec2 point = target;
     for (int i = 0; i < 6; i++) { point += target - distortion(point); }
     vec2 uv = point * focal_normalized + vec2(0.5);

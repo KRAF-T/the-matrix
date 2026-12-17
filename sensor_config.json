@@ -145,6 +145,38 @@
         "hz": 10
       }
     },
-    "mast_camera_id": null
+    "mast_camera_id": null,
+    "camera_effect_profiles": {
+      "ideal": {
+        "enabled": false
+      },
+      "low_light": {
+        "enabled": true,
+        "exposure_gain": 0.35,
+        "noise_std": 0.035
+      },
+      "motion": {
+        "enabled": true,
+        "exposure_s": 0.012,
+        "readout_s": 0.02,
+        "vibration_rad": 0.001,
+        "vibration_hz": 35
+      },
+      "defocused": {
+        "enabled": true,
+        "focus_radius_px": 2.0
+      },
+      "autofocus_demo": {
+        "enabled": true,
+        "focus": {
+          "mode": "auto",
+          "distance_m": 1.0,
+          "max_distance_m": 5.0,
+          "response_m_s": 1.0,
+          "blur_px_per_diopter": 2.0,
+          "max_blur_px": 8.0
+        }
+      }
+    }
   }
 }
