@@ -26,6 +26,10 @@ func _initialize() -> void:
 	pose = Transform3D(Basis(Vector3.UP, -0.01), Vector3.ZERO)
 	var opposite: Dictionary = imu.advance(pose, 0.01)
 	check_vector(opposite.angular_velocity_rad_s, Vector3(0, 0, -1), 0.01, "right yaw")
+	imu.reset(Transform3D.IDENTITY)
+	pose = Transform3D(Basis(Vector3.UP, 1.0 / 120.0), Vector3.ZERO)
+	var small_rotation: Dictionary = imu.advance(pose, 1.0 / 120.0)
+	check_vector(small_rotation.angular_velocity_rad_s, Vector3(0, 0, 1), 0.001, "small-angle 120 Hz yaw")
 	imu.configure(Vector3.ZERO, Vector3(0, 0, PI / 2))
 	imu.reset(Transform3D.IDENTITY)
 	pose = Transform3D.IDENTITY

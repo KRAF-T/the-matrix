@@ -256,9 +256,18 @@ func _ready() -> void:
 			stream_port = 8765
 		match_bridge = preload("res://match_bridge.gd").new()
 		add_child(match_bridge)
-		var bridge_error: Error = match_bridge.start(self, 8766)
+		var match_port := 8766
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--match-port="):
+				var value := arg.trim_prefix("--match-port=")
+				if not value.is_valid_int() or int(value) < 1 or int(value) > 65535:
+					push_error("Invalid match port")
+					get_tree().quit(1)
+					return
+				match_port = int(value)
+		var bridge_error: Error = match_bridge.start(self, match_port)
 		if bridge_error != OK:
-			push_error("Port de commande 8766 indisponible : " + error_string(bridge_error))
+			push_error("Port de commande %d indisponible : %s" % [match_port, error_string(bridge_error)])
 			get_tree().quit(1)
 			return
 	if venue_enabled:
@@ -500,7 +509,7 @@ func evaluation_state() -> Dictionary:
 		"robot_yaw_rate_radps": evaluation_robot_yaw_rate,
 		"requested_wheel_rad_s": Array(drivetrain.requested), "actual_wheel_rad_s": Array(drivetrain.actual),
 		"wheel_rotation_rad": Array(encoder_angles), "traction_body_velocity": [drivetrain.effective.x, drivetrain.effective.y, drivetrain.effective.z],
-		"traction_parameters": dynamics_profile.get("drivetrain", {}).duplicate(true),
+		"traction_parameters": dynamics_profile.get("drivetrain", {}).duplicate(true), "surface_traction": drivetrain.surface_traction.duplicate(), "collision_stalled": drivetrain.collision_stalled,
 		"wheel_inferred_body_velocity": [Mecanum.body_velocity(drivetrain.actual, wheel_radius, wheel_half_track + wheel_half_wheelbase).x, Mecanum.body_velocity(drivetrain.actual, wheel_radius, wheel_half_track + wheel_half_wheelbase).y, Mecanum.body_velocity(drivetrain.actual, wheel_radius, wheel_half_track + wheel_half_wheelbase).z],
 		"actual_body_velocity": [evaluation_robot_velocity.dot(robot.global_basis.x), -evaluation_robot_velocity.dot(robot.global_basis.z), evaluation_robot_yaw_rate],
 		"opponent_position_godot_m": [other_robot.global_position.x, other_robot.global_position.y, other_robot.global_position.z],
@@ -805,6 +814,20 @@ func static_collision(size: Vector3, center: Vector3, layer := 1) -> void:
 	add_box_shape(body, size, center)
 
 
+# Surface rectangles use world X/Z bounds in metres. Later rectangles override
+# earlier ones; each wheel contact samples independently.
+func update_wheel_surfaces() -> void:
+	var offsets := [Vector3(-wheel_half_track, 0, -wheel_half_wheelbase), Vector3(-wheel_half_track, 0, wheel_half_wheelbase), Vector3(wheel_half_track, 0, -wheel_half_wheelbase), Vector3(wheel_half_track, 0, wheel_half_wheelbase)]
+	var zones: Array = dynamics_profile.get("drivetrain", {}).get("surface_zones", [])
+	for i in range(4):
+		var point: Vector3 = robot.global_transform * offsets[i]
+		var factor := 1.0
+		for zone in zones:
+			var bounds: Array = zone.bounds_xz
+			if point.x >= float(bounds[0]) and point.x <= float(bounds[1]) and point.z >= float(bounds[2]) and point.z <= float(bounds[3]):
+				factor = clampf(float(zone.traction), 0.0, 1.0)
+		drivetrain.surface_traction[i] = factor
+
 func drive_robot(delta: float) -> void:
 	# Physical key codes use QWERTY positions: W/A/Q correspond to Z/Q/A on AZERTY.
 	var turn := float(Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_Q)) - float(Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_E))
@@ -820,8 +843,11 @@ func drive_robot(delta: float) -> void:
 		turn * ROBOT_TURN_RATE, wheel_radius, (wheel_half_track + wheel_half_wheelbase), ROBOT_SPEED)
 	var command := Mecanum.body_velocity(speeds, wheel_radius, (wheel_half_track + wheel_half_wheelbase))
 	if sensor_mode:
+		update_wheel_surfaces()
 		command = drivetrain.advance(speeds, delta, wheel_radius, wheel_half_track + wheel_half_wheelbase, is_instance_valid(gripper.held))
 	var body := robot as CharacterBody3D
+	var start_position := body.global_position
+	var rotation_blocked := false
 	if command.z != 0.0:
 		var shape_query := PhysicsShapeQueryParameters3D.new()
 		var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
@@ -839,6 +865,8 @@ func drive_robot(delta: float) -> void:
 					break
 		if rotation_clear and (not gripper.held or gripper.payload_clear(candidate * gripper.held_relative)):
 			body.global_transform = candidate
+		else:
+			rotation_blocked = true
 	var motion := (body.global_basis.x * command.x - body.global_basis.z * command.y) * delta
 	if gripper.held and motion.length_squared() > 0.000000001:
 		var payload_target := body.global_transform * gripper.held_relative
@@ -871,6 +899,11 @@ func drive_robot(delta: float) -> void:
 	else:
 		body.position += motion
 	body.position.y = 0.0
+	if sensor_mode:
+		var intended_distance := motion.length()
+		var progress := (body.global_position - start_position).dot(motion) / (intended_distance * intended_distance) if intended_distance > 0.000001 else 1.0
+		var obstruction := (intended_distance > 0.000001 and progress < float(drivetrain.config.get("collision_blocked_fraction", 0.5))) or (rotation_blocked and intended_distance <= 0.000001)
+		drivetrain.resolve_obstruction(obstruction, delta)
 	for i in range(wheels.size()):
 		var wheel_speed: float = drivetrain.actual[i] if sensor_mode else speeds[i]
 		encoder_angles[i] += wheel_speed * delta

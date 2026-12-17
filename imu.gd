@@ -18,6 +18,9 @@ var elapsed := 0.0
 func configure_effects(settings: Dictionary, random_seed: int) -> void:
 	effects = settings.duplicate(true)
 	rng.seed = random_seed
+	gyro_drift = Vector3.ZERO
+	accel_drift = Vector3.ZERO
+	elapsed = 0.0
 
 func vector_setting(key: String, fallback: Vector3) -> Vector3:
 	var value: Array = effects.get(key, [fallback.x, fallback.y, fallback.z])
@@ -57,8 +60,10 @@ func advance(chassis: Transform3D, delta: float) -> Dictionary:
 	if change.w < 0:
 		change = Quaternion(-change.x, -change.y, -change.z, -change.w)
 	var angular_local := Vector3.ZERO
-	if absf(change.get_angle()) > 0.000001:
-		angular_local = change.get_axis() * change.get_angle() / delta
+	var quaternion_vector := Vector3(change.x, change.y, change.z)
+	var sine_half_angle := quaternion_vector.length()
+	if sine_half_angle > 0.000000001:
+		angular_local = quaternion_vector * (2.0 * atan2(sine_half_angle, change.w) / (sine_half_angle * delta))
 	var specific_local := current.basis.inverse() * (acceleration - gravity_world)
 	previous_pose = current
 	previous_velocity = velocity
