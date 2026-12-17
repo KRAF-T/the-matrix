@@ -1,0 +1,16 @@
+{
+  "rotation": {
+    "compared_points": 107,
+    "max_distortion_m": 0.156057759810171,
+    "max_pose_reconstruction_error_m": 0.0000000586222204113085,
+    "scan_end_s": 0.4,
+    "scan_start_s": 0.308333333333333
+  },
+  "translation": {
+    "compared_points": 117,
+    "max_distortion_m": 0.0422938114569051,
+    "max_pose_reconstruction_error_m": 0.0000000587342021685089,
+    "scan_end_s": 0.2,
+    "scan_start_s": 0.108333333333333
+  }
+}

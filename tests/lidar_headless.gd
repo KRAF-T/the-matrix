@@ -22,5 +22,16 @@ func run() -> void:
 			push_error("Invalid LiDAR sequence, frame or scan size")
 			quit(1)
 			return
+		if scan.end_time_s <= scan.start_time_s or scan.point_time_offsets_s.size() != 450:
+			push_error("LiDAR acquisition timestamps are missing or instantaneous")
+			quit(1)
+			return
+		var previous := -1.0
+		for offset in scan.point_time_offsets_s:
+			if offset < previous or scan.start_time_s + offset > scan.end_time_s + 0.000001:
+				push_error("Invalid LiDAR point timestamp")
+				quit(1)
+				return
+			previous = offset
 	print("Headless LiDAR: %d contiguous scans with all cameras disabled." % scans.size())
 	quit()

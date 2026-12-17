@@ -23,8 +23,8 @@ class SimulationConnection:
         message = json.dumps({"action": action, "sensor_only": True, **values}, allow_nan=False).encode() + b"\n"
         with self._lock:
             self.socket.sendall(message)
-            line = self.stream.readline(1_000_001)
-        if not line or len(line) > 1_000_000 or not line.endswith(b"\n"):
+            line = self.stream.readline(16_000_001)
+        if not line or len(line) > 16_000_000 or not line.endswith(b"\n"):
             raise ConnectionError("missing or oversized simulator response")
         result = json.loads(line)
         if "odometry" in result:

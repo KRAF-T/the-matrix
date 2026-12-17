@@ -1,0 +1,5 @@
+{
+  "ideal": {"measurement_hz": 4500.0, "distance_noise_m": 0.0, "angular_noise_rad": 0.0, "quantization_m": 0.0, "missing_probability": 0.0, "spurious_probability": 0.0, "range_loss": 0.0, "rotation_variation": 0.0, "latency_s": 0.0},
+  "nominal": {"measurement_hz": 4500.0, "distance_noise_m": 0.008, "angular_noise_rad": 0.002, "quantization_m": 0.001, "missing_probability": 0.02, "spurious_probability": 0.001, "range_loss": 0.15, "rotation_variation": 0.02, "latency_s": 0.01},
+  "stress": {"measurement_hz": 4500.0, "distance_noise_m": 0.04, "angular_noise_rad": 0.01, "quantization_m": 0.005, "missing_probability": 0.15, "spurious_probability": 0.02, "range_loss": 0.4, "rotation_variation": 0.08, "latency_s": 0.05}
+}
