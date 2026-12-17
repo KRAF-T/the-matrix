@@ -1,0 +1,739 @@
+extends Node3D
+
+const MAT_TEXTURE = preload("res://assets/tapis-eurobot-2027.png")
+const STONE_TAG = preload("res://assets/tag-pierre.png")
+const CameraStream = preload("res://camera_stream.gd")
+const Lidar = preload("res://lidar.gd")
+const LidarView = preload("res://lidar_view.gd")
+const Mecanum = preload("res://mecanum.gd")
+const Gripper = preload("res://gripper.gd")
+
+const TABLE_WIDTH := 3.0
+const TABLE_DEPTH := 2.0
+const RIM_HEIGHT := 0.070
+const RIM_THICKNESS := 0.022
+const WHEEL_RADIUS := 0.042
+const STONE_MASS := 0.09
+const ROBOT_PUSH_FORCE := 12.0
+const ROBOT_SPEED := 0.35
+const MECANUM_LEVER := 0.1215 + 0.092
+const ROBOT_TURN_RATE := 1.6
+const LOOP_DURATION := 18.0
+const CAMERA_IDS := ["overview", "central", "lateral", "robot"]
+const CAMERA_LABELS := ["Vue générale", "Balise centrale", "Balise latérale", "Caméra embarquée"]
+
+var robot: Node3D
+var wheels: Array[Node3D] = []
+var cameras: Array[Camera3D] = []
+var camera_mounts: Array[Node3D] = []
+var indicator: Label
+var selected_camera := 0
+var simulation_time := 0.0
+var paused := false
+var shake := false
+var wheel_distance := 0.0
+var stream: CameraStream
+var stream_port := 0
+var sensor_effects := false
+var venue_enabled := false
+var people: Array[Node3D] = []
+var venue_lights: Array[SpotLight3D] = []
+var physics_mode := false
+var stones: Array[RigidBody3D] = []
+var other_robot: Node3D
+var lidar_obstacles: Array[Node3D] = []
+var lidar_display: Control
+var lidar_scan := PackedFloat32Array()
+var last_lidar_time := -1.0
+var lidar_enabled := false
+var gripper: Gripper
+var match_mode := false
+var match_bridge: Node
+var match_started := false
+var match_ended := false
+var remote_drive := Vector3.ZERO
+var remote_deadline := 0.0
+
+
+func _ready() -> void:
+	physics_mode = "--physics" in OS.get_cmdline_user_args()
+	match_mode = "--match" in OS.get_cmdline_user_args()
+	if match_mode:
+		physics_mode = true
+		lidar_enabled = true
+	build_lighting()
+	build_table()
+	build_stones()
+	build_robot()
+	if physics_mode:
+		gripper = Gripper.new()
+		robot.add_child(gripper)
+		gripper.setup(robot as CharacterBody3D, stones)
+	build_other_robot()
+	if match_mode:
+		robot.position = Vector3(-1.16, 0, 0)
+		robot.rotation.y = PI / 2.0
+	else:
+		update_robot(0.0)
+	build_cameras()
+
+	var show_hud := true
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--camera="):
+			var index := CAMERA_IDS.find(arg.trim_prefix("--camera="))
+			if index >= 0:
+				selected_camera = index
+		elif arg == "--clean":
+			show_hud = false
+		elif arg == "--shake":
+			shake = true
+		elif arg == "--sensor-effects":
+			sensor_effects = true
+		elif arg == "--venue":
+			venue_enabled = true
+		elif arg == "--lidar":
+			lidar_enabled = true
+		elif arg == "--stream":
+			stream_port = 8765
+		elif arg.begins_with("--stream-port="):
+			var port := arg.trim_prefix("--stream-port=")
+			if not port.is_valid_int() or int(port) < 1 or int(port) > 65535:
+				push_error("Port de flux invalide : " + port)
+				get_tree().quit(1)
+				return
+			stream_port = int(port)
+	if physics_mode and stream_port > 0 and not match_mode:
+		push_error("Le mode physique interactif ne prend pas encore en charge le flux synchronisé.")
+		get_tree().quit(1)
+		return
+	if match_mode:
+		if sensor_effects:
+			push_error("Le mode match physique ne prend pas encore en charge les effets caméra temporels.")
+			get_tree().quit(1)
+			return
+		if stream_port == 0:
+			stream_port = 8765
+		match_bridge = preload("res://match_bridge.gd").new()
+		add_child(match_bridge)
+		var bridge_error: Error = match_bridge.start(self, 8766)
+		if bridge_error != OK:
+			push_error("Port de commande 8766 indisponible : " + error_string(bridge_error))
+			get_tree().quit(1)
+			return
+	if venue_enabled:
+		build_venue()
+		update_venue(0.0)
+	if show_hud:
+		build_hud()
+		if lidar_enabled:
+			build_lidar_display()
+	select_camera(selected_camera)
+	if match_mode:
+		update_other_robot(0.0)
+		update_lidar(0.0)
+	if stream_port > 0:
+		stream = CameraStream.new()
+		add_child(stream)
+		var error := stream.start(stream_port, get_world_3d(), cameras.slice(1, 4),
+			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled else Callable(),
+			get_match_time if match_mode else Callable())
+		if error != OK:
+			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
+			get_tree().quit(1)
+
+
+func build_lighting() -> void:
+	var world := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color("#171e27")
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color("#e6edf9")
+	environment.ambient_light_energy = 0.47
+	world.environment = environment
+	add_child(world)
+
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-62.0, -27.0, 0.0)
+	light.light_energy = 0.53
+	light.shadow_enabled = true
+	light.directional_shadow_max_distance = 12.0
+	add_child(light)
+
+
+func material(color: Color) -> StandardMaterial3D:
+	var result := StandardMaterial3D.new()
+	result.albedo_color = color
+	result.roughness = 0.9
+	return result
+
+
+func mesh_at(parent: Node3D, mesh: Mesh, position_on_parent: Vector3,
+		surface: Material) -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = surface
+	instance.position = position_on_parent
+	parent.add_child(instance)
+	return instance
+
+
+func box(parent: Node3D, dimensions: Vector3, center: Vector3,
+		surface: Material) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = dimensions
+	return mesh_at(parent, mesh, center, surface)
+
+
+func lidar_obstacle(node: Node3D, dimensions: Vector3) -> void:
+	node.set_meta("lidar_size", dimensions)
+	lidar_obstacles.append(node)
+
+
+func build_table() -> void:
+	box(self, Vector3(3.044, 0.09, 2.044), Vector3(0, -0.045, 0), material(Color("#424852")))
+	if physics_mode:
+		static_collision(Vector3(3.0, 0.09, 2.0), Vector3(0, -0.045, 0), 2)
+	var mat_surface := material(Color.WHITE)
+	mat_surface.albedo_texture = MAT_TEXTURE
+	mat_surface.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var playmat := PlaneMesh.new()
+	playmat.size = Vector2(TABLE_WIDTH, TABLE_DEPTH)
+	mesh_at(self, playmat, Vector3(0, 0.0002, 0), mat_surface)
+
+	var rim := material(Color("#81868d"))
+	for side in [-1.0, 1.0]:
+		if physics_mode:
+			static_collision(Vector3(3.044, RIM_HEIGHT, RIM_THICKNESS), Vector3(0, RIM_HEIGHT / 2.0, side * (TABLE_DEPTH + RIM_THICKNESS) / 2.0))
+			static_collision(Vector3(RIM_THICKNESS, RIM_HEIGHT, TABLE_DEPTH), Vector3(side * (TABLE_WIDTH + RIM_THICKNESS) / 2.0, RIM_HEIGHT / 2.0, 0))
+		box(self, Vector3(TABLE_WIDTH + 2.0 * RIM_THICKNESS, RIM_HEIGHT, RIM_THICKNESS),
+			Vector3(0, RIM_HEIGHT / 2.0, side * (TABLE_DEPTH + RIM_THICKNESS) / 2.0), rim)
+		box(self, Vector3(RIM_THICKNESS, RIM_HEIGHT, TABLE_DEPTH),
+			Vector3(side * (TABLE_WIDTH + RIM_THICKNESS) / 2.0, RIM_HEIGHT / 2.0, 0), rim)
+	for x in [-1.22, 1.22]:
+		for z in [-0.74, 0.74]:
+			box(self, Vector3(0.085, 0.71, 0.085), Vector3(x, -0.445, z), rim)
+
+	box(self, Vector3(28, 0.04, 28), Vector3(0, -0.82, 0), material(Color("#252d37")))
+
+
+func build_stones() -> void:
+	var cardboard := material(Color("#b98b51"))
+	var marker := material(Color.WHITE)
+	marker.albedo_texture = STONE_TAG
+	marker.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	var marker_mesh := QuadMesh.new()
+	marker_mesh.size = Vector2(0.100, 0.100)
+
+	# Approximate centers read from the grid in figure 8. Positive Z faces the public.
+	for side in [-1.0, 1.0]:
+		stone_stack(Vector3(0, 0, side * 0.50), PI / 2.0, cardboard, marker, marker_mesh)
+		for x in [-1.08, -0.465, 0.465, 1.08]:
+			stone_stack(Vector3(x, 0, side * 0.92), 0.0, cardboard, marker, marker_mesh)
+
+
+func stone_stack(center: Vector3, heading: float, cardboard: Material,
+		marker: Material, marker_mesh: QuadMesh) -> void:
+	var stack := Node3D.new()
+	stack.position = center
+	stack.rotation.y = heading
+	add_child(stack)
+	for layer in range(3):
+		var height := 0.055 + 0.110 * layer
+		var stone: Node3D = stack
+		var visual_height := height
+		if physics_mode:
+			var body := RigidBody3D.new()
+			body.mass = STONE_MASS
+			body.collision_mask = 3
+			body.continuous_cd = true
+			body.position = Vector3(0, height, 0)
+			body.can_sleep = true
+			stack.add_child(body)
+			add_box_shape(body, Vector3(0.320, 0.109, 0.110), Vector3.ZERO)
+			stones.append(body)
+			stone = body
+			visual_height = 0.0
+		box(stone, Vector3(0.320, 0.109, 0.110), Vector3(0, visual_height, 0), cardboard)
+		for face in range(4):
+			var label := mesh_at(stone, marker_mesh, Vector3(0, visual_height, 0), marker)
+			label.position += Vector3(0, 0, 0.0552).rotated(Vector3.RIGHT, face * PI / 2.0)
+			label.rotation.x = face * PI / 2.0
+
+
+func build_robot() -> void:
+	robot = CharacterBody3D.new() if physics_mode else Node3D.new()
+	robot.name = "Robot"
+	add_child(robot)
+	if physics_mode:
+		(robot as CharacterBody3D).safe_margin = 0.001
+		add_box_shape(robot, Vector3(0.280, 0.22, 0.300), Vector3(0, 0.11, 0))
+	var ochre := material(Color("#ffb832"))
+	var housing := material(Color("#263746"))
+	var rubber := material(Color("#20242b"))
+	box(robot, Vector3(0.280, 0.074, 0.300), Vector3(0, 0.083, 0), ochre)
+	box(robot, Vector3(0.195, 0.092, 0.175), Vector3(0, 0.166, 0.020), housing)
+	box(robot, Vector3(0.115, 0.028, 0.079), Vector3(0, 0.226, -0.045), ochre)
+	box(robot, Vector3(0.036, 0.025, 0.018), Vector3(0, 0.226, -0.091), housing)
+	build_mast(robot, false)
+
+	var tire := CylinderMesh.new()
+	tire.top_radius = WHEEL_RADIUS
+	tire.bottom_radius = WHEEL_RADIUS
+	tire.height = 0.033
+	for x in [-0.1215, 0.1215]:
+		for z in [-0.092, 0.092]:
+			var axle := Node3D.new()
+			axle.position = Vector3(x, WHEEL_RADIUS, z)
+			robot.add_child(axle)
+			wheels.append(axle)
+			mesh_at(axle, tire, Vector3.ZERO, rubber).rotation.z = PI / 2.0
+			for offset in [-0.020, 0.0, 0.020]:
+				var roller := box(axle, Vector3(0.002, 0.006, 0.030),
+					Vector3(signf(x) * 0.017, 0, offset), ochre)
+				roller.rotation.x = signf(x * z) * PI / 4.0
+
+
+func build_mast(parent: Node3D, register_obstacle: bool) -> void:
+	var mast_material := material(Color("#485565"))
+	box(parent, Vector3(0.070, 0.126, 0.070), Vector3(0, 0.318, 0), mast_material)
+	box(parent, Vector3(0.070, 0.031, 0.070), Vector3(0, 0.4145, 0), mast_material)
+	if register_obstacle:
+		var mast_proxy := Node3D.new()
+		parent.add_child(mast_proxy)
+		mast_proxy.position = Vector3(0, 0.3425, 0)
+		lidar_obstacle(mast_proxy, Vector3(0.070, 0.175, 0.070))
+	box(parent, Vector3(0.070, 0.020, 0.070), Vector3(0, 0.42, 0), material(Color("#323942")))
+	var lidar_visual := CylinderMesh.new()
+	lidar_visual.top_radius = 0.017645
+	lidar_visual.bottom_radius = 0.017645
+	lidar_visual.height = 0.0126
+	box(parent, Vector3(0.03859, 0.0207, 0.03859), Vector3(0, 0.37465, 0), material(Color("#373f48")))
+	mesh_at(parent, lidar_visual, Vector3(0, 0.3913, 0), material(Color("#de5b46")))
+
+
+func build_other_robot() -> void:
+	other_robot = CharacterBody3D.new() if physics_mode else Node3D.new()
+	other_robot.name = "RobotAdverse"
+	add_child(other_robot)
+	if physics_mode:
+		(other_robot as CharacterBody3D).safe_margin = 0.001
+		add_box_shape(other_robot, Vector3(0.280, 0.22, 0.300), Vector3(0, 0.11, 0))
+		other_robot.transform = scripted_other_pose(0.0)
+	var blue := material(Color("#3688ca"))
+	box(other_robot, Vector3(0.280, 0.074, 0.300), Vector3(0, 0.083, 0), blue)
+	box(other_robot, Vector3(0.195, 0.135, 0.175), Vector3(0, 0.1875, 0), material(Color("#283b50")))
+	build_mast(other_robot, true)
+
+
+func build_lidar_display() -> void:
+	var overlay := CanvasLayer.new()
+	add_child(overlay)
+	lidar_display = LidarView.new()
+	lidar_display.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	lidar_display.offset_left = -258
+	lidar_display.offset_right = -12
+	lidar_display.offset_top = 12
+	lidar_display.offset_bottom = 258
+	overlay.add_child(lidar_display)
+
+
+func get_lidar_scan() -> Dictionary:
+	return {"distances": lidar_scan, "time": last_lidar_time}
+
+
+func update_lidar(time: float) -> void:
+	if not lidar_enabled:
+		return
+	var completed_turn := floori((time + 0.000001) / Lidar.SCAN_PERIOD)
+	var scan_end := completed_turn * Lidar.SCAN_PERIOD
+	if time < last_lidar_time or scan_end > last_lidar_time + 0.000001:
+		if completed_turn == 0:
+			lidar_scan.resize(Lidar.POINTS)
+			lidar_scan.fill(0.0)
+		elif physics_mode:
+			lidar_scan = Lidar.scan(robot, lidar_obstacles, scan_end)
+		else:
+			lidar_scan = Lidar.scan(robot, lidar_obstacles, scan_end, scripted_robot_pose,
+				other_robot, scripted_other_pose, scripted_person_pose)
+		last_lidar_time = scan_end
+		if lidar_display:
+			lidar_display.distances = lidar_scan
+			lidar_display.queue_redraw()
+
+
+func build_cameras() -> void:
+	add_camera(self, Vector3(0, 2.58, 2.52), Vector3(0, 0.20, 0), 54)
+	add_camera(self, Vector3(0.11, 1.44, -1.12), Vector3(0, 0.0, 0.08), 76)
+	add_camera(self, Vector3(1.59, 0.96, 0.72), Vector3(-0.15, 0.06, -0.15), 73)
+	add_camera(robot, Vector3(0, 0.226, -0.103), Vector3(0, 0.105, -0.95), 66)
+
+	var stand := material(Color("#3a4856"))
+	for support in [
+		[Vector3(0.045, 1.40, 0.043), Vector3(0.11, 0.70, -1.17)],
+		[Vector3(0.038, 0.92, 0.040), Vector3(1.65, 0.46, 0.72)]
+	]:
+		var mast := box(self, support[0], support[1], stand)
+		lidar_obstacle(mast, support[0])
+	for index in [1, 2]:
+		box(self, Vector3(0.075, 0.048, 0.046), camera_mounts[index].position, stand)
+
+
+func add_camera(parent: Node3D, mount_position: Vector3, local_target: Vector3,
+		field_of_view: float) -> void:
+	var mount := Node3D.new()
+	parent.add_child(mount)
+	mount.position = mount_position
+	mount.look_at(parent.to_global(local_target))
+	var camera := Camera3D.new()
+	camera.fov = field_of_view
+	camera.near = 0.012
+	camera.far = 25.0
+	mount.add_child(camera)
+	camera_mounts.append(mount)
+	cameras.append(camera)
+
+
+func build_hud() -> void:
+	var overlay := CanvasLayer.new()
+	add_child(overlay)
+	var panel := PanelContainer.new()
+	panel.position = Vector2(20, 20)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.09, 0.13, 0.91)
+	style.set_corner_radius_all(8)
+	style.content_margin_top = 10
+	style.content_margin_bottom = 10
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	panel.add_theme_stylebox_override("panel", style)
+	overlay.add_child(panel)
+	var labels := VBoxContainer.new()
+	panel.add_child(labels)
+	indicator = Label.new()
+	indicator.add_theme_font_size_override("font_size", 22)
+	labels.add_child(indicator)
+	var controls := Label.new()
+	controls.text = "1 Vue générale  ·  2 Centrale  ·  3 Latérale  ·  4 Robot\nEspace Pause  ·  R Rejouer  ·  V Vibrations"
+	if physics_mode:
+		controls.text = "Z/S Avancer/reculer  ·  Q/D Translation latérale  ·  A/E Tourner\nH/J/K Niveaux  ·  U Levage  ·  O Ouvrir  ·  P Fermer\n1–4 Caméras  ·  Espace Pause  ·  R Rejouer"
+	if stream_port > 0:
+		controls.text = "1 Vue générale  ·  2 Centrale  ·  3 Latérale  ·  4 Robot\nFlux Python sur 127.0.0.1:%d" % stream_port
+	controls.modulate = Color("#c1cdd9")
+	labels.add_child(controls)
+
+
+func select_camera(index: int) -> void:
+	selected_camera = index
+	cameras[index].make_current()
+	refresh_hud()
+
+
+func refresh_hud() -> void:
+	if indicator == null:
+		return
+	var state := "  ·  Pause" if paused else ""
+	state += "  ·  Vibrations" if shake else ""
+	if gripper:
+		state += "  ·  Pince : " + gripper.status + "  ·  " + str(roundi(gripper.height * 1000)) + " mm"
+	indicator.text = CAMERA_LABELS[selected_camera] + state
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	var code := int(key.physical_keycode)
+	if code >= KEY_1 and code <= KEY_4:
+		select_camera(code - KEY_1)
+		return
+	if stream != null or match_mode:
+		return
+	match code:
+		KEY_SPACE:
+			paused = not paused
+			if physics_mode:
+				for stone in stones:
+					if stone != gripper.held:
+						stone.freeze = paused
+		KEY_R:
+			if physics_mode:
+				get_tree().reload_current_scene()
+				return
+			simulation_time = 0.0
+			wheel_distance = 0.0
+			paused = false
+			update_robot(0.0)
+			update_vibrations()
+		KEY_V:
+			shake = not shake
+			update_vibrations()
+		KEY_H:
+			if gripper and not paused: gripper.set_level(0)
+		KEY_J:
+			if gripper and not paused: gripper.set_level(1)
+		KEY_K:
+			if gripper and not paused: gripper.set_level(2)
+		KEY_U:
+			if gripper and not paused: gripper.lift_clearance()
+		KEY_O:
+			if gripper and not paused: gripper.open()
+		KEY_P:
+			if gripper and not paused: gripper.close()
+	refresh_hud()
+
+
+func _physics_process(delta: float) -> void:
+	if paused or (stream != null and not match_mode):
+		return
+	if match_mode:
+		if not match_started or match_ended:
+			return
+		if simulation_time >= 100.0:
+			match_ended = true
+			remote_drive = Vector3.ZERO
+			return
+	simulation_time = minf(simulation_time + delta, 100.0) if match_mode else simulation_time + delta
+	if physics_mode:
+		drive_robot(delta)
+		gripper.advance(delta)
+		refresh_hud()
+	else:
+		update_robot(delta)
+	update_vibrations()
+	update_venue(simulation_time)
+	update_other_robot(simulation_time)
+	update_lidar(simulation_time)
+
+
+func add_box_shape(parent: CollisionObject3D, size: Vector3, center: Vector3) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = size
+	shape.margin = 0.001
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.position = center
+	parent.add_child(collision)
+
+
+func static_collision(size: Vector3, center: Vector3, layer := 1) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = layer
+	add_child(body)
+	add_box_shape(body, size, center)
+
+
+func drive_robot(delta: float) -> void:
+	# Physical key codes use QWERTY positions: W/A/Q correspond to Z/Q/A on AZERTY.
+	var turn := float(Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_Q)) - float(Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_E))
+	var forward := float(Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S))
+	var right := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+	if match_mode:
+		var drive := remote_drive if Time.get_ticks_msec() / 1000.0 < remote_deadline else Vector3.ZERO
+		right = drive.x
+		forward = drive.y
+		turn = drive.z
+	var speeds := Mecanum.wheel_speeds(forward * ROBOT_SPEED, right * ROBOT_SPEED,
+		turn * ROBOT_TURN_RATE, WHEEL_RADIUS, MECANUM_LEVER, ROBOT_SPEED)
+	var command := Mecanum.body_velocity(speeds, WHEEL_RADIUS, MECANUM_LEVER)
+	var body := robot as CharacterBody3D
+	if command.z != 0.0:
+		var shape_query := PhysicsShapeQueryParameters3D.new()
+		var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
+		shape_query.exclude = [body.get_rid()]
+		if gripper.held:
+			shape_query.exclude.append(gripper.held.get_rid())
+		shape_query.collision_mask = body.collision_mask
+		var rotation_clear := true
+		for child in body.get_children():
+			if child is CollisionShape3D and not child.disabled:
+				shape_query.shape = child.shape
+				shape_query.transform = candidate * child.transform
+				if not get_world_3d().direct_space_state.intersect_shape(shape_query, 1).is_empty():
+					rotation_clear = false
+					break
+		if rotation_clear and (not gripper.held or gripper.payload_clear(candidate * gripper.held_relative)):
+			body.global_transform = candidate
+	var motion := (body.global_basis.x * command.x - body.global_basis.z * command.y) * delta
+	if gripper.held and motion.length_squared() > 0.000000001:
+		var payload_target := body.global_transform * gripper.held_relative
+		payload_target.origin += motion
+		if not gripper.payload_clear(payload_target):
+			motion = Vector3.ZERO
+			gripper.status = "déplacement bloqué"
+	var collision := body.move_and_collide(motion, true)
+	if collision:
+		var travel := collision.get_travel()
+		travel.y = 0.0
+		body.position += travel.limit_length(motion.length())
+		var stone := collision.get_collider() as RigidBody3D
+		if stone:
+			var push := -collision.get_normal()
+			push.y = 0.0
+			if push.length_squared() > 0.01:
+				push = push.normalized()
+				var speed_deficit := maxf(0.0, 3.0 * motion.length() / delta - stone.linear_velocity.dot(push))
+				var impulse := minf(ROBOT_PUSH_FORCE * delta, stone.mass * speed_deficit)
+				stone.apply_central_impulse(push * impulse)
+		var normal := collision.get_normal()
+		normal.y = 0.0
+		if normal.length_squared() > 0.01:
+			var slide := collision.get_remainder().slide(normal.normalized())
+			slide.y = 0.0
+			slide = slide.limit_length(maxf(0.0, motion.length() - travel.length()))
+			var slide_collision := body.move_and_collide(slide, true)
+			body.position += slide if slide_collision == null else slide_collision.get_travel().limit_length(slide.length())
+	else:
+		body.position += motion
+	body.position.y = 0.0
+	for i in range(wheels.size()):
+		wheels[i].rotation.x = fmod(wheels[i].rotation.x - speeds[i] * delta, TAU)
+
+
+func get_match_time() -> float:
+	return simulation_time
+
+
+func set_stream_time(next_time: float, sample_only := false) -> void:
+	var previous_time := simulation_time
+	var previous_distance := wheel_distance
+	if next_time == 0.0 and not sample_only:
+		simulation_time = 0.0
+		wheel_distance = 0.0
+	var delta := next_time - simulation_time
+	simulation_time = next_time
+	update_robot(delta)
+	update_vibrations()
+	update_venue(next_time)
+	update_other_robot(next_time)
+	if not sample_only:
+		update_lidar(next_time)
+	if sample_only:
+		simulation_time = previous_time
+		wheel_distance = previous_distance
+
+
+func build_venue() -> void:
+	var dark := material(Color("#292f3a"))
+	var metal := material(Color("#69717b"))
+	var jackets := [material(Color("#bd4d3e")), material(Color("#32738a")), material(Color("#b19a4a"))]
+	# Truss and luminaires are above the play area.
+	box(self, Vector3(4.5, 0.08, 0.08), Vector3(0, 2.8, -1.6), metal)
+	for x in [-2.15, 2.15]:
+		var pillar := box(self, Vector3(0.08, 3.6, 0.08), Vector3(x, 1.0, -1.6), metal)
+		lidar_obstacle(pillar, Vector3(0.08, 3.6, 0.08))
+	for x in [-1.25, 0.0, 1.25]:
+		box(self, Vector3(0.20, 0.14, 0.18), Vector3(x, 2.7, -1.6), dark)
+		var spotlight := SpotLight3D.new()
+		spotlight.position = Vector3(x, 2.62, -1.6)
+		add_child(spotlight)
+		spotlight.look_at(Vector3(x * 0.35, 0, 0))
+		spotlight.spot_range = 5.0
+		spotlight.spot_angle = 35.0
+		spotlight.light_energy = 0.55
+		spotlight.shadow_enabled = true
+		venue_lights.append(spotlight)
+	# Broadcast camera on a tripod at the public side.
+	var camera_tripod := box(self, Vector3(0.08, 1.5, 0.08), Vector3(2.15, -0.02, 1.55), dark)
+	lidar_obstacle(camera_tripod, Vector3(0.08, 1.5, 0.08))
+	box(self, Vector3(0.25, 0.16, 0.36), Vector3(2.15, 0.77, 1.55), dark)
+	for i in range(3):
+		var person := Node3D.new()
+		add_child(person)
+		var torso := box(person, Vector3(0.30, 0.65, 0.18), Vector3(0, 1.0, 0), jackets[i])
+		torso.set_meta("person_index", i)
+		lidar_obstacle(torso, Vector3(0.30, 0.65, 0.18))
+		box(person, Vector3(0.20, 0.22, 0.20), Vector3(0, 1.44, 0), material(Color("#caa98c")))
+		for x in [-0.08, 0.08]:
+			box(person, Vector3(0.11, 0.60, 0.12), Vector3(x, 0.38, 0), dark)
+		people.append(person)
+
+
+func update_venue(time: float) -> void:
+	if not venue_enabled:
+		return
+	for i in range(people.size()):
+		people[i].transform = scripted_person_pose(i, time)
+	for i in range(venue_lights.size()):
+		venue_lights[i].light_energy = 0.50 + 0.16 * sin(time * 0.7 + i * 1.7)
+
+
+func scripted_person_pose(index: int, time: float) -> Transform3D:
+	return Transform3D(Basis.IDENTITY, Vector3(1.9 * sin(time * 0.22 + index * 2.1), -0.80, 2.15 + index * 0.28))
+
+
+func update_robot(delta: float) -> void:
+	# La trajectoire reste dans le couloir libre entre les deux carrières centrales.
+	var phase := TAU * fmod(simulation_time, LOOP_DURATION) / LOOP_DURATION
+	var tangent := Vector3(1.23 * sin(phase), 0, 0.185 * cos(phase))
+	robot.position = Vector3(-1.23 * cos(phase), 0, 0.185 * sin(phase))
+	robot.rotation.y = atan2(-tangent.x, -tangent.z)
+	wheel_distance += tangent.length() * TAU / LOOP_DURATION * delta
+	for wheel in wheels:
+		wheel.rotation.x = -fmod(wheel_distance / WHEEL_RADIUS, TAU)
+
+
+func update_other_robot(time: float) -> void:
+	var target := scripted_other_pose(time)
+	if not physics_mode:
+		other_robot.transform = target
+		return
+	var body := other_robot as CharacterBody3D
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = (body.get_child(0) as CollisionShape3D).shape
+	var orientation := body.global_transform
+	orientation.basis = target.basis
+	query.transform = orientation * (body.get_child(0) as CollisionShape3D).transform
+	query.exclude = [body.get_rid()]
+	query.collision_mask = body.collision_mask
+	if get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+		body.global_basis = target.basis
+	var direction := target.origin - body.position
+	direction.y = 0.0
+	var motion := direction.limit_length(ROBOT_SPEED * get_physics_process_delta_time())
+	var collision := body.move_and_collide(motion, true)
+	if collision == null:
+		body.position += motion
+		return
+	var travel := collision.get_travel()
+	travel.y = 0.0
+	body.position += travel.limit_length(motion.length())
+	var stone := collision.get_collider() as RigidBody3D
+	if stone and not stone.freeze:
+		var push := -collision.get_normal()
+		push.y = 0.0
+		if push.length_squared() > 0.01:
+			push = push.normalized()
+			var deficit := maxf(0.0, ROBOT_SPEED * 3.0 - stone.linear_velocity.dot(push))
+			stone.apply_central_impulse(push * minf(ROBOT_PUSH_FORCE * get_physics_process_delta_time(), stone.mass * deficit))
+	body.position.y = 0.0
+
+
+func scripted_other_pose(time: float) -> Transform3D:
+	var phase := TAU * fmod(time, LOOP_DURATION) / LOOP_DURATION
+	var position := Vector3(1.10 * cos(phase), 0, -0.65 + 0.08 * sin(phase))
+	var yaw := atan2(1.10 * sin(phase), -0.08 * cos(phase))
+	return Transform3D(Basis(Vector3.UP, yaw), position)
+
+
+func scripted_robot_pose(time: float) -> Transform3D:
+	var phase := TAU * fmod(time, LOOP_DURATION) / LOOP_DURATION
+	var tangent := Vector3(1.23 * sin(phase), 0, 0.185 * cos(phase))
+	var position := Vector3(-1.23 * cos(phase), 0, 0.185 * sin(phase))
+	return Transform3D(Basis(Vector3.UP, atan2(-tangent.x, -tangent.z)), position)
+
+
+func update_vibrations() -> void:
+	# Transitoires paramétrés pour visualiser l'effet d'un passage et d'un virage.
+	# Les fréquences et amplitudes sont illustratives, en attendant des mesures.
+	var fixed_elapsed := fposmod(simulation_time - 4.5, LOOP_DURATION / 2.0)
+	var robot_elapsed := fposmod(simulation_time, LOOP_DURATION / 2.0)
+	for index in range(1, cameras.size()):
+		var elapsed := robot_elapsed if index == 3 else fixed_elapsed
+		var strength := 0.018 if index == 3 else 0.006
+		var amplitude := strength * exp(-elapsed * 5.0) if shake else 0.0
+		cameras[index].rotation = Vector3(
+			amplitude * sin(TAU * 12.0 * elapsed),
+			0.0,
+			0.45 * amplitude * sin(TAU * 9.0 * elapsed)
+		)

@@ -1,0 +1,59 @@
+extends RefCounted
+
+const POINTS := 450
+const MAX_RANGE := 12.0
+const HEIGHT := 0.390
+const SCAN_PERIOD := 0.1
+const MIN_RANGE := 0.02
+
+# A completed turn samples both scripted robot poses at each ray's acquisition time.
+static func scan(robot: Node3D, obstacles: Array[Node3D], time: float,
+		robot_pose: Callable = Callable(), moving_obstacle: Node3D = null,
+		obstacle_pose: Callable = Callable(), venue_pose: Callable = Callable()) -> PackedFloat32Array:
+	var result := PackedFloat32Array()
+	result.resize(POINTS)
+	for i in range(POINTS):
+		var ray_time := maxf(0.0, time - SCAN_PERIOD + SCAN_PERIOD * float(i) / POINTS)
+		var pose: Transform3D = robot_pose.call(ray_time) if robot_pose.is_valid() else robot.global_transform
+		var origin := pose * Vector3(0, HEIGHT, 0)
+		var angle := TAU * float(i) / POINTS
+		var direction := pose.basis * Vector3(sin(angle), 0, -cos(angle))
+		var nearest := MAX_RANGE
+		var found := false
+		for obstacle in obstacles:
+			if not is_instance_valid(obstacle):
+				continue
+			var dims: Vector3 = obstacle.get_meta("lidar_size")
+			var transform := obstacle.global_transform
+			if moving_obstacle and obstacle.get_parent() == moving_obstacle and obstacle_pose.is_valid():
+				transform = obstacle_pose.call(ray_time) * obstacle.transform
+			elif obstacle.has_meta("person_index") and venue_pose.is_valid():
+				transform = venue_pose.call(obstacle.get_meta("person_index"), ray_time) * obstacle.transform
+			var local_origin := transform.affine_inverse() * origin
+			if absf(local_origin.y) > dims.y / 2.0:
+				continue
+			var local_dir := transform.basis.inverse() * direction
+			var enter := 0.0
+			var leave := nearest
+			var intersects := true
+			for axis in [0, 2]:
+				var pos := local_origin[axis]
+				var velocity := local_dir[axis]
+				var half := dims[axis] / 2.0
+				if absf(velocity) < 0.000001:
+					if absf(pos) > half:
+						intersects = false
+						break
+				else:
+					var a := (-half - pos) / velocity
+					var b := (half - pos) / velocity
+					enter = maxf(enter, minf(a, b))
+					leave = minf(leave, maxf(a, b))
+					if enter > leave:
+						intersects = false
+						break
+			if intersects and enter < nearest:
+				nearest = enter
+				found = true
+		result[i] = nearest if found and nearest >= MIN_RANGE else 0.0
+	return result

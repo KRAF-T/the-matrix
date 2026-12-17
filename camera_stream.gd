@@ -1,0 +1,190 @@
+extends Node
+
+const FRAME_SIZE := Vector2i(640, 360)
+const FPS := 30
+const JPEG_QUALITY := 0.85
+const SENSOR_SHADER = preload("res://sensor_exposure.gdshader")
+const SENSOR_SAMPLES := 7
+const EXPOSURE_S := 0.012
+const READOUT_S := 0.020
+
+var server := TCPServer.new()
+var peer: StreamPeerTCP
+var viewports: Array[SubViewport] = []
+var capture_cameras: Array[Camera3D] = []
+var sources: Array[Camera3D] = []
+var sensor_outputs: Array[SubViewport] = []
+var samples_per_frame := 1
+var seek: Callable
+var get_lidar: Callable
+var live_time: Callable
+var frame_id := 0
+var next_frame_usec := 0
+var capturing := false
+var capture_time := 0.0
+var captured_lidar: Dictionary
+var pending := PackedByteArray()
+var sent := 0
+
+
+func start(port: int, world: World3D, source_cameras: Array[Camera3D],
+		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
+		live_clock := Callable()) -> Error:
+	var error := server.listen(port, "127.0.0.1")
+	if error != OK:
+		return error
+	sources = source_cameras
+	seek = set_simulation_time
+	get_lidar = lidar_callback
+	live_time = live_clock
+	samples_per_frame = SENSOR_SAMPLES if sensor_effects else 1
+	for _sample in range(samples_per_frame):
+		for source in sources:
+			add_capture_viewport(world, source)
+	if sensor_effects:
+		for camera_index in range(sources.size()):
+			add_sensor_output(camera_index)
+		print("Capteur simulé : exposition %.0f ms, lecture %.0f ms, %d échantillons" % [
+			EXPOSURE_S * 1000, READOUT_S * 1000, samples_per_frame])
+	RenderingServer.frame_post_draw.connect(collect_frame)
+	print("Flux Eurobot : 127.0.0.1:%d (%dx%d, %d Hz simulés)" % [
+		port, FRAME_SIZE.x, FRAME_SIZE.y, FPS])
+	return OK
+
+
+func add_capture_viewport(world: World3D, source: Camera3D) -> void:
+	var viewport := SubViewport.new()
+	viewport.world_3d = world
+	viewport.size = FRAME_SIZE
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(viewport)
+	var camera := Camera3D.new()
+	camera.fov = source.fov
+	camera.near = source.near
+	camera.far = source.far
+	viewport.add_child(camera)
+	camera.make_current()
+	viewports.append(viewport)
+	capture_cameras.append(camera)
+
+
+func add_sensor_output(camera_index: int) -> void:
+	var viewport := SubViewport.new()
+	viewport.disable_3d = true
+	viewport.size = FRAME_SIZE
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(viewport)
+	var canvas := ColorRect.new()
+	canvas.size = Vector2(FRAME_SIZE)
+	var sensor := ShaderMaterial.new()
+	sensor.shader = SENSOR_SHADER
+	sensor.set_shader_parameter("readout_fraction", READOUT_S / (READOUT_S + EXPOSURE_S))
+	for sample in range(SENSOR_SAMPLES):
+		var index := sample * sources.size() + camera_index
+		sensor.set_shader_parameter("sample_%d" % sample, viewports[index].get_texture())
+	canvas.material = sensor
+	viewport.add_child(canvas)
+	sensor_outputs.append(viewport)
+
+
+func _process(_delta: float) -> void:
+	if peer == null:
+		if not server.is_connection_available():
+			return
+		peer = server.take_connection()
+		peer.set_no_delay(true)
+		frame_id = 0
+		next_frame_usec = Time.get_ticks_usec()
+
+	if peer.poll() != OK or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		disconnect_client()
+		return
+	if not pending.is_empty():
+		send_pending()
+		return
+	var now := Time.get_ticks_usec()
+	if capturing or now < next_frame_usec:
+		return
+
+	var frame_time: float = live_time.call() if live_time.is_valid() else float(frame_id) / FPS
+	if not live_time.is_valid():
+		seek.call(frame_time)
+	capture_time = frame_time
+	if get_lidar.is_valid():
+		captured_lidar = get_lidar.call().duplicate(true)
+	if sensor_outputs.is_empty():
+		arm_capture(0)
+	else:
+		var capture_span := READOUT_S + EXPOSURE_S
+		for sample in range(samples_per_frame):
+			var fraction := float(sample) / (samples_per_frame - 1)
+			seek.call(maxf(0.0, frame_time + (fraction - 0.5) * capture_span), true)
+			arm_capture(sample)
+			RenderingServer.force_draw(false)
+		seek.call(frame_time, true)
+		for output in sensor_outputs:
+			output.render_target_update_mode = SubViewport.UPDATE_ONCE
+	capturing = true
+	next_frame_usec = maxi(now, next_frame_usec + roundi(1_000_000.0 / FPS))
+	# Les sous-vues restent capturables quand une autre fenêtre masque Godot.
+	RenderingServer.force_draw(false)
+
+
+func arm_capture(sample: int) -> void:
+	for camera_index in range(sources.size()):
+		var index := sample * sources.size() + camera_index
+		capture_cameras[index].global_transform = sources[camera_index].global_transform
+		viewports[index].render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func collect_frame() -> void:
+	if not capturing:
+		return
+	capturing = false
+
+	# EVT1, identifiant u64, temps f64, trois tailles u32, puis trois JPEG (little endian).
+	var packet := StreamPeerBuffer.new()
+	packet.put_data(("EVT2" if get_lidar.is_valid() else "EVT1").to_ascii_buffer())
+	packet.put_u64(frame_id)
+	packet.put_double(capture_time)
+	var images: Array[PackedByteArray] = []
+	var outputs := viewports if sensor_outputs.is_empty() else sensor_outputs
+	for viewport in outputs:
+		var jpeg := viewport.get_texture().get_image().save_jpg_to_buffer(JPEG_QUALITY)
+		if jpeg.is_empty():
+			push_error("Échec du rendu d'une caméra.")
+			disconnect_client()
+			return
+		images.append(jpeg)
+		packet.put_u32(jpeg.size())
+	for jpeg in images:
+		packet.put_data(jpeg)
+	if get_lidar.is_valid():
+		var scan: Dictionary = captured_lidar
+		var distances: PackedFloat32Array = scan.distances
+		packet.put_double(scan.time)
+		packet.put_u32(distances.size())
+		for distance in distances:
+			packet.put_float(distance)
+	pending = packet.data_array
+	frame_id += 1
+	send_pending()
+
+
+func send_pending() -> void:
+	var result := peer.put_partial_data(pending.slice(sent))
+	if result[0] != OK:
+		disconnect_client()
+		return
+	sent += int(result[1])
+	if sent == pending.size():
+		pending.clear()
+		sent = 0
+
+
+func disconnect_client() -> void:
+	peer.disconnect_from_host()
+	peer = null
+	pending.clear()
+	sent = 0
+	capturing = false

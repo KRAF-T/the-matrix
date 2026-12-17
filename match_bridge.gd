@@ -1,0 +1,112 @@
+extends Node
+
+const MAX_LINE := 4096
+var server := TCPServer.new()
+var client: StreamPeerTCP
+var buffer := PackedByteArray()
+var arena: Node
+
+
+func start(scene: Node, port: int) -> Error:
+	arena = scene
+	return server.listen(port, "127.0.0.1")
+
+
+func _process(_delta: float) -> void:
+	if client == null:
+		if server.is_connection_available():
+			client = server.take_connection()
+			client.set_no_delay(true)
+			buffer.clear()
+		return
+	if client.poll() != OK or client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		arena.remote_drive = Vector3.ZERO
+		client = null
+		buffer.clear()
+		return
+	var available := client.get_available_bytes()
+	if available > 0:
+		var result := client.get_data(available)
+		if result[0] != OK:
+			client.disconnect_from_host()
+			return
+		buffer.append_array(result[1])
+		if buffer.size() > MAX_LINE:
+			client.disconnect_from_host()
+			arena.remote_drive = Vector3.ZERO
+			return
+		while true:
+			var newline := buffer.find(10)
+			if newline < 0:
+				break
+			var line := buffer.slice(0, newline).get_string_from_utf8()
+			buffer = buffer.slice(newline + 1)
+			handle(line)
+
+
+func handle(line: String) -> void:
+	var parsed: Variant = JSON.parse_string(line)
+	var error := ""
+	if not parsed is Dictionary:
+		error = "commande JSON invalide"
+	else:
+		var command: Dictionary = parsed
+		match str(command.get("action", "")):
+			"start":
+				if not arena.match_started and not arena.match_ended:
+					arena.match_started = true
+				else:
+					error = "match déjà démarré"
+			"drive":
+				var forward: Variant = command.get("forward")
+				var right: Variant = command.get("right")
+				var turn: Variant = command.get("turn")
+				if not is_number(forward) or not is_number(right) or not is_number(turn):
+					error = "vitesses invalides"
+				elif not arena.match_started or arena.match_ended:
+					error = "match inactif"
+				else:
+					arena.remote_drive = Vector3(clampf(float(right), -1, 1),
+						clampf(float(forward), -1, 1), clampf(float(turn), -1, 1))
+					arena.remote_deadline = Time.get_ticks_msec() / 1000.0 + 0.5
+			"gripper":
+				if not arena.match_started or arena.match_ended:
+					error = "match inactif"
+				else:
+					match str(command.get("command", "")):
+						"open": arena.gripper.open()
+						"close": arena.gripper.close()
+						"lift": arena.gripper.lift_clearance()
+						"level1": arena.gripper.set_level(0)
+						"level2": arena.gripper.set_level(1)
+						"level3": arena.gripper.set_level(2)
+						_: error = "commande pince inconnue"
+			"stop":
+				arena.remote_drive = Vector3.ZERO
+				arena.remote_deadline = 0.0
+			"status":
+				pass
+			_: error = "action inconnue"
+	var response := {
+		"ok": error.is_empty(),
+		"error": error,
+		"time": arena.simulation_time,
+		"started": arena.match_started,
+		"ended": arena.match_ended,
+		"odometry": {
+			"x": arena.robot.global_position.x,
+			"z": arena.robot.global_position.z,
+			"yaw": arena.robot.global_rotation.y
+		},
+		"gripper": {
+			"height": arena.gripper.height,
+			"target_height": arena.gripper.target_height,
+			"status": arena.gripper.status,
+			"holding": is_instance_valid(arena.gripper.held)
+		}
+	}
+	client.put_data((JSON.stringify(response) + "\n").to_utf8_buffer())
+
+
+func is_number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value))
