@@ -1,0 +1,179 @@
+"""Portable SQLite recordings and deterministic, Godot-independent replay."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import threading
+import sqlite3
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+from .contracts import CameraCalibration, CameraFrame, ImuSample, LidarScan, WheelEncoderSample, from_json, to_json
+
+TYPES = {cls.__name__: cls for cls in (CameraFrame, ImuSample, LidarScan, WheelEncoderSample)}
+FORMAT_VERSION = 1
+
+
+class SessionRecorder:
+    """Synchronous writer: a slow disk backpressures the caller, never drops rows.
+
+    Source-side drops are detected by sequence discontinuities after the first
+    observation of a sensor. A crash leaves the session explicitly incomplete.
+    """
+    def __init__(self, path, *, configuration, calibrations, metadata=None, ground_truth_enabled=False):
+        path = Path(path)
+        path.mkdir(parents=True, exist_ok=False)
+        self.path = path
+        self.db = sqlite3.connect(path / 'session.sqlite3')
+        self.db.executescript('''
+            CREATE TABLE info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE measurements (ordinal INTEGER PRIMARY KEY, sensor TEXT NOT NULL,
+                sequence INTEGER NOT NULL, acquisition REAL NOT NULL, kind TEXT NOT NULL,
+                payload TEXT NOT NULL, sha256 TEXT NOT NULL);
+            CREATE TABLE events (ordinal INTEGER PRIMARY KEY, kind TEXT NOT NULL,
+                acquisition REAL NOT NULL, payload TEXT NOT NULL);
+        ''')
+        self._info('format_version', FORMAT_VERSION)
+        self._info('status', 'incomplete')
+        self._info('configuration', configuration)
+        self._info('calibrations', {k: asdict(v) for k, v in calibrations.items()})
+        self._info('metadata', metadata or {})
+        self.db.commit()
+        self.last = {}
+        self.gaps = []
+        self.ground_truth_enabled = ground_truth_enabled
+        self.truth = (path / "ground_truth.jsonl").open("x", encoding="utf-8") if ground_truth_enabled else None
+        self.closed = False
+
+    def _info(self, key, value):
+        self.db.execute('INSERT OR REPLACE INTO info VALUES (?, ?)', (key, json.dumps(value, allow_nan=False)))
+
+    def write(self, measurement):
+        kind = type(measurement).__name__
+        if kind not in TYPES:
+            raise TypeError('unsupported measurement')
+        meta = measurement.metadata
+        previous = self.last.get(meta.sensor_id)
+        if previous is not None and meta.sequence != previous + 1:
+            self.gaps.append([meta.sensor_id, previous, meta.sequence])
+        self.last[meta.sensor_id] = meta.sequence
+        payload = to_json(measurement)
+        digest = hashlib.sha256(payload.encode('utf-8')).hexdigest()
+        self.db.execute('INSERT INTO measurements(sensor,sequence,acquisition,kind,payload,sha256) VALUES (?,?,?,?,?,?)',
+                        (meta.sensor_id, meta.sequence, meta.acquisition_time_s, kind, payload, digest))
+        # Commit each measurement so a process interruption retains prior samples.
+        self.db.commit()
+
+    def event(self, kind, acquisition_time_s, value):
+        if kind == 'ground_truth' and not self.ground_truth_enabled:
+            raise ValueError('ground truth recording is not enabled')
+        if kind == 'ground_truth':
+            self.truth.write(json.dumps({'acquisition_time_s': acquisition_time_s, 'value': value}, allow_nan=False) + '\n')
+            self.truth.flush()
+            return
+        if kind not in ('command', 'actuator'):
+            raise ValueError('unknown event kind')
+        self.db.execute('INSERT INTO events(kind,acquisition,payload) VALUES (?,?,?)',
+                        (kind, acquisition_time_s, json.dumps(value, allow_nan=False)))
+        self.db.commit()
+
+    def close(self, *, complete=False):
+        if self.closed:
+            return
+        self._info('sequence_discontinuities', self.gaps)
+        self._info('measurement_counts', dict(self.db.execute('SELECT sensor, count(*) FROM measurements GROUP BY sensor')))
+        self._info('status', 'complete' if complete and not self.gaps else 'incomplete')
+        self.db.commit()
+        self.db.close()
+        if self.truth is not None:
+            self.truth.close()
+        self.closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, *_):
+        self.close()
+
+
+class ReplaySensorSource:
+    """Single-pass replay; make a new iterator to replay again.
+
+    Rows sort by acquisition time, then recorded ordinal, including ties.
+    Manual mode yields one item per next(); offline mode has no sleeps.
+    """
+    def __init__(self, path, *, mode='offline', speed=1.0, sensors=None, start=None, end=None):
+        if mode not in ('offline', 'realtime', 'manual') or not math.isfinite(speed) or speed <= 0:
+            raise ValueError('invalid replay mode or speed')
+        self.path = Path(path) / 'session.sqlite3'
+        with sqlite3.connect(f'file:{self.path.resolve()}?mode=ro', uri=True) as db:
+            info = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM info')}
+        if info.get('format_version') != FORMAT_VERSION:
+            raise ValueError('unsupported session format')
+        self.calibrations = {key: from_json(CameraCalibration, json.dumps(value))
+                             for key, value in info['calibrations'].items()}
+        self.mode, self.speed = mode, speed
+        self.sensors = set(sensors) if sensors is not None else None
+        self.start, self.end = start, end
+        self._closed = threading.Event()
+
+    def measurements(self):
+        with sqlite3.connect(f'file:{self.path.resolve()}?mode=ro', uri=True) as db:
+            first = None
+            origin = None
+            for sensor, stamp, kind, payload in db.execute('SELECT sensor,acquisition,kind,payload FROM measurements ORDER BY acquisition,ordinal'):
+                if self._closed.is_set():
+                    break
+                if self.sensors is not None and sensor not in self.sensors:
+                    continue
+                if self.start is not None and stamp < self.start or self.end is not None and stamp > self.end:
+                    continue
+                if self.mode == 'realtime':
+                    if first is None:
+                        first, origin = stamp, time.monotonic()
+                    delay = origin + (stamp - first) / self.speed - time.monotonic()
+                    if delay > 0 and self._closed.wait(delay):
+                        break
+                yield from_json(TYPES[kind], payload)
+
+    def close(self):
+        self._closed.set()
+
+
+def inspect_session(path):
+    with sqlite3.connect(f'file:{(Path(path) / "session.sqlite3").resolve()}?mode=ro', uri=True) as db:
+        info = {k: json.loads(v) for k, v in db.execute('SELECT key,value FROM info')}
+        info['sensors'] = {row[0]: {'count': row[1], 'first_s': row[2], 'last_s': row[3]}
+                           for row in db.execute('SELECT sensor,count(*),min(acquisition),max(acquisition) FROM measurements GROUP BY sensor')}
+        return info
+
+
+def validate_session(path):
+    errors = []
+    with sqlite3.connect(f'file:{(Path(path) / "session.sqlite3").resolve()}?mode=ro', uri=True) as db:
+        if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            errors.append('SQLite integrity check failed')
+        info = {k: json.loads(v) for k, v in db.execute('SELECT key,value FROM info')}
+        if info.get('format_version') != FORMAT_VERSION:
+            errors.append('unsupported format version')
+        if info.get('status') != 'complete':
+            errors.append('session is incomplete')
+        actual_counts = dict(db.execute('SELECT sensor,count(*) FROM measurements GROUP BY sensor'))
+        if info.get('measurement_counts') is not None and actual_counts != info['measurement_counts']:
+            errors.append('measurement counts differ from completion snapshot')
+        last = {}
+        for ordinal, sensor, sequence, stamp, kind, payload, digest in db.execute('SELECT ordinal,sensor,sequence,acquisition,kind,payload,sha256 FROM measurements ORDER BY ordinal'):
+            try:
+                if hashlib.sha256(payload.encode('utf-8')).hexdigest() != digest:
+                    raise ValueError('checksum mismatch')
+                sample = from_json(TYPES[kind], payload)
+                if (sample.metadata.sensor_id, sample.metadata.sequence, sample.metadata.acquisition_time_s) != (sensor, sequence, stamp):
+                    raise ValueError('index differs from payload')
+                if sensor in last and sequence != last[sensor] + 1:
+                    raise ValueError('sequence discontinuity')
+                last[sensor] = sequence
+            except (ValueError, KeyError, TypeError) as exc:
+                errors.append(f'row {ordinal}: {exc}')
+    return errors

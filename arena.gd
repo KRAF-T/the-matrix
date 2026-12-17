@@ -46,6 +46,7 @@ var shake := false
 var wheel_distance := 0.0
 var stream: CameraStream
 var stream_port := 0
+var command_port := 8766
 var sensor_effects := false
 var venue_enabled := false
 var people: Array[Node3D] = []
@@ -263,6 +264,13 @@ func _ready() -> void:
 			venue_enabled = true
 		elif arg == "--lidar":
 			lidar_enabled = true
+		elif arg.begins_with("--command-port=") or arg.begins_with("--match-port="):
+			var port := arg.get_slice("=", 1)
+			if not port.is_valid_int() or int(port) < 1 or int(port) > 65535:
+				push_error("Port de commande invalide : " + port)
+				get_tree().quit(1)
+				return
+			command_port = int(port)
 		elif arg == "--stream":
 			stream_port = 8765
 		elif arg.begins_with("--stream-port="):
@@ -285,18 +293,9 @@ func _ready() -> void:
 			stream_port = 8765
 		match_bridge = preload("res://match_bridge.gd").new()
 		add_child(match_bridge)
-		var match_port := 8766
-		for arg in OS.get_cmdline_user_args():
-			if arg.begins_with("--match-port="):
-				var value := arg.trim_prefix("--match-port=")
-				if not value.is_valid_int() or int(value) < 1 or int(value) > 65535:
-					push_error("Invalid match port")
-					get_tree().quit(1)
-					return
-				match_port = int(value)
-		var bridge_error: Error = match_bridge.start(self, match_port)
+		var bridge_error: Error = match_bridge.start(self, command_port)
 		if bridge_error != OK:
-			push_error("Port de commande %d indisponible : %s" % [match_port, error_string(bridge_error)])
+			push_error("Port de commande %d indisponible : " % command_port + error_string(bridge_error))
 			get_tree().quit(1)
 			return
 	if venue_enabled:
