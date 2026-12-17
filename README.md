@@ -179,4 +179,4 @@ Utiliser le même nombre de trames et la même cadence pour rejouer la séquence
 
 ### Sensor foundations (work in progress)
 
-Preliminary transport-independent Python contracts, frame conversions, and a standalone tick scheduler are described in [docs/sensor-foundations.md](docs/sensor-foundations.md). They are not yet integrated with the legacy simulator stream or control API.
+Preliminary transport-independent Python contracts, frame conversions, and a standalone tick scheduler are described in [docs/sensor-foundations.md](docs/sensor-foundations.md). Experimental mode `--sensor-foundations` provides idealized encoder polling and a ground-truth-free command response; cameras and LiDAR are not yet integrated into that interface.

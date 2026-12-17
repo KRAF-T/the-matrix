@@ -86,6 +86,9 @@ func handle(line: String) -> void:
 				arena.remote_deadline = 0.0
 			"status":
 				pass
+			"encoder_samples":
+				if not arena.sensor_mode:
+					error = "sensor mode disabled"
 			_: error = "action inconnue"
 	var response := {
 		"ok": error.is_empty(),
@@ -105,6 +108,12 @@ func handle(line: String) -> void:
 			"holding": is_instance_valid(arena.gripper.held)
 		}
 	}
+	if arena.sensor_mode or (parsed is Dictionary and parsed.get("sensor_only", false) == true):
+		response.erase("odometry")
+	if parsed is Dictionary and parsed.get("action", "") == "encoder_samples" and error.is_empty():
+		# Snapshot and consume: bounded queue drops oldest samples when the client lags.
+		response["encoder_samples"] = arena.encoder_samples.duplicate(true)
+		arena.encoder_samples.clear()
 	client.put_data((JSON.stringify(response) + "\n").to_utf8_buffer())
 
 

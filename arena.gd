@@ -53,11 +53,25 @@ var match_started := false
 var match_ended := false
 var remote_drive := Vector3.ZERO
 var remote_deadline := 0.0
+# Optional sensor foundation mode uses an explicit 120 Hz physics timeline.
+var sensor_mode := false
+var sensor_scheduler
+var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
+var encoder_samples: Array[Dictionary] = []
+var sensor_session_id := ""
+const ENCODER_TICKS_PER_REVOLUTION := 1024
+const ENCODER_QUEUE_LIMIT := 512
 
 
 func _ready() -> void:
+	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
+	if sensor_mode:
+		Engine.physics_ticks_per_second = 120
+		sensor_scheduler = preload("res://sensor_scheduler.gd").new(120)
+		sensor_scheduler.configure("wheel_encoders", 100)
+		sensor_session_id = "%s-%s" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
 	physics_mode = "--physics" in OS.get_cmdline_user_args()
-	match_mode = "--match" in OS.get_cmdline_user_args()
+	match_mode = "--match" in OS.get_cmdline_user_args() or sensor_mode
 	if match_mode:
 		physics_mode = true
 		lidar_enabled = true
@@ -504,6 +518,19 @@ func _physics_process(delta: float) -> void:
 	update_venue(simulation_time)
 	update_other_robot(simulation_time)
 	update_lidar(simulation_time)
+	if sensor_mode:
+		for sample in sensor_scheduler.advance():
+			var ticks: Array[int] = []
+			for angle in encoder_angles:
+				ticks.append(roundi(angle / TAU * ENCODER_TICKS_PER_REVOLUTION))
+			encoder_samples.append({
+				"metadata": {"sensor_id": sample.sensor_id, "sequence": sample.sequence,
+					"acquisition_time_s": simulation_time, "frame_id": "robot_base",
+					"valid": true, "schema_version": 1, "session_id": sensor_session_id},
+				"wheel_ids": ["front_left", "rear_left", "front_right", "rear_right"],
+				"cumulative_ticks": ticks, "ticks_per_revolution": ENCODER_TICKS_PER_REVOLUTION})
+			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
+				encoder_samples.pop_front()
 
 
 func add_box_shape(parent: CollisionObject3D, size: Vector3, center: Vector3) -> void:
@@ -587,6 +614,7 @@ func drive_robot(delta: float) -> void:
 		body.position += motion
 	body.position.y = 0.0
 	for i in range(wheels.size()):
+		encoder_angles[i] += speeds[i] * delta
 		wheels[i].rotation.x = fmod(wheels[i].rotation.x - speeds[i] * delta, TAU)
 
 
