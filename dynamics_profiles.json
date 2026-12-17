@@ -1,0 +1,124 @@
+{
+  "provenance": "All values are provisional simulation assumptions, not measured hardware specifications.",
+  "ideal": {},
+  "nominal": {
+    "drivetrain": {
+      "acceleration_rad_s2": 70.0,
+      "deceleration_rad_s2": 95.0,
+      "motor_delay_s": 0.025,
+      "max_wheel_rad_s": 18.0,
+      "motor_gain": [
+        1.0,
+        0.99,
+        1.01,
+        0.995
+      ],
+      "radius_scale": [
+        1.0,
+        0.997,
+        1.003,
+        1.0
+      ],
+      "wheel_traction": [
+        0.98,
+        0.98,
+        0.98,
+        0.98
+      ],
+      "longitudinal_slip": 0.02,
+      "lateral_slip": 0.05,
+      "rotational_slip": 0.02,
+      "payload_acceleration_scale": 0.8,
+      "collision_stall_delay_s": 0.3,
+      "collision_stall_rate_rad_s2": 200
+    },
+    "encoder": {
+      "calibration_scale": [
+        1.0,
+        1.001,
+        0.999,
+        1.0
+      ],
+      "noise_ticks": 0.1,
+      "drop_probability": 0.001,
+      "latency_s": 0.01
+    },
+    "imu": {
+      "gyro_bias": [
+        0.001,
+        -0.001,
+        0.002
+      ],
+      "accel_bias": [
+        0.02,
+        -0.01,
+        0.03
+      ],
+      "gyro_noise": 0.001,
+      "accel_noise": 0.02,
+      "gyro_walk": 0.0001,
+      "accel_walk": 0.001,
+      "latency_s": 0.01
+    }
+  },
+  "stress": {
+    "drivetrain": {
+      "acceleration_rad_s2": 30.0,
+      "deceleration_rad_s2": 50.0,
+      "motor_delay_s": 0.05,
+      "max_wheel_rad_s": 15.0,
+      "motor_gain": [
+        0.9,
+        1.05,
+        0.95,
+        1.0
+      ],
+      "radius_scale": [
+        0.98,
+        1.02,
+        1.0,
+        1.01
+      ],
+      "wheel_traction": [
+        0.5,
+        0.8,
+        0.9,
+        0.75
+      ],
+      "longitudinal_slip": 0.15,
+      "lateral_slip": 0.35,
+      "rotational_slip": 0.1,
+      "payload_acceleration_scale": 0.65,
+      "collision_stall_delay_s": 0.2,
+      "collision_stall_rate_rad_s2": 200
+    },
+    "encoder": {
+      "calibration_scale": [
+        1.02,
+        0.98,
+        1.01,
+        0.99
+      ],
+      "noise_ticks": 0.5,
+      "drop_probability": 0.04,
+      "latency_s": 0.04
+    },
+    "imu": {
+      "gyro_bias": [
+        0.01,
+        -0.01,
+        0.02
+      ],
+      "accel_bias": [
+        0.1,
+        -0.1,
+        0.2
+      ],
+      "gyro_noise": 0.01,
+      "accel_noise": 0.1,
+      "gyro_walk": 0.001,
+      "accel_walk": 0.01,
+      "latency_s": 0.04
+    }
+  }
+}
