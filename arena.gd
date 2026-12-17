@@ -590,6 +590,17 @@ func recording_barrier() -> Dictionary:
 	# Pending rendered camera packets may still arrive after this snapshot.
 	paused = true
 	remote_drive = Vector3.ZERO
+	# Drain already acquired samples even when their simulated delivery time is
+	# in the future: simulation time will no longer advance after the freeze.
+	for pair in [[pending_encoders, encoder_samples], [pending_imu, imu_samples]]:
+		while not pair[0].is_empty():
+			var delivered: Dictionary = pair[0].pop_front()
+			delivered.erase("_deliver_at")
+			pair[1].append(delivered)
+			if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
+	while not pending_lidar.is_empty():
+		lidar_samples.append(pending_lidar.pop_front().scan)
+		if lidar_samples.size() > LIDAR_QUEUE_LIMIT: lidar_samples.pop_front()
 	var expected := {}
 	for id in sensor_scheduler.sensors:
 		var state: Dictionary = sensor_scheduler.sensors[id]
@@ -598,7 +609,7 @@ func recording_barrier() -> Dictionary:
 		var output_id: String = str(id).trim_prefix("camera_") if str(id).begins_with("camera_") else str(id)
 		expected[output_id] = int(state.sequence)
 	if sensor_lidar_enabled:
-		expected["lidar"] = maxi(0, last_lidar_turn)
+		expected["lidar"] = rolling_sequence if physics_mode else maxi(0, last_lidar_turn)
 	return {"session_id": sensor_session_id, "time_s": simulation_time,
 		"expected": expected, "match_ended": match_ended}
 

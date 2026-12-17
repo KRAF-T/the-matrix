@@ -15,7 +15,11 @@ a complete session accidentally. Large generated sessions should stay out of Git
 The simulator is a live source with bounded queues and can lose data under load.
 At the requested simulation time, the recorder sends `recording_barrier`. Godot
 freezes physics on its main thread and returns the session identity and final
-scheduled count for each enabled sensor. Camera packets already being rendered or
+scheduled count for each enabled sensor. It flushes acquired LiDAR, IMU and
+encoder samples still waiting for simulated delivery latency, since simulation
+time no longer advances. Progressive LiDAR counts completed scans, excluding a
+partially acquired scan at the freeze. Queue limits still apply and any resulting
+loss makes the session incomplete. Camera packets already being rendered or
 sent may still arrive. The recorder continues consuming until all expected counts
 have been persisted or the configurable drain timeout expires. It then compares
 counts and contiguous sequence numbers beginning at zero, checks session identity,

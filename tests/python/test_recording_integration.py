@@ -18,13 +18,16 @@ from sensor_session import record
 
 @unittest.skipUnless(os.environ.get('RUN_RECORDING_INTEGRATION') == '1', 'requires Godot and local TCP ports')
 class BarrierIntegration(unittest.TestCase):
-    def run_session(self, slow):
+    def run_session(self, slow, latency=False):
         with tempfile.TemporaryDirectory() as tmp:
             config = json.loads(Path('sensor_config.json').read_text())
             for camera in config['simulation']['cameras'].values():
                 camera['enabled'] = False
-            config['simulation']['lidar_enabled'] = False
-            config['simulation']['imu_enabled'] = False
+            config['simulation']['lidar_enabled'] = latency
+            config['simulation']['imu_enabled'] = latency
+            if latency:
+                config['simulation']['lidar']['overrides']['latency_s'] = 0.3
+                config['simulation']['dynamics_overrides'] = {'encoder': {'latency_s': 0.3}, 'imu': {'latency_s': 0.3}}
             config_path = Path(tmp) / 'config.json'
             config_path.write_text(json.dumps(config))
             session = Path(tmp) / 'session'
@@ -61,7 +64,10 @@ class BarrierIntegration(unittest.TestCase):
                 else:
                     self.assertEqual(result, 0)
                     self.assertEqual(info['status'], 'complete')
-                    self.assertEqual(set(info['sensors']), {'wheel_encoders'})
+                    self.assertEqual(set(info['sensors']), {'wheel_encoders', 'imu', 'lidar'} if latency else {'wheel_encoders'})
+                    if latency:
+                        self.assertGreater(info['sensors']['lidar']['count'], 0)
+                        self.assertEqual(info['completion_barrier']['expected']['lidar'], info['sensors']['lidar']['count'])
                     self.assertEqual(validate_session(session), [])
             finally:
                 process.terminate()
@@ -72,3 +78,6 @@ class BarrierIntegration(unittest.TestCase):
 
     def test_slow_consumer_is_incomplete(self):
         self.run_session(True)
+
+    def test_progressive_lidar_and_latency_drain(self):
+        self.run_session(False, latency=True)

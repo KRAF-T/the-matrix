@@ -37,6 +37,12 @@ JPEG and calibration round trips are covered by contract tests; the live
 transport boundary was not separately instrumented to compare original bytes.
 Recording throughput and peak memory limits have not been characterized.
 
+After rebasing onto integrated main, the barrier integration suite also passed
+with progressive LiDAR and 0.3 seconds of simulated LiDAR, IMU and encoder
+latency. It verifies a complete session, matching LiDAR count and integrity;
+the existing disabled-stream and slow-consumer cases also passed. The barrier
+flushes acquired samples waiting for delivery, but excludes an unfinished scan.
+
 ## Preliminary storage comparison
 
 On this machine, a local SQLite microbenchmark wrote 100 copies of the camera
