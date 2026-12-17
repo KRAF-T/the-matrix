@@ -40,6 +40,7 @@ def main():
                     break
         finally:
             sensors.close()
+    print(f'Camera packet queue drops: {sensors.dropped_packets}')
     for sensor, samples in sorted(records.items()):
         sim_duration = samples[-1][1] - samples[0][1]
         wall_duration = samples[-1][2] - samples[0][2]

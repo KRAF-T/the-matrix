@@ -4,7 +4,7 @@ import subprocess
 import time
 import unittest
 from sensor_foundations.contracts import RobotCommand
-from sensor_foundations.simulation import SimulationConnection
+from sensor_foundations.simulation import SimulationConnection, SimulationSensorSource
 
 
 @unittest.skipUnless(os.environ.get('RUN_GODOT_INTEGRATION') == '1', 'requires Godot and local TCP ports')
@@ -32,6 +32,12 @@ class LifecycleTest(unittest.TestCase):
         session, _ = first.calibrations()
         self.assertNotIn('odometry', first.request('status'))
         first.start()
+        # Headless rendering never emits images. Encoder acquisition must continue.
+        source = SimulationSensorSource(first, poll_interval=.02)
+        measurements = source.measurements()
+        samples = [next(measurements) for _ in range(5)]
+        self.assertTrue(all(sample.metadata.sensor_id == 'wheel_encoders' for sample in samples))
+        source.close()
         first.send(RobotCommand(forward=.5))
         time.sleep(.2)
         first.stream.close()

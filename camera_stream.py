@@ -3,6 +3,7 @@ from __future__ import annotations
 """Receive synchronized camera images from the local Eurobot simulator."""
 
 import argparse
+import json
 import socket
 import struct
 from collections.abc import Iterator
@@ -22,6 +23,9 @@ class Frame:
     acquisition_monotonic_us: int | None = None
     lidar_monotonic_us: int | None = None
     camera_sequences: dict[str, int] | None = None
+    session_id: str | None = None
+    calibration_ids: dict[str, str] | None = None
+    camera_metadata: dict[str, dict] | None = None
 
     def bgr(self, camera: str):
         """Decode one image for OpenCV. Requires opencv-python and NumPy."""
@@ -38,7 +42,44 @@ def frames(port: int = 8765, timeout: float = 10.0) -> Iterator[Frame]:
     """Yield one complete group at a time. Close the iterator to disconnect."""
     with socket.create_connection(("127.0.0.1", port), timeout) as connection:
         with connection.makefile("rb") as stream:
-            while header := stream.read(HEADER.size):
+            while magic := stream.read(4):
+                if magic == b"EVT5":
+                    length = stream.read(4)
+                    if len(length) != 4:
+                        raise EOFError("En-tête EVT5 incomplet")
+                    count, = struct.unpack("<I", length)
+                    if not 0 < count <= 1_000_000:
+                        raise ValueError("Taille EVT5 invalide")
+                    raw = stream.read(count)
+                    if len(raw) != count:
+                        raise EOFError("Métadonnées EVT5 incomplètes")
+                    envelope = json.loads(raw)
+                    if envelope.get("schema_version") != 1:
+                        raise ValueError("Version EVT5 inconnue")
+                    images, sequences, calibrations, metadata = {}, {}, {}, {}
+                    for camera in envelope["cameras"]:
+                        name, size = camera["sensor_id"], camera["payload_size"]
+                        if (name in images or not 0 < size <= 4_000_000
+                                or camera["session_id"] != envelope["session_id"] or camera["schema_version"] != 1
+                                or camera["acquisition_time_s"] != envelope["acquisition_time_s"]
+                                or camera["acquisition_monotonic_us"] != envelope["acquisition_monotonic_us"]
+                                or camera["encoding"] != "jpeg" or camera["frame_id"] != "camera_" + name
+                                or camera["width"] <= 0 or camera["height"] <= 0):
+                            raise ValueError("Métadonnées caméra EVT5 invalides")
+                        jpeg = stream.read(size)
+                        if len(jpeg) != size:
+                            raise EOFError("Image EVT5 incomplète")
+                        images[name] = jpeg
+                        sequences[name] = camera["sequence"]
+                        calibrations[name] = camera["calibration_id"]
+                        metadata[name] = camera
+                    scan = envelope["lidar"]
+                    yield Frame(envelope["sequence"], envelope["acquisition_time_s"], images,
+                                tuple(scan["distances"]), scan["time_s"],
+                                envelope["acquisition_monotonic_us"], scan["monotonic_us"],
+                                sequences, envelope["session_id"], calibrations, metadata)
+                    continue
+                header = magic + stream.read(HEADER.size - 4)
                 if len(header) != HEADER.size:
                     raise EOFError("En-tête de trame incomplet")
                 magic, frame_id, time_s, *sizes = HEADER.unpack(header)

@@ -31,16 +31,19 @@ var latest_packet := PackedByteArray()
 var latest_sequence := -1
 var delivered_sequence := -1
 var capture_sequences := {}
-const STREAM_CAMERA_IDS := ["central", "lateral", "robot"]
+var stream_camera_ids: Array = []
+var session_id := ""
 
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
-		live_clock := Callable(), scheduled_capture := false) -> Error:
+		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "") -> Error:
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
 	physics_capture = scheduled_capture
+	stream_camera_ids = camera_ids if not camera_ids.is_empty() else ["central", "lateral", "robot"]
+	session_id = session
 	sources = source_cameras
 	seek = set_simulation_time
 	get_lidar = lidar_callback
@@ -157,7 +160,7 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 	if get_lidar.is_valid():
 		captured_lidar = get_lidar.call().duplicate(true)
 	for camera_index in range(sources.size()):
-		if STREAM_CAMERA_IDS[camera_index] in capture_sequences:
+		if stream_camera_ids[camera_index] in capture_sequences:
 			capture_cameras[camera_index].global_transform = sources[camera_index].global_transform
 			viewports[camera_index].render_target_update_mode = SubViewport.UPDATE_ONCE
 	capturing = true
@@ -176,18 +179,17 @@ func collect_frame() -> void:
 		return
 	capturing = false
 
-	# EVT1, identifiant u64, temps f64, trois tailles u32, puis trois JPEG (little endian).
+	if physics_capture:
+		collect_versioned_frame()
+		return
+	# Legacy EVT1/EVT2 remains unchanged.
 	var packet := StreamPeerBuffer.new()
-	packet.put_data(("EVT4" if physics_capture else ("EVT2" if get_lidar.is_valid() else "EVT1")).to_ascii_buffer())
+	packet.put_data(("EVT2" if get_lidar.is_valid() else "EVT1").to_ascii_buffer())
 	packet.put_u64(frame_id)
 	packet.put_double(capture_time)
 	var images: Array[PackedByteArray] = []
 	var outputs := viewports if sensor_outputs.is_empty() else sensor_outputs
 	for index in range(outputs.size()):
-		if physics_capture and not STREAM_CAMERA_IDS[index] in capture_sequences:
-			images.append(PackedByteArray())
-			packet.put_u32(0)
-			continue
 		var viewport: SubViewport = outputs[index]
 		var jpeg := viewport.get_texture().get_image().save_jpg_to_buffer(JPEG_QUALITY)
 		if jpeg.is_empty():
@@ -205,17 +207,44 @@ func collect_frame() -> void:
 		packet.put_u32(distances.size())
 		for distance in distances:
 			packet.put_float(distance)
-	if physics_capture:
-		packet.put_u64(capture_monotonic_us)
-		packet.put_u64(int(captured_lidar.get("monotonic_us", 0)))
-		for camera_id in STREAM_CAMERA_IDS:
-			packet.put_64(int(capture_sequences.get(camera_id, -1)))
-		latest_packet = packet.data_array
-		latest_sequence = frame_id
-	else:
-		pending = packet.data_array
-		frame_id += 1
-		send_pending()
+	pending = packet.data_array
+	frame_id += 1
+	send_pending()
+
+
+# EVT5: magic, little-endian u32 JSON length, UTF-8 envelope, then JPEG payloads.
+func collect_versioned_frame() -> void:
+	var descriptors: Array[Dictionary] = []
+	var payloads: Array[PackedByteArray] = []
+	for index in range(sources.size()):
+		var id: String = stream_camera_ids[index]
+		if not id in capture_sequences:
+			continue
+		var jpeg := viewports[index].get_texture().get_image().save_jpg_to_buffer(JPEG_QUALITY)
+		if jpeg.is_empty():
+			push_error("Échec du rendu d'une caméra.")
+			return
+		payloads.append(jpeg)
+		descriptors.append({"sensor_id": id, "sequence": capture_sequences[id],
+			"frame_id": "camera_" + id, "acquisition_time_s": capture_time,
+			"acquisition_monotonic_us": capture_monotonic_us, "valid": true,
+			"schema_version": 1, "session_id": session_id,
+			"calibration_id": "sim_%s_v1" % id, "encoding": "jpeg",
+			"width": FRAME_SIZE.x, "height": FRAME_SIZE.y, "payload_size": jpeg.size()})
+	var scan: Dictionary = captured_lidar
+	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": frame_id,
+		"acquisition_time_s": capture_time, "acquisition_monotonic_us": capture_monotonic_us,
+		"cameras": descriptors, "lidar": {"time_s": scan.get("time", 0.0),
+			"monotonic_us": scan.get("monotonic_us", 0), "distances": Array(scan.get("distances", []))}}
+	var bytes := JSON.stringify(envelope).to_utf8_buffer()
+	var packet := StreamPeerBuffer.new()
+	packet.put_data("EVT5".to_ascii_buffer())
+	packet.put_u32(bytes.size())
+	packet.put_data(bytes)
+	for jpeg in payloads:
+		packet.put_data(jpeg)
+	latest_packet = packet.data_array
+	latest_sequence = frame_id
 
 
 func send_pending() -> void:
