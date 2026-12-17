@@ -12,6 +12,11 @@ const TABLE_WIDTH := 3.0
 const TABLE_DEPTH := 2.0
 const RIM_HEIGHT := 0.070
 const RIM_THICKNESS := 0.022
+const CANONICAL_WHEELS := ["front_left", "rear_left", "front_right", "rear_right"]
+var wheel_order: Array = CANONICAL_WHEELS.duplicate()
+var chassis_dimensions := Vector3(0.280, 0.22, 0.300)
+var gripper_config: Dictionary = {}
+var camera_resolution := Vector2i(640, 360)
 var wheel_radius := 0.042
 var wheel_half_track := 0.1215
 var wheel_half_wheelbase := 0.092
@@ -96,6 +101,21 @@ func _ready() -> void:
 			return
 		var settings: Dictionary = config.simulation
 		var physical: Dictionary = config.get("physical_provisional", {})
+		wheel_order = physical.get("wheel_order", CANONICAL_WHEELS)
+		var sorted_order := wheel_order.duplicate()
+		sorted_order.sort()
+		var sorted_expected := CANONICAL_WHEELS.duplicate()
+		sorted_expected.sort()
+		if sorted_order != sorted_expected:
+			push_error("wheel_order must be a permutation of the four wheel IDs")
+			get_tree().quit(1)
+			return
+		chassis_dimensions = configured_camera_vector(physical, "chassis_dimensions_godot_m", chassis_dimensions)
+		gripper_config = physical.get("gripper", {})
+		if chassis_dimensions.x <= 0 or chassis_dimensions.y <= 0 or chassis_dimensions.z <= 0:
+			push_error("Invalid chassis dimensions")
+			get_tree().quit(1)
+			return
 		wheel_radius = float(physical.get("wheel_radius_m", 0.042))
 		wheel_half_track = float(physical.get("wheel_half_track_m", 0.1215))
 		wheel_half_wheelbase = float(physical.get("wheel_half_wheelbase_m", 0.092))
@@ -108,10 +128,11 @@ func _ready() -> void:
 			return
 		seed(int(settings.get("random_seed", 0)))
 		var resolution: Variant = settings.get("camera_resolution_px", [])
-		if not resolution is Array or resolution.size() != 2 or int(resolution[0]) != 640 or int(resolution[1]) != 360:
-			push_error("Only 640x360 camera resolution is supported")
+		if not resolution is Array or resolution.size() != 2 or int(resolution[0]) < 16 or int(resolution[1]) < 16 or int(resolution[0]) > 4096 or int(resolution[1]) > 4096:
+			push_error("Invalid camera resolution")
 			get_tree().quit(1)
 			return
+		camera_resolution = Vector2i(int(resolution[0]), int(resolution[1]))
 		var tick_hz := int(settings.get("physics_hz", 0))
 		var encoder_hz := int(settings.get("encoder_hz", 0))
 		var imu_hz := int(settings.get("imu_hz", 0))
@@ -162,7 +183,7 @@ func _ready() -> void:
 	if physics_mode:
 		gripper = Gripper.new()
 		robot.add_child(gripper)
-		gripper.setup(robot as CharacterBody3D, stones)
+		gripper.setup(robot as CharacterBody3D, stones, gripper_config)
 	build_other_robot()
 	if match_mode:
 		robot.position = Vector3(-1.16, 0, 0)
@@ -236,7 +257,7 @@ func _ready() -> void:
 		add_child(stream)
 		var error := stream.start(stream_port, get_world_3d(), cameras.slice(1, 4),
 			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled or sensor_mode else Callable(),
-			get_match_time if match_mode else Callable(), sensor_mode, CAMERA_IDS.slice(1, 4), sensor_session_id)
+			get_match_time if match_mode else Callable(), sensor_mode, CAMERA_IDS.slice(1, 4), sensor_session_id, camera_resolution)
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
@@ -367,11 +388,11 @@ func build_robot() -> void:
 	add_child(robot)
 	if physics_mode:
 		(robot as CharacterBody3D).safe_margin = 0.001
-		add_box_shape(robot, Vector3(0.280, 0.22, 0.300), Vector3(0, 0.11, 0))
+		add_box_shape(robot, chassis_dimensions, Vector3(0, chassis_dimensions.y / 2.0, 0))
 	var ochre := material(Color("#ffb832"))
 	var housing := material(Color("#263746"))
 	var rubber := material(Color("#20242b"))
-	box(robot, Vector3(0.280, 0.074, 0.300), Vector3(0, 0.083, 0), ochre)
+	box(robot, Vector3(chassis_dimensions.x, 0.074, chassis_dimensions.z), Vector3(0, 0.083, 0), ochre)
 	box(robot, Vector3(0.195, 0.092, 0.175), Vector3(0, 0.166, 0.020), housing)
 	box(robot, Vector3(0.115, 0.028, 0.079), Vector3(0, 0.226, -0.045), ochre)
 	box(robot, Vector3(0.036, 0.025, 0.018), Vector3(0, 0.226, -0.091), housing)
@@ -454,14 +475,15 @@ func evaluation_state() -> Dictionary:
 		"robot_velocity_godot_mps": [evaluation_robot_velocity.x, evaluation_robot_velocity.y, evaluation_robot_velocity.z],
 		"robot_yaw_rate_radps": evaluation_robot_yaw_rate,
 		"opponent_position_godot_m": [other_robot.global_position.x, other_robot.global_position.y, other_robot.global_position.z],
+		"opponent_rotation_godot_rad": [other_robot.global_rotation.x, other_robot.global_rotation.y, other_robot.global_rotation.z],
 		"opponent_velocity_godot_mps": [evaluation_opponent_velocity.x, evaluation_opponent_velocity.y, evaluation_opponent_velocity.z],
 		"stones": stone_states, "events": evaluation_events.duplicate(true)}
 
 
 func sensor_calibrations() -> Dictionary:
 	var result := {}
-	var width := 640
-	var height := 360
+	var width := camera_resolution.x
+	var height := camera_resolution.y
 	var godot_to_standard := Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0))
 	var optical_to_godot := Basis(Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, -1))
 	for i in range(1, 4):
@@ -475,7 +497,7 @@ func sensor_calibrations() -> Dictionary:
 		var translation := godot_to_standard * transform.origin
 		var focal := float(height) / (2.0 * tan(deg_to_rad(camera.fov) / 2.0))
 		var id: String = CAMERA_IDS[i]
-		result[id] = {"calibration_id": "sim_%s_v1" % id, "width": width, "height": height,
+		result[id] = {"calibration_id": "sim_%s_%dx%d_v1" % [id, width, height], "width": width, "height": height,
 			"intrinsic_matrix": [[focal, 0, width / 2.0], [0, focal, height / 2.0], [0, 0, 1]],
 			"distortion_model": "none", "distortion_coefficients": [], "parent_frame": parent,
 			"parent_from_optical": [[rotation.x.x, rotation.y.x, rotation.z.x, translation.x],
@@ -710,14 +732,15 @@ func _physics_process(delta: float) -> void:
 				camera_samples[str(sample.sensor_id).trim_prefix("camera_")] = sample.sequence
 				continue
 			var ticks: Array[int] = []
-			for angle in encoder_angles:
-				ticks.append(roundi(angle / TAU * encoder_ticks_per_revolution))
+			for wheel_id in wheel_order:
+				var wheel_index: int = CANONICAL_WHEELS.find(wheel_id)
+				ticks.append(roundi(encoder_angles[wheel_index] / TAU * encoder_ticks_per_revolution))
 			encoder_samples.append({
 				"metadata": {"sensor_id": sample.sensor_id, "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "robot_base",
 					"valid": true, "schema_version": 1, "session_id": sensor_session_id,
 					"acquisition_monotonic_us": Time.get_ticks_usec()},
-				"wheel_ids": ["front_left", "rear_left", "front_right", "rear_right"],
+				"wheel_ids": wheel_order.duplicate(),
 				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution})
 			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
 				encoder_samples.pop_front()

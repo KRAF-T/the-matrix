@@ -1,6 +1,6 @@
 extends Node
 
-const FRAME_SIZE := Vector2i(640, 360)
+var frame_size := Vector2i(640, 360)
 const FPS := 30
 const JPEG_QUALITY := 0.85
 const SENSOR_SHADER = preload("res://sensor_exposure.gdshader")
@@ -37,10 +37,11 @@ var session_id := ""
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
-		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "") -> Error:
+		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360)) -> Error:
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
+	frame_size = resolution
 	physics_capture = scheduled_capture
 	stream_camera_ids = camera_ids if not camera_ids.is_empty() else ["central", "lateral", "robot"]
 	session_id = session
@@ -59,14 +60,14 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 			EXPOSURE_S * 1000, READOUT_S * 1000, samples_per_frame])
 	RenderingServer.frame_post_draw.connect(collect_frame)
 	print("Flux Eurobot : 127.0.0.1:%d (%dx%d, %d Hz simulés)" % [
-		port, FRAME_SIZE.x, FRAME_SIZE.y, FPS])
+		port, frame_size.x, frame_size.y, FPS])
 	return OK
 
 
 func add_capture_viewport(world: World3D, source: Camera3D) -> void:
 	var viewport := SubViewport.new()
 	viewport.world_3d = world
-	viewport.size = FRAME_SIZE
+	viewport.size = frame_size
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
 	var camera := Camera3D.new()
@@ -82,11 +83,11 @@ func add_capture_viewport(world: World3D, source: Camera3D) -> void:
 func add_sensor_output(camera_index: int) -> void:
 	var viewport := SubViewport.new()
 	viewport.disable_3d = true
-	viewport.size = FRAME_SIZE
+	viewport.size = frame_size
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(viewport)
 	var canvas := ColorRect.new()
-	canvas.size = Vector2(FRAME_SIZE)
+	canvas.size = Vector2(frame_size)
 	var sensor := ShaderMaterial.new()
 	sensor.shader = SENSOR_SHADER
 	sensor.set_shader_parameter("readout_fraction", READOUT_S / (READOUT_S + EXPOSURE_S))
@@ -229,8 +230,8 @@ func collect_versioned_frame() -> void:
 			"frame_id": "camera_" + id, "acquisition_time_s": capture_time,
 			"acquisition_monotonic_us": capture_monotonic_us, "valid": true,
 			"schema_version": 1, "session_id": session_id,
-			"calibration_id": "sim_%s_v1" % id, "encoding": "jpeg",
-			"width": FRAME_SIZE.x, "height": FRAME_SIZE.y, "payload_size": jpeg.size()})
+			"calibration_id": "sim_%s_%dx%d_v1" % [id, frame_size.x, frame_size.y], "encoding": "jpeg",
+			"width": frame_size.x, "height": frame_size.y, "payload_size": jpeg.size()})
 	var scan: Dictionary = captured_lidar
 	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": frame_id,
 		"acquisition_time_s": capture_time, "acquisition_monotonic_us": capture_monotonic_us,

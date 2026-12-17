@@ -153,7 +153,11 @@ class SimulationSensorSource:
         while not self._stop.is_set():
             now = time.monotonic()
             if now >= next_poll:
-                yield from self.connection.sensor_samples()
+                samples = sorted(self.connection.sensor_samples(), key=lambda sample: sample.metadata.acquisition_time_s)
+                for sample in samples:
+                    if self._stop.is_set():
+                        return
+                    yield sample
                 next_poll = time.monotonic() + self.poll_interval
             try:
                 frame = self._queue.get(timeout=max(0.0, next_poll - time.monotonic()))

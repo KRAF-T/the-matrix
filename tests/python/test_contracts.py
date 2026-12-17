@@ -1,7 +1,7 @@
 import math
 import unittest
 from sensor_foundations.contracts import (Metadata, CameraFrame, WheelEncoderSample, LidarScan, ImuSample, to_json, from_json)
-from sensor_foundations.frames import (godot_to_robot_vector, robot_to_godot_vector, camera_optical_to_godot_vector, godot_to_camera_optical_vector, transform_xy, inverse_transform_xy)
+from sensor_foundations.frames import (godot_to_robot_vector, robot_to_godot_vector, camera_optical_to_godot_vector, godot_to_camera_optical_vector, transform_xy, inverse_transform_xy, transform_point, inverse_transform_point, wheel_frame_transforms)
 
 
 class ContractsTest(unittest.TestCase):
@@ -22,6 +22,17 @@ class ContractsTest(unittest.TestCase):
     def test_invalid_version(self):
         with self.assertRaises(ValueError):
             Metadata('s', 0, 0, 'f', schema_version=2)
+
+    def test_rigid_3d_and_wheel_frames(self):
+        rotation = ((0., -1., 0.), (0., 0., -1.), (1., 0., 0.))
+        point, translation = (1., 2., 3.), (4., 5., 6.)
+        self.assertEqual(transform_point(point, rotation, translation), (2., 2., 7.))
+        self.assertEqual(inverse_transform_point((2., 2., 7.), rotation, translation), point)
+        frames = wheel_frame_transforms(.092, .1215, .042)
+        self.assertEqual(frames['front_left'][1], (.092, .1215, .042))
+        self.assertEqual(frames['rear_right'][1], (-.092, -.1215, .042))
+        for rotation, translation in frames.values():
+            self.assertEqual(inverse_transform_point(transform_point(point, rotation, translation), rotation, translation), point)
 
     def test_frames(self):
         p = (1., 2., 3.)

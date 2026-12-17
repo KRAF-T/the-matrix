@@ -57,6 +57,21 @@
         0
       ],
       "provenance": "Provisional aligned origin; not a measured hardware mount."
+    },
+    "chassis_dimensions_godot_m": [
+      0.28,
+      0.22,
+      0.3
+    ],
+    "gripper": {
+      "jaw_open_m": 0.163,
+      "jaw_contact_m": 0.16,
+      "stone_center_z_m": -0.25,
+      "jaw_dimensions_m": [
+        0.012,
+        0.045,
+        0.14
+      ]
     }
   },
   "simulation": {
