@@ -1,0 +1,31 @@
+import math
+import unittest
+from sensor_foundations.contracts import (Metadata, CameraFrame, WheelEncoderSample, LidarScan, to_json, from_json)
+from sensor_foundations.frames import (godot_to_robot_vector, robot_to_godot_vector, camera_optical_to_godot_vector, godot_to_camera_optical_vector, transform_xy, inverse_transform_xy)
+
+
+class ContractsTest(unittest.TestCase):
+    def test_roundtrip(self):
+        m = Metadata('sensor', 2, 1.0, 'robot_base', session_id='session')
+        samples = [CameraFrame(m, 'robot', 'jpeg', 640, 360, 'c1', b'\x00\xff'),
+                   WheelEncoderSample(m, ('fl', 'rl'), (12, -3), 1024),
+                   LidarScan(m, 2, .9, 1., (1., 0.), 0., .1, (0., .05), .02, 12., (True, False))]
+        for sample in samples:
+            self.assertEqual(from_json(type(sample), to_json(sample)), sample)
+
+    def test_invalid_version(self):
+        with self.assertRaises(ValueError):
+            Metadata('s', 0, 0, 'f', schema_version=2)
+
+    def test_frames(self):
+        p = (1., 2., 3.)
+        self.assertEqual(robot_to_godot_vector(godot_to_robot_vector(p)), p)
+        self.assertEqual(godot_to_camera_optical_vector(camera_optical_to_godot_vector(p)), p)
+        transformed = transform_xy(p, (3, -1, 2), math.pi/2)
+        for actual, expected in zip(inverse_transform_xy(transformed, (3, -1, 2), math.pi/2), p):
+            self.assertAlmostEqual(actual, expected)
+        for actual, expected in zip(transformed, (1, 0, 5)):
+            self.assertAlmostEqual(actual, expected)
+
+if __name__ == '__main__':
+    unittest.main()

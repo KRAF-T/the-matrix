@@ -176,3 +176,7 @@ Utiliser le même nombre de trames et la même cadence pour rejouer la séquence
 - [Règlement général Senior](../docs/official/Eurobot-2027/pdf/Eurobot_General_Rules_SR_FR.pdf), § F.3, § G.3 et § G.4.
 - [Tapis officiel](../docs/official/Eurobot-2027/playmat/table_FINALE_1.0.pdf), rastérisé en 2400 × 1600.
 - [Planche officielle des accessoires](../docs/official/Eurobot-2027/playmat/accessoire_FINAL_v3.pdf), utilisée pour la texture du tag.
+
+### Sensor foundations (work in progress)
+
+Preliminary transport-independent Python contracts, frame conversions, and a standalone tick scheduler are described in [docs/sensor-foundations.md](docs/sensor-foundations.md). They are not yet integrated with the legacy simulator stream or control API.
