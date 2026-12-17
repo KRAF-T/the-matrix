@@ -22,6 +22,7 @@ var frame_id := 0
 var next_frame_usec := 0
 var capturing := false
 var capture_time := 0.0
+var capture_monotonic_us := 0
 var captured_lidar: Dictionary
 var pending := PackedByteArray()
 var sent := 0
@@ -29,6 +30,8 @@ var physics_capture := false
 var latest_packet := PackedByteArray()
 var latest_sequence := -1
 var delivered_sequence := -1
+var capture_sequences := {}
+const STREAM_CAMERA_IDS := ["central", "lateral", "robot"]
 
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
@@ -98,7 +101,8 @@ func _process(_delta: float) -> void:
 			return
 		peer = server.take_connection()
 		peer.set_no_delay(true)
-		frame_id = 0
+		if not physics_capture:
+			frame_id = 0
 		delivered_sequence = -1
 		next_frame_usec = Time.get_ticks_usec()
 
@@ -142,15 +146,20 @@ func _process(_delta: float) -> void:
 	RenderingServer.force_draw(false)
 
 
-func acquire_physics(time: float, sequence: int) -> void:
+func acquire_physics(time: float, sequences: Dictionary) -> void:
 	# Skip a scheduled observation if rendering is still busy. Never synthesize frames.
 	if not physics_capture or capturing or DisplayServer.get_name() == "headless":
 		return
-	frame_id = sequence
+	capture_sequences = sequences.duplicate()
+	frame_id += 1
 	capture_time = time
+	capture_monotonic_us = Time.get_ticks_usec()
 	if get_lidar.is_valid():
 		captured_lidar = get_lidar.call().duplicate(true)
-	arm_capture(0)
+	for camera_index in range(sources.size()):
+		if STREAM_CAMERA_IDS[camera_index] in capture_sequences:
+			capture_cameras[camera_index].global_transform = sources[camera_index].global_transform
+			viewports[camera_index].render_target_update_mode = SubViewport.UPDATE_ONCE
 	capturing = true
 	RenderingServer.force_draw(false)
 
@@ -169,12 +178,17 @@ func collect_frame() -> void:
 
 	# EVT1, identifiant u64, temps f64, trois tailles u32, puis trois JPEG (little endian).
 	var packet := StreamPeerBuffer.new()
-	packet.put_data(("EVT2" if get_lidar.is_valid() else "EVT1").to_ascii_buffer())
+	packet.put_data(("EVT4" if physics_capture else ("EVT2" if get_lidar.is_valid() else "EVT1")).to_ascii_buffer())
 	packet.put_u64(frame_id)
 	packet.put_double(capture_time)
 	var images: Array[PackedByteArray] = []
 	var outputs := viewports if sensor_outputs.is_empty() else sensor_outputs
-	for viewport in outputs:
+	for index in range(outputs.size()):
+		if physics_capture and not STREAM_CAMERA_IDS[index] in capture_sequences:
+			images.append(PackedByteArray())
+			packet.put_u32(0)
+			continue
+		var viewport: SubViewport = outputs[index]
 		var jpeg := viewport.get_texture().get_image().save_jpg_to_buffer(JPEG_QUALITY)
 		if jpeg.is_empty():
 			push_error("Échec du rendu d'une caméra.")
@@ -192,6 +206,10 @@ func collect_frame() -> void:
 		for distance in distances:
 			packet.put_float(distance)
 	if physics_capture:
+		packet.put_u64(capture_monotonic_us)
+		packet.put_u64(int(captured_lidar.get("monotonic_us", 0)))
+		for camera_id in STREAM_CAMERA_IDS:
+			packet.put_64(int(capture_sequences.get(camera_id, -1)))
 		latest_packet = packet.data_array
 		latest_sequence = frame_id
 	else:

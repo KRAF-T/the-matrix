@@ -19,6 +19,9 @@ class Frame:
     jpeg: dict[str, bytes]
     lidar: tuple[float, ...] | None = None
     lidar_time_s: float | None = None
+    acquisition_monotonic_us: int | None = None
+    lidar_monotonic_us: int | None = None
+    camera_sequences: dict[str, int] | None = None
 
     def bgr(self, camera: str):
         """Decode one image for OpenCV. Requires opencv-python and NumPy."""
@@ -39,17 +42,19 @@ def frames(port: int = 8765, timeout: float = 10.0) -> Iterator[Frame]:
                 if len(header) != HEADER.size:
                     raise EOFError("En-tête de trame incomplet")
                 magic, frame_id, time_s, *sizes = HEADER.unpack(header)
-                if magic not in (b"EVT1", b"EVT2") or any(not 0 < size <= 4_000_000 for size in sizes):
+                if magic not in (b"EVT1", b"EVT2", b"EVT3", b"EVT4") or any(size > 4_000_000 or (size == 0 and magic != b"EVT4") for size in sizes):
                     raise ValueError("En-tête de trame invalide")
                 images = {}
                 for camera, size in zip(CAMERAS, sizes):
+                    if size == 0:
+                        continue
                     jpeg = stream.read(size)
                     if len(jpeg) != size:
                         raise EOFError(f"Image incomplète pour la caméra {camera}")
                     images[camera] = jpeg
                 lidar = None
                 lidar_time = None
-                if magic == b"EVT2":
+                if magic in (b"EVT2", b"EVT3", b"EVT4"):
                     info = stream.read(12)
                     if len(info) != 12:
                         raise EOFError("En-tête lidar incomplet")
@@ -60,7 +65,19 @@ def frames(port: int = 8765, timeout: float = 10.0) -> Iterator[Frame]:
                     if len(data) != count * 4:
                         raise EOFError("Balayage lidar incomplet")
                     lidar = struct.unpack(f"<{count}f", data)
-                yield Frame(frame_id, time_s, images, lidar, lidar_time)
+                acquisition_us = lidar_us = None
+                if magic in (b"EVT3", b"EVT4"):
+                    clocks = stream.read(16)
+                    if len(clocks) != 16:
+                        raise EOFError("Horodatage monotone incomplet")
+                    acquisition_us, lidar_us = struct.unpack("<QQ", clocks)
+                sequences = None
+                if magic == b"EVT4":
+                    seq_data = stream.read(24)
+                    if len(seq_data) != 24:
+                        raise EOFError("Numéros de séquence incomplets")
+                    sequences = dict(zip(CAMERAS, struct.unpack("<qqq", seq_data)))
+                yield Frame(frame_id, time_s, images, lidar, lidar_time, acquisition_us, lidar_us, sequences)
 
 
 def main() -> None:

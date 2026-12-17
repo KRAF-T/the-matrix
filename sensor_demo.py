@@ -15,6 +15,7 @@ def main():
     repeats = collections.Counter()
     start = time.monotonic()
     with SimulationConnection() as robot:
+        offset, uncertainty = robot.clock_offset()
         robot.start()
         sensors = SimulationSensorSource(robot)
         try:
@@ -33,7 +34,8 @@ def main():
                         repeats[meta.sensor_id] += 1
                     elif step > 1:
                         gaps[meta.sensor_id] += step - 1
-                history.append((meta.sequence, meta.acquisition_time_s, now))
+                latency = None if meta.acquisition_monotonic_us is None else now - (offset + meta.acquisition_monotonic_us / 1e6)
+                history.append((meta.sequence, meta.acquisition_time_s, now, latency))
                 if now - start >= args.seconds:
                     break
         finally:
@@ -44,7 +46,10 @@ def main():
         print(f'{sensor}: {len(samples)} samples, simulation {(len(samples)-1)/sim_duration if sim_duration else 0:.2f} Hz, '
               f'delivery {(len(samples)-1)/wall_duration if wall_duration else 0:.2f} Hz, '
               f'missing {gaps[sensor]}, repeats {repeats[sensor]}')
-    print('Absolute delivery latency unavailable: simulation and monotonic wall clocks have different epochs.')
+        latencies = [sample[3] * 1000 for sample in samples if sample[3] is not None]
+        if latencies:
+            print(f'  latency mean {sum(latencies)/len(latencies):.1f} ms, max {max(latencies):.1f} ms')
+    print(f'Clock offset uncertainty at synchronization: at most approximately {uncertainty*1000:.1f} ms (assuming stable clocks).')
 
 
 if __name__ == '__main__':

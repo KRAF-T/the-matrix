@@ -22,6 +22,7 @@ class Metadata:
     valid: bool = True
     schema_version: int = SCHEMA_VERSION
     session_id: str = ""
+    acquisition_monotonic_us: int | None = None
 
     def __post_init__(self):
         if self.schema_version != SCHEMA_VERSION:

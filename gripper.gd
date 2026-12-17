@@ -36,12 +36,13 @@ func setup(body: CharacterBody3D, candidates: Array[RigidBody3D]) -> void:
 	var pad := StandardMaterial3D.new()
 	pad.albedo_color = Color("#262f38")
 	add_part(bridge, Vector3(0.30, 0.018, 0.018), Vector3(0, 0, -0.16), metal)
-	bridge_collision = make_collision(Vector3(0.30, 0.018, 0.018))
+	# Keep a 1 mm horizontal buffer around visible parts at wall contacts.
+	bridge_collision = make_collision(Vector3(0.302, 0.018, 0.020))
 	for side in [-1.0, 1.0]:
 		var jaw := Node3D.new()
 		bridge.add_child(jaw)
 		jaws.append(jaw)
-		jaw_collisions.append(make_collision(Vector3(0.012, 0.045, 0.14)))
+		jaw_collisions.append(make_collision(Vector3(0.014, 0.045, 0.142)))
 		add_part(jaw, Vector3(0.012, 0.045, 0.14), Vector3(0, 0, -0.22), metal)
 		add_part(jaw, Vector3(0.006, 0.028, 0.028), Vector3(-side * 0.009, 0, STONE_CENTER_Z), pad)
 	update_visuals()

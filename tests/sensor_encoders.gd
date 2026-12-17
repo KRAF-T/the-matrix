@@ -28,5 +28,10 @@ func run() -> void:
 	for i in range(5):
 		await physics_frame
 	assert(arena.encoder_samples.size() == before)
-	print("Encoder acquisition: %d samples, forward signs and pause verified." % before)
+	arena.paused = false
+	for i in range(650):
+		await physics_frame
+	assert(arena.encoder_samples.size() == arena.ENCODER_QUEUE_LIMIT)
+	assert(arena.encoder_samples.front().metadata.sequence > 0)
+	print("Encoder acquisition: %d initial samples, signs, pause and bounded queue verified." % before)
 	quit()

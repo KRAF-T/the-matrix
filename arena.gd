@@ -12,11 +12,18 @@ const TABLE_WIDTH := 3.0
 const TABLE_DEPTH := 2.0
 const RIM_HEIGHT := 0.070
 const RIM_THICKNESS := 0.022
-const WHEEL_RADIUS := 0.042
+var wheel_radius := 0.042
+var wheel_half_track := 0.1215
+var wheel_half_wheelbase := 0.092
+var lidar_height := 0.390
+var lidar_hz := 10
+var sensor_lidar_enabled := true
+var camera_mount_config: Dictionary = {}
+var camera_target_config: Dictionary = {}
 const STONE_MASS := 0.09
 const ROBOT_PUSH_FORCE := 12.0
 const ROBOT_SPEED := 0.35
-const MECANUM_LEVER := 0.1215 + 0.092
+
 const ROBOT_TURN_RATE := 1.6
 const LOOP_DURATION := 18.0
 const CAMERA_IDS := ["overview", "central", "lateral", "robot"]
@@ -45,6 +52,8 @@ var lidar_obstacles: Array[Node3D] = []
 var lidar_display: Control
 var lidar_scan := PackedFloat32Array()
 var last_lidar_time := -1.0
+var last_lidar_monotonic_us := 0
+var last_lidar_turn := -1
 var lidar_enabled := false
 var gripper: Gripper
 var match_mode := false
@@ -56,6 +65,11 @@ var remote_deadline := 0.0
 # Optional sensor foundation mode uses an explicit 120 Hz physics timeline.
 var sensor_mode := false
 var evaluation_enabled := false
+var evaluation_events: Array[Dictionary] = []
+var evaluation_robot_velocity := Vector3.ZERO
+var evaluation_opponent_velocity := Vector3.ZERO
+var evaluation_robot_yaw_rate := 0.0
+var evaluation_last_gripper_status := ""
 var sensor_scheduler
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
@@ -74,6 +88,17 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 		var settings: Dictionary = config.simulation
+		var physical: Dictionary = config.get("physical_provisional", {})
+		wheel_radius = float(physical.get("wheel_radius_m", 0.042))
+		wheel_half_track = float(physical.get("wheel_half_track_m", 0.1215))
+		wheel_half_wheelbase = float(physical.get("wheel_half_wheelbase_m", 0.092))
+		lidar_height = float(physical.get("lidar_height_m", 0.390))
+		camera_mount_config = physical.get("camera_mounts_godot_m", {})
+		camera_target_config = physical.get("camera_targets_godot_m", {})
+		if wheel_radius <= 0 or wheel_half_track <= 0 or wheel_half_wheelbase <= 0 or lidar_height <= 0:
+			push_error("Invalid physical sensor configuration")
+			get_tree().quit(1)
+			return
 		seed(int(settings.get("random_seed", 0)))
 		var resolution: Variant = settings.get("camera_resolution_px", [])
 		if not resolution is Array or resolution.size() != 2 or int(resolution[0]) != 640 or int(resolution[1]) != 360:
@@ -81,23 +106,33 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 		var tick_hz := int(settings.get("physics_hz", 0))
-		var camera_hz := int(settings.get("camera_hz", 0))
 		var encoder_hz := int(settings.get("encoder_hz", 0))
+		lidar_hz = int(settings.get("lidar_hz", 0))
+		sensor_lidar_enabled = bool(settings.get("lidar_enabled", true))
 		encoder_ticks_per_revolution = int(settings.get("encoder_ticks_per_revolution", 0))
-		if tick_hz <= 0 or camera_hz <= 0 or camera_hz > tick_hz or encoder_hz <= 0 or encoder_hz > tick_hz or encoder_ticks_per_revolution <= 0 or int(settings.get("lidar_hz", 0)) != 10:
+		if tick_hz <= 0 or encoder_hz <= 0 or encoder_hz > tick_hz or encoder_ticks_per_revolution <= 0 or lidar_hz <= 0 or lidar_hz > tick_hz:
 			push_error("Unsupported sensor configuration")
 			get_tree().quit(1)
 			return
 		Engine.physics_ticks_per_second = tick_hz
 		sensor_scheduler = preload("res://sensor_scheduler.gd").new(tick_hz)
 		sensor_scheduler.configure("wheel_encoders", encoder_hz, bool(settings.get("encoders_enabled", true)))
-		sensor_scheduler.configure("cameras", camera_hz, bool(settings.get("cameras_enabled", true)))
+		sensor_scheduler.configure("lidar_delivery", lidar_hz, sensor_lidar_enabled)
+		var camera_settings: Dictionary = settings.get("cameras", {})
+		for camera_id in ["central", "lateral", "robot"]:
+			var entry: Dictionary = camera_settings.get(camera_id, {})
+			var frequency := int(entry.get("hz", 0))
+			if frequency <= 0 or frequency > tick_hz:
+				push_error("Invalid camera frequency for " + camera_id)
+				get_tree().quit(1)
+				return
+			sensor_scheduler.configure("camera_" + camera_id, frequency, bool(entry.get("enabled", true)))
 		sensor_session_id = "%s-%s" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
 	physics_mode = "--physics" in OS.get_cmdline_user_args()
 	match_mode = "--match" in OS.get_cmdline_user_args() or sensor_mode
 	if match_mode:
 		physics_mode = true
-		lidar_enabled = true
+		lidar_enabled = sensor_lidar_enabled if sensor_mode else true
 	build_lighting()
 	build_table()
 	build_stones()
@@ -167,12 +202,16 @@ func _ready() -> void:
 	select_camera(selected_camera)
 	if match_mode:
 		update_other_robot(0.0)
+		if sensor_mode and not lidar_enabled:
+			lidar_scan.resize(Lidar.POINTS)
+			lidar_scan.fill(0.0)
+			last_lidar_time = 0.0
 		update_lidar(0.0)
 	if stream_port > 0:
 		stream = CameraStream.new()
 		add_child(stream)
 		var error := stream.start(stream_port, get_world_3d(), cameras.slice(1, 4),
-			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled else Callable(),
+			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled or sensor_mode else Callable(),
 			get_match_time if match_mode else Callable(), sensor_mode)
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
@@ -315,13 +354,13 @@ func build_robot() -> void:
 	build_mast(robot, false)
 
 	var tire := CylinderMesh.new()
-	tire.top_radius = WHEEL_RADIUS
-	tire.bottom_radius = WHEEL_RADIUS
+	tire.top_radius = wheel_radius
+	tire.bottom_radius = wheel_radius
 	tire.height = 0.033
-	for x in [-0.1215, 0.1215]:
-		for z in [-0.092, 0.092]:
+	for x in [-wheel_half_track, wheel_half_track]:
+		for z in [-wheel_half_wheelbase, wheel_half_wheelbase]:
 			var axle := Node3D.new()
-			axle.position = Vector3(x, WHEEL_RADIUS, z)
+			axle.position = Vector3(x, wheel_radius, z)
 			robot.add_child(axle)
 			wheels.append(axle)
 			mesh_at(axle, tire, Vector3.ZERO, rubber).rotation.z = PI / 2.0
@@ -376,19 +415,23 @@ func build_lidar_display() -> void:
 
 
 func get_lidar_scan() -> Dictionary:
-	return {"distances": lidar_scan, "time": last_lidar_time}
+	return {"distances": lidar_scan, "time": last_lidar_time, "monotonic_us": last_lidar_monotonic_us}
 
 
 func evaluation_state() -> Dictionary:
 	var stone_states: Array[Dictionary] = []
 	for stone in stones:
 		stone_states.append({"position_godot_m": [stone.global_position.x, stone.global_position.y, stone.global_position.z],
-			"rotation_godot_rad": [stone.global_rotation.x, stone.global_rotation.y, stone.global_rotation.z]})
+			"rotation_godot_rad": [stone.global_rotation.x, stone.global_rotation.y, stone.global_rotation.z],
+			"velocity_godot_mps": [stone.linear_velocity.x, stone.linear_velocity.y, stone.linear_velocity.z]})
 	return {"time_s": simulation_time,
 		"robot_position_godot_m": [robot.global_position.x, robot.global_position.y, robot.global_position.z],
 		"robot_rotation_godot_rad": [robot.global_rotation.x, robot.global_rotation.y, robot.global_rotation.z],
+		"robot_velocity_godot_mps": [evaluation_robot_velocity.x, evaluation_robot_velocity.y, evaluation_robot_velocity.z],
+		"robot_yaw_rate_radps": evaluation_robot_yaw_rate,
 		"opponent_position_godot_m": [other_robot.global_position.x, other_robot.global_position.y, other_robot.global_position.z],
-		"stones": stone_states}
+		"opponent_velocity_godot_mps": [evaluation_opponent_velocity.x, evaluation_opponent_velocity.y, evaluation_opponent_velocity.z],
+		"stones": stone_states, "events": evaluation_events.duplicate(true)}
 
 
 func sensor_calibrations() -> Dictionary:
@@ -420,28 +463,39 @@ func sensor_calibrations() -> Dictionary:
 func update_lidar(time: float) -> void:
 	if not lidar_enabled:
 		return
-	var completed_turn := floori((time + 0.000001) / Lidar.SCAN_PERIOD)
-	var scan_end := completed_turn * Lidar.SCAN_PERIOD
-	if time < last_lidar_time or scan_end > last_lidar_time + 0.000001:
+	var period := 1.0 / lidar_hz if sensor_mode else Lidar.SCAN_PERIOD
+	var completed_turn := floori((time + 0.000001) / period)
+	var scan_end := completed_turn * period
+	if time < last_lidar_time or completed_turn != last_lidar_turn:
+		last_lidar_turn = completed_turn
+		var acquisition_time := time if sensor_mode else scan_end
 		if completed_turn == 0:
 			lidar_scan.resize(Lidar.POINTS)
 			lidar_scan.fill(0.0)
 		elif physics_mode:
-			lidar_scan = Lidar.scan(robot, lidar_obstacles, scan_end)
+			lidar_scan = Lidar.scan(robot, lidar_obstacles, acquisition_time, Callable(), null, Callable(), Callable(), lidar_height, period)
 		else:
 			lidar_scan = Lidar.scan(robot, lidar_obstacles, scan_end, scripted_robot_pose,
 				other_robot, scripted_other_pose, scripted_person_pose)
-		last_lidar_time = scan_end
+		last_lidar_time = acquisition_time
+		last_lidar_monotonic_us = Time.get_ticks_usec()
 		if lidar_display:
 			lidar_display.distances = lidar_scan
 			lidar_display.queue_redraw()
 
 
+func configured_camera_vector(config: Dictionary, key: String, fallback: Vector3) -> Vector3:
+	var value: Variant = config.get(key, null)
+	if value is Array and value.size() == 3:
+		return Vector3(float(value[0]), float(value[1]), float(value[2]))
+	return fallback
+
+
 func build_cameras() -> void:
 	add_camera(self, Vector3(0, 2.58, 2.52), Vector3(0, 0.20, 0), 54)
-	add_camera(self, Vector3(0.11, 1.44, -1.12), Vector3(0, 0.0, 0.08), 76)
-	add_camera(self, Vector3(1.59, 0.96, 0.72), Vector3(-0.15, 0.06, -0.15), 73)
-	add_camera(robot, Vector3(0, 0.226, -0.103), Vector3(0, 0.105, -0.95), 66)
+	add_camera(self, configured_camera_vector(camera_mount_config, "central", Vector3(0.11, 1.44, -1.12)), configured_camera_vector(camera_target_config, "central", Vector3(0, 0, 0.08)), 76)
+	add_camera(self, configured_camera_vector(camera_mount_config, "lateral", Vector3(1.59, 0.96, 0.72)), configured_camera_vector(camera_target_config, "lateral", Vector3(-0.15, 0.06, -0.15)), 73)
+	add_camera(robot, configured_camera_vector(camera_mount_config, "robot", Vector3(0, 0.226, -0.103)), configured_camera_vector(camera_target_config, "robot", Vector3(0, 0.105, -0.95)), 66)
 
 	var stand := material(Color("#3a4856"))
 	for support in [
@@ -565,9 +619,14 @@ func _physics_process(delta: float) -> void:
 		if not match_started or match_ended:
 			return
 		if simulation_time >= 100.0:
+			if evaluation_enabled:
+				evaluation_events.append({"type": "match_ended", "time_s": simulation_time})
 			match_ended = true
 			remote_drive = Vector3.ZERO
 			return
+	var previous_robot_position := robot.global_position
+	var previous_opponent_position := other_robot.global_position
+	var previous_yaw := robot.global_rotation.y
 	simulation_time = minf(simulation_time + delta, 100.0) if match_mode else simulation_time + delta
 	if physics_mode:
 		drive_robot(delta)
@@ -578,12 +637,25 @@ func _physics_process(delta: float) -> void:
 	update_vibrations()
 	update_venue(simulation_time)
 	update_other_robot(simulation_time)
+	if evaluation_enabled:
+		evaluation_robot_velocity = (robot.global_position - previous_robot_position) / delta
+		evaluation_opponent_velocity = (other_robot.global_position - previous_opponent_position) / delta
+		evaluation_robot_yaw_rate = angle_difference(previous_yaw, robot.global_rotation.y) / delta
+		if gripper.status != evaluation_last_gripper_status:
+			evaluation_events.append({"type": "gripper_status", "time_s": simulation_time, "status": gripper.status})
+			evaluation_last_gripper_status = gripper.status
+			if evaluation_events.size() > 256:
+				evaluation_events.pop_front()
 	update_lidar(simulation_time)
 	if sensor_mode:
+		var camera_samples := {}
+		var send_lidar := false
 		for sample in sensor_scheduler.advance():
-			if sample.sensor_id == "cameras":
-				if stream != null:
-					stream.acquire_physics(simulation_time, sample.sequence)
+			if sample.sensor_id == "lidar_delivery":
+				send_lidar = true
+				continue
+			if str(sample.sensor_id).begins_with("camera_"):
+				camera_samples[str(sample.sensor_id).trim_prefix("camera_")] = sample.sequence
 				continue
 			var ticks: Array[int] = []
 			for angle in encoder_angles:
@@ -591,11 +663,14 @@ func _physics_process(delta: float) -> void:
 			encoder_samples.append({
 				"metadata": {"sensor_id": sample.sensor_id, "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "robot_base",
-					"valid": true, "schema_version": 1, "session_id": sensor_session_id},
+					"valid": true, "schema_version": 1, "session_id": sensor_session_id,
+					"acquisition_monotonic_us": Time.get_ticks_usec()},
 				"wheel_ids": ["front_left", "rear_left", "front_right", "rear_right"],
 				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution})
 			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
 				encoder_samples.pop_front()
+		if (not camera_samples.is_empty() or send_lidar) and stream != null:
+			stream.acquire_physics(simulation_time, camera_samples)
 
 
 func add_box_shape(parent: CollisionObject3D, size: Vector3, center: Vector3) -> void:
@@ -627,8 +702,8 @@ func drive_robot(delta: float) -> void:
 		forward = drive.y
 		turn = drive.z
 	var speeds := Mecanum.wheel_speeds(forward * ROBOT_SPEED, right * ROBOT_SPEED,
-		turn * ROBOT_TURN_RATE, WHEEL_RADIUS, MECANUM_LEVER, ROBOT_SPEED)
-	var command := Mecanum.body_velocity(speeds, WHEEL_RADIUS, MECANUM_LEVER)
+		turn * ROBOT_TURN_RATE, wheel_radius, (wheel_half_track + wheel_half_wheelbase), ROBOT_SPEED)
+	var command := Mecanum.body_velocity(speeds, wheel_radius, (wheel_half_track + wheel_half_wheelbase))
 	var body := robot as CharacterBody3D
 	if command.z != 0.0:
 		var shape_query := PhysicsShapeQueryParameters3D.new()
@@ -764,7 +839,7 @@ func update_robot(delta: float) -> void:
 	robot.rotation.y = atan2(-tangent.x, -tangent.z)
 	wheel_distance += tangent.length() * TAU / LOOP_DURATION * delta
 	for wheel in wheels:
-		wheel.rotation.x = -fmod(wheel_distance / WHEEL_RADIUS, TAU)
+		wheel.rotation.x = -fmod(wheel_distance / wheel_radius, TAU)
 
 
 func update_other_robot(time: float) -> void:

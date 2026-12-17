@@ -55,6 +55,8 @@ func handle(line: String) -> void:
 			"start":
 				if not arena.match_started and not arena.match_ended:
 					arena.match_started = true
+					if arena.evaluation_enabled:
+						arena.evaluation_events.append({"type": "match_started", "time_s": arena.simulation_time})
 				else:
 					error = "match déjà démarré"
 			"drive":
@@ -84,7 +86,7 @@ func handle(line: String) -> void:
 			"stop":
 				arena.remote_drive = Vector3.ZERO
 				arena.remote_deadline = 0.0
-			"status":
+			"status", "clock_sync":
 				pass
 			"evaluation":
 				if not arena.evaluation_enabled:
@@ -114,6 +116,8 @@ func handle(line: String) -> void:
 			"holding": is_instance_valid(arena.gripper.held)
 		}
 	}
+	if parsed is Dictionary and parsed.get("action", "") == "clock_sync":
+		response["monotonic_us"] = Time.get_ticks_usec()
 	if arena.sensor_mode or (parsed is Dictionary and parsed.get("sensor_only", false) == true):
 		response.erase("odometry")
 	if parsed is Dictionary and parsed.get("action", "") == "evaluation" and error.is_empty():
@@ -121,6 +125,7 @@ func handle(line: String) -> void:
 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
 		response["calibrations"] = arena.sensor_calibrations()
 		response["session_id"] = arena.sensor_session_id
+		response["lidar_hz"] = arena.lidar_hz
 	if parsed is Dictionary and parsed.get("action", "") == "encoder_samples" and error.is_empty():
 		# Snapshot and consume: bounded queue drops oldest samples when the client lags.
 		response["encoder_samples"] = arena.encoder_samples.duplicate(true)
