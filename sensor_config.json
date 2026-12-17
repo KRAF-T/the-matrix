@@ -114,6 +114,37 @@
       ],
       "blind_sectors_rad": [],
       "overrides": {}
-    }
+    },
+    "camera_profiles": {
+      "legacy": {
+        "resolution_px": [
+          640,
+          360
+        ],
+        "hz": 30
+      },
+      "development": {
+        "resolution_px": [
+          640,
+          480
+        ],
+        "hz": 30
+      },
+      "intermediate": {
+        "resolution_px": [
+          1920,
+          1440
+        ],
+        "hz": 30
+      },
+      "hawkeye_reference": {
+        "resolution_px": [
+          4624,
+          3472
+        ],
+        "hz": 10
+      }
+    },
+    "mast_camera_id": null
   }
 }

@@ -1,0 +1,72 @@
+{
+  "opencv_version": "4.5.5",
+  "repeat": 5,
+  "samples": [
+    {
+      "profile": "development",
+      "size": [
+        640,
+        480
+      ],
+      "marker_13_detections": 8,
+      "other_ids": [
+        21,
+        20,
+        23
+      ],
+      "rejected_candidates": 13,
+      "detection_ms_mean": 4.110875199999997,
+      "peak_rss_native_units": 75644928
+    },
+    {
+      "profile": "hawkeye_reference",
+      "size": [
+        4624,
+        3472
+      ],
+      "marker_13_detections": 15,
+      "other_ids": [
+        21,
+        20,
+        23,
+        22
+      ],
+      "rejected_candidates": 81,
+      "detection_ms_mean": 32.99805840000003,
+      "peak_rss_native_units": 382910464
+    },
+    {
+      "profile": "intermediate",
+      "size": [
+        1920,
+        1440
+      ],
+      "marker_13_detections": 23,
+      "other_ids": [
+        21,
+        20,
+        23,
+        22
+      ],
+      "rejected_candidates": 58,
+      "detection_ms_mean": 8.560533600000019,
+      "peak_rss_native_units": 416923648
+    },
+    {
+      "profile": "legacy",
+      "size": [
+        640,
+        360
+      ],
+      "marker_13_detections": 5,
+      "other_ids": [
+        21,
+        20
+      ],
+      "rejected_candidates": 10,
+      "detection_ms_mean": 1.435816600000006,
+      "peak_rss_native_units": 416989184
+    }
+  ],
+  "limitation": "No ground truth: recall, false detections and pose/corner error are not measured."
+}

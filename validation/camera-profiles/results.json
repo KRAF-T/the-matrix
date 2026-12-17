@@ -1,0 +1,62 @@
+[
+  {
+    "profile": "legacy",
+    "width": 640,
+    "height": 360,
+    "scheduled_hz": 30,
+    "received_frames": 10,
+    "wall_interval_s": 0.29175099999999987,
+    "simulation_interval_s": 0.30000000000000004,
+    "delivered_hz": 30.84822331371616,
+    "acquisition_hz_sim": 29.999999999999996,
+    "real_time_factor": 1.0282741104572055,
+    "sequence_gaps": 0,
+    "jpeg_bytes_mean": 53458.9,
+    "godot_rss_kib_at_end": 281344
+  },
+  {
+    "profile": "development",
+    "width": 640,
+    "height": 480,
+    "scheduled_hz": 30,
+    "received_frames": 10,
+    "wall_interval_s": 0.2995035829999999,
+    "simulation_interval_s": 0.30000000000000004,
+    "delivered_hz": 30.049723979428997,
+    "acquisition_hz_sim": 29.999999999999996,
+    "real_time_factor": 1.0016574659809667,
+    "sequence_gaps": 0,
+    "jpeg_bytes_mean": 73594.6,
+    "godot_rss_kib_at_end": 282608
+  },
+  {
+    "profile": "intermediate",
+    "width": 1920,
+    "height": 1440,
+    "scheduled_hz": 30,
+    "received_frames": 10,
+    "wall_interval_s": 0.2790325409999994,
+    "simulation_interval_s": 0.30000000000000004,
+    "delivered_hz": 32.25430255462577,
+    "acquisition_hz_sim": 29.999999999999996,
+    "real_time_factor": 1.0751434184875257,
+    "sequence_gaps": 0,
+    "jpeg_bytes_mean": 344731.7,
+    "godot_rss_kib_at_end": 301232
+  },
+  {
+    "profile": "hawkeye_reference",
+    "width": 4624,
+    "height": 3472,
+    "scheduled_hz": 10,
+    "received_frames": 10,
+    "wall_interval_s": 1.2248134999999998,
+    "simulation_interval_s": 0.8999999999999999,
+    "delivered_hz": 7.348057479771412,
+    "acquisition_hz_sim": 10.000000000000002,
+    "real_time_factor": 0.734805747977141,
+    "sequence_gaps": 0,
+    "jpeg_bytes_mean": 1103880.6,
+    "godot_rss_kib_at_end": 457088
+  }
+]

@@ -223,8 +223,21 @@ func _ready() -> void:
 		imu_model.configure_effects(dynamics_profile.imu, int(dynamics_profile.imu.get("random_seed", int(settings.get("random_seed", 0)) + 2)))
 		sensor_scheduler.configure("lidar_delivery", lidar_hz, sensor_lidar_enabled)
 		var camera_settings: Dictionary = settings.get("cameras", {})
+		var mast_id: Variant = settings.get("mast_camera_id")
+		if mast_id != null and not mast_id in ["central", "lateral", "robot"]:
+			push_error("Invalid mast_camera_id")
+			get_tree().quit(1)
+			return
 		for camera_id in ["central", "lateral", "robot"]:
-			var entry: Dictionary = camera_settings.get(camera_id, {}).duplicate(true)
+			var overrides: Dictionary = camera_settings.get(camera_id, {})
+			var profiles: Dictionary = settings.get("camera_profiles", {})
+			var profile_name := str(overrides.get("profile", "hawkeye_reference" if camera_id == mast_id else ""))
+			if not profile_name.is_empty() and not profiles.has(profile_name):
+				push_error("Unknown camera profile for " + camera_id)
+				get_tree().quit(1)
+				return
+			var entry: Dictionary = profiles.get(profile_name, {}).duplicate(true)
+			entry.merge(overrides, true)
 			var dimensions: Variant = entry.get("resolution_px", [camera_resolution.x, camera_resolution.y])
 			var default_fov: float = [76.0, 73.0, 66.0][["central", "lateral", "robot"].find(camera_id)]
 			var fov := float(entry.get("fov_deg", default_fov))
@@ -281,6 +294,8 @@ func _ready() -> void:
 			show_hud = false
 		elif arg == "--shake":
 			shake = true
+		elif arg.begins_with("--bridge-port="):
+			command_port = int(arg.trim_prefix("--bridge-port="))
 		elif arg == "--sensor-effects":
 			sensor_effects = true
 		elif arg == "--venue":
