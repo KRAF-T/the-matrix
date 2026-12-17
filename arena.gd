@@ -246,10 +246,34 @@ func _ready() -> void:
 				push_error("Invalid camera configuration for " + camera_id)
 				get_tree().quit(1)
 				return
+			var effects: Variant = entry.get("effects", {})
+			if not effects is Dictionary:
+				push_error("Invalid camera effects for " + camera_id)
+				get_tree().quit(1)
+				return
+			var distortion: Variant = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0])
+			if not distortion is Array or distortion.size() != 5:
+				push_error("Invalid distortion coefficients for " + camera_id)
+				get_tree().quit(1)
+				return
+			for coefficient in distortion:
+				if not (coefficient is int or coefficient is float) or not is_finite(float(coefficient)) or absf(float(coefficient)) > 1.0:
+					push_error("Invalid distortion coefficient for " + camera_id)
+					get_tree().quit(1)
+					return
+			for key in ["readout_s", "exposure_s", "noise_std", "focus_radius_px", "exposure_gain", "exposure_variation", "exposure_variation_hz", "vibration_rad", "vibration_hz"]:
+				var value: Variant = effects.get(key, 1.0 if key == "exposure_gain" else 0.0)
+				if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0:
+					push_error("Invalid camera effect " + key + " for " + camera_id)
+					get_tree().quit(1)
+					return
+			entry["noise_seed"] = int(settings.get("random_seed", 0)) + int(entry.get("noise_seed", 0))
 			entry["resolution_px"] = dimensions
 			entry["fov_deg"] = fov
 			entry["jpeg_quality"] = quality
 			entry["calibration_suffix"] = "" if is_equal_approx(fov, default_fov) else "_f%.6f" % fov
+			if bool(effects.get("enabled", false)) and distortion.any(func(x): return float(x) != 0.0):
+				entry["calibration_suffix"] += "_d" + JSON.stringify(distortion).sha256_text().substr(0, 12)
 			camera_settings_by_id[camera_id] = entry
 			var frequency := int(entry.get("hz", 0))
 			if frequency <= 0 or frequency > tick_hz:
@@ -609,9 +633,11 @@ func sensor_calibrations() -> Dictionary:
 		var rotation := godot_to_standard * transform.basis * optical_to_godot
 		var translation := godot_to_standard * transform.origin
 		var focal := float(height) / (2.0 * tan(deg_to_rad(camera.fov) / 2.0))
+		var effects: Dictionary = camera_settings_by_id.get(id, {}).get("effects", {})
+		var coefficients: Array = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0]) if bool(effects.get("enabled", false)) else []
 		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [id, width, height, camera_settings_by_id.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
 			"intrinsic_matrix": [[focal, 0, width / 2.0], [0, focal, height / 2.0], [0, 0, 1]],
-			"distortion_model": "none", "distortion_coefficients": [], "parent_frame": parent,
+			"distortion_model": "brown_conrady" if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else "none", "distortion_coefficients": coefficients if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else [], "parent_frame": parent,
 			"parent_from_optical": [[rotation.x.x, rotation.y.x, rotation.z.x, translation.x],
 				[rotation.x.y, rotation.y.y, rotation.z.y, translation.y],
 				[rotation.x.z, rotation.y.z, rotation.z.z, translation.z], [0, 0, 0, 1]]}

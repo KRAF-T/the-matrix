@@ -24,10 +24,12 @@ def unused_port():
         return sock.getsockname()[1]
 
 
-def run(profile, count, output):
+def run(profile, count, output, effects=None):
     config = json.loads((ROOT / "sensor_config.json").read_text())
     for name in config["simulation"]["cameras"]:
         config["simulation"]["cameras"][name] = {"enabled": name == "central", "profile": profile}
+    if effects is not None:
+        config["simulation"]["cameras"]["central"]["effects"] = effects
     stream_port, bridge_port = unused_port(), unused_port()
     while bridge_port == stream_port:
         bridge_port = unused_port()
@@ -85,13 +87,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--count', type=int, default=20)
     parser.add_argument('--output', type=Path, default=ROOT / 'validation' / 'camera-profiles')
+    parser.add_argument('--effects-json', type=Path, help='JSON object with physical effects settings')
     args = parser.parse_args()
+    effects = json.loads(args.effects_json.read_text()) if args.effects_json else None
     if args.count < 2:
         parser.error('--count must be at least 2')
     args.output.mkdir(parents=True, exist_ok=True)
     results = []
     for profile in ('legacy', 'development', 'intermediate', 'hawkeye_reference'):
-        result = run(profile, args.count, args.output)
+        result = run(profile, args.count, args.output, effects)
         results.append(result)
         print(json.dumps(result), flush=True)
     (args.output / 'results.json').write_text(json.dumps(results, indent=2) + '\n')

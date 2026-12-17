@@ -4,6 +4,7 @@ var frame_size := Vector2i(640, 360)
 const FPS := 30
 const JPEG_QUALITY := 0.85
 const SENSOR_SHADER = preload("res://sensor_exposure.gdshader")
+const PHYSICAL_SHADER = preload("res://camera_physical_effects.gdshader")
 const SENSOR_SAMPLES := 7
 const EXPOSURE_S := 0.012
 const READOUT_S := 0.020
@@ -34,6 +35,11 @@ var capture_sequences := {}
 var stream_camera_ids: Array = []
 var session_id := ""
 var camera_settings: Dictionary = {}
+var physical_outputs: Array = []
+var physical_materials: Array = []
+var history_textures: Array = []
+var history_times: Array = []
+var effect_phase := 0
 
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
@@ -55,6 +61,9 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 	for _sample in range(samples_per_frame):
 		for camera_index in range(sources.size()):
 			add_capture_viewport(world, sources[camera_index], camera_index)
+	if physics_capture:
+		for camera_index in range(sources.size()):
+			add_physical_output(camera_index)
 	if sensor_effects:
 		for camera_index in range(sources.size()):
 			add_sensor_output(camera_index)
@@ -100,6 +109,67 @@ func add_sensor_output(camera_index: int) -> void:
 	canvas.material = sensor
 	viewport.add_child(canvas)
 	sensor_outputs.append(viewport)
+
+
+func add_physical_output(index: int) -> void:
+	var settings: Dictionary = camera_settings.get(stream_camera_ids[index], {})
+	var effects: Dictionary = settings.get("effects", {})
+	history_textures.append(null)
+	history_times.append(-1.0)
+	if not bool(effects.get("enabled", false)):
+		physical_outputs.append(null)
+		physical_materials.append(null)
+		return
+	var viewport := SubViewport.new()
+	viewport.disable_3d = true
+	viewport.size = viewports[index].size
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(viewport)
+	var rect := ColorRect.new()
+	rect.size = Vector2(viewport.size)
+	var material := ShaderMaterial.new()
+	material.shader = PHYSICAL_SHADER
+	material.set_shader_parameter("current_image", viewports[index].get_texture())
+	var focal := float(viewport.size.y) / (2.0 * tan(deg_to_rad(sources[index].fov) / 2.0))
+	material.set_shader_parameter("focal_normalized", Vector2(focal / viewport.size.x, focal / viewport.size.y))
+	var coeffs: Array = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0])
+	material.set_shader_parameter("radial", Vector3(float(coeffs[0]), float(coeffs[1]), float(coeffs[4])))
+	material.set_shader_parameter("tangential", Vector2(float(coeffs[2]), float(coeffs[3])))
+	material.set_shader_parameter("exposure_gain", float(effects.get("exposure_gain", 1.0)))
+	material.set_shader_parameter("noise_std", float(effects.get("noise_std", 0.0)))
+	material.set_shader_parameter("focus_radius_px", float(effects.get("focus_radius_px", 0.0)))
+	material.set_shader_parameter("pixel_size", Vector2(1.0 / viewport.size.x, 1.0 / viewport.size.y))
+	material.set_shader_parameter("readout_s", float(effects.get("readout_s", 0.0)))
+	material.set_shader_parameter("exposure_s", float(effects.get("exposure_s", 0.0)))
+	rect.material = material
+	viewport.add_child(rect)
+	physical_outputs.append(viewport)
+	physical_materials.append(material)
+
+
+func render_physical_effects() -> void:
+	if not capturing or effect_phase != 1:
+		return
+	effect_phase = 2
+	for index in range(sources.size()):
+		var id: String = stream_camera_ids[index]
+		if not id in capture_sequences or physical_outputs[index] == null:
+			continue
+		var material: ShaderMaterial = physical_materials[index]
+		var image := viewports[index].get_texture().get_image()
+		var current := ImageTexture.create_from_image(image)
+		material.set_shader_parameter("previous_image", current if history_textures[index] == null else history_textures[index])
+		material.set_shader_parameter("history_interval_s", 0.0 if history_times[index] < 0.0 else capture_time - history_times[index])
+		var effects: Dictionary = camera_settings[id].get("effects", {})
+		var variation := float(effects.get("exposure_variation", 0.0))
+		var variation_hz := float(effects.get("exposure_variation_hz", 1.0))
+		var gain := float(effects.get("exposure_gain", 1.0)) * maxf(0.0, 1.0 + variation * sin(TAU * variation_hz * capture_time))
+		material.set_shader_parameter("exposure_gain", gain)
+		material.set_shader_parameter("random_seed", float(int(camera_settings[id].get("noise_seed", 0)) + int(capture_sequences[id]) * 17))
+		history_textures[index] = current
+		history_times[index] = capture_time
+		physical_outputs[index].render_target_update_mode = SubViewport.UPDATE_ONCE
+	RenderingServer.force_draw(false)
 
 
 func _process(_delta: float) -> void:
@@ -165,9 +235,20 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 		captured_lidar = get_lidar.call().duplicate(true)
 	for camera_index in range(sources.size()):
 		if stream_camera_ids[camera_index] in capture_sequences:
-			capture_cameras[camera_index].global_transform = sources[camera_index].global_transform
+			var transform := sources[camera_index].global_transform
+			var effects: Dictionary = camera_settings.get(stream_camera_ids[camera_index], {}).get("effects", {})
+			if bool(effects.get("enabled", false)):
+				var vibration := float(effects.get("vibration_rad", 0.0))
+				var frequency := float(effects.get("vibration_hz", 0.0))
+				transform.basis = transform.basis * Basis(Vector3.RIGHT, vibration * sin(TAU * frequency * time))
+			capture_cameras[camera_index].global_transform = transform
 			viewports[camera_index].render_target_update_mode = SubViewport.UPDATE_ONCE
 	capturing = true
+	effect_phase = 0
+	for index in range(sources.size()):
+		if stream_camera_ids[index] in capture_sequences and physical_outputs[index] != null:
+			effect_phase = 1
+			break
 	RenderingServer.force_draw(false)
 
 
@@ -181,9 +262,13 @@ func arm_capture(sample: int) -> void:
 func collect_frame() -> void:
 	if not capturing:
 		return
+	if physics_capture and effect_phase == 1:
+		call_deferred("render_physical_effects")
+		return
 	capturing = false
 
 	if physics_capture:
+		effect_phase = 0
 		collect_versioned_frame()
 		return
 	# Legacy EVT1/EVT2 remains unchanged.
@@ -224,7 +309,8 @@ func collect_versioned_frame() -> void:
 		var id: String = stream_camera_ids[index]
 		if not id in capture_sequences:
 			continue
-		var jpeg := viewports[index].get_texture().get_image().save_jpg_to_buffer(float(camera_settings.get(id, {}).get("jpeg_quality", JPEG_QUALITY)))
+		var output: SubViewport = physical_outputs[index] if physical_outputs[index] != null else viewports[index]
+		var jpeg := output.get_texture().get_image().save_jpg_to_buffer(float(camera_settings.get(id, {}).get("jpeg_quality", JPEG_QUALITY)))
 		if jpeg.is_empty():
 			push_error("Échec du rendu d'une caméra.")
 			return
