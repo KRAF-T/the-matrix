@@ -57,6 +57,22 @@ var venue_lights: Array[SpotLight3D] = []
 var physics_mode := false
 var stones: Array[RigidBody3D] = []
 var other_robot: Node3D
+var dual_robot := false
+var other_gripper: Gripper
+var other_drive := Vector3.ZERO
+var other_deadline := 0.0
+var other_encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
+var other_encoder_samples: Array[Dictionary] = []
+var other_imu_samples: Array[Dictionary] = []
+var other_lidar_samples: Array[Dictionary] = []
+var other_imu_model
+var other_imu_current := {}
+var other_camera: Camera3D
+var other_stream: CameraStream
+var other_rolling_distances := PackedFloat32Array()
+var other_rolling_times: Array[float] = []
+var other_rolling_start := 0.0
+var other_lidar_sequence := 0
 var lidar_obstacles: Array[Node3D] = []
 var lidar_display: Control
 var lidar_scan := PackedFloat32Array()
@@ -67,6 +83,7 @@ var lidar_enabled := false
 var gripper: Gripper
 var match_mode := false
 var match_bridge: Node
+var other_bridge: Node
 var match_started := false
 var match_ended := false
 var recording_state := "inactive"
@@ -117,6 +134,7 @@ const ENCODER_QUEUE_LIMIT := 512
 
 
 func _ready() -> void:
+	dual_robot = "--dual-robot" in OS.get_cmdline_user_args()
 	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
 	evaluation_enabled = sensor_mode and "--evaluation" in OS.get_cmdline_user_args()
 	camera_evaluation_enabled = evaluation_enabled and "--camera-evaluation" in OS.get_cmdline_user_args()
@@ -345,6 +363,7 @@ func _ready() -> void:
 		sensor_session_id = "%s-%s" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
 	physics_mode = "--physics" in OS.get_cmdline_user_args()
 	match_mode = "--match" in OS.get_cmdline_user_args() or sensor_mode
+	dual_robot = dual_robot and match_mode
 	if match_mode:
 		physics_mode = true
 		lidar_enabled = sensor_lidar_enabled if sensor_mode else true
@@ -357,6 +376,18 @@ func _ready() -> void:
 		robot.add_child(gripper)
 		gripper.setup(robot as CharacterBody3D, stones, gripper_config)
 	build_other_robot()
+	if dual_robot and match_mode:
+		other_robot.position = Vector3(1.16, 0, 0)
+		other_robot.rotation.y = -PI / 2.0
+		other_gripper = Gripper.new()
+		other_robot.add_child(other_gripper)
+		other_gripper.setup(other_robot as CharacterBody3D, stones, gripper_config)
+		if sensor_mode:
+			other_imu_model = preload("res://imu.gd").new()
+			var imu_pos := configured_camera_vector(imu_mount_config, "position_m", Vector3.ZERO)
+			var imu_rpy := configured_camera_vector(imu_mount_config, "rpy_rad", Vector3.ZERO)
+			other_imu_model.configure(imu_pos, imu_rpy, imu_gravity)
+			other_imu_model.reset(other_robot.global_transform)
 	if match_mode:
 		robot.position = Vector3(-1.16, 0, 0)
 		robot.rotation.y = PI / 2.0
@@ -375,6 +406,11 @@ func _ready() -> void:
 	if sensor_mode:
 		imu_model.reset(robot.global_transform)
 	build_cameras()
+	if dual_robot and sensor_mode:
+		add_camera(other_robot, configured_camera_vector(camera_mount_config, "robot", Vector3(0, 0.226, -0.103)), configured_camera_vector(camera_target_config, "robot", Vector3(0, 0.105, -0.95)), 66)
+		other_camera = cameras.pop_back()
+		camera_mounts.pop_back()
+		other_camera.fov = float(camera_settings_by_id["robot"].fov_deg)
 	if sensor_mode:
 		for i in range(1, 4):
 			cameras[i].fov = float(camera_settings_by_id[CAMERA_IDS[i]].fov_deg)
@@ -450,6 +486,18 @@ func _ready() -> void:
 			push_error("Port de commande %d indisponible : " % command_port + error_string(bridge_error))
 			get_tree().quit(1)
 			return
+	if dual_robot and match_mode:
+		if command_port >= 65535:
+			push_error("Dual robot requires an available second command port")
+			get_tree().quit(1)
+			return
+		other_bridge = preload("res://match_bridge.gd").new()
+		add_child(other_bridge)
+		var other_error: Error = other_bridge.start(self, command_port + 1, true)
+		if other_error != OK:
+			push_error("Second robot command port unavailable: " + error_string(other_error))
+			get_tree().quit(1)
+			return
 	if venue_enabled:
 		build_venue()
 		update_venue(0.0)
@@ -459,7 +507,8 @@ func _ready() -> void:
 			build_lidar_display()
 	select_camera(selected_camera)
 	if match_mode:
-		update_other_robot(0.0)
+		if not dual_robot:
+			update_other_robot(0.0)
 		if sensor_mode and not lidar_enabled:
 			lidar_scan.resize(Lidar.POINTS)
 			lidar_scan.fill(0.0)
@@ -474,6 +523,18 @@ func _ready() -> void:
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
+		if dual_robot and sensor_mode:
+			if stream_port > 65532:
+				push_error("Dual robot requires a second camera port")
+				get_tree().quit(1)
+				return
+			other_stream = CameraStream.new()
+			add_child(other_stream)
+			var other_stream_error := other_stream.start(stream_port + 3, get_world_3d(), [other_camera], set_stream_time, false, Callable(), get_match_time, true, ["robot"], sensor_session_id + "-blue", camera_resolution, camera_settings_by_id)
+			if other_stream_error != OK:
+				push_error("Second camera port unavailable: " + error_string(other_stream_error))
+				get_tree().quit(1)
+				return
 
 
 func build_lighting() -> void:
@@ -1153,6 +1214,7 @@ func _physics_process(delta: float) -> void:
 				evaluation_events.append({"type": "match_ended", "time_s": simulation_time})
 			match_ended = true
 			remote_drive = Vector3.ZERO
+			other_drive = Vector3.ZERO
 			return
 	var previous_robot_position := robot.global_position
 	var previous_opponent_position := other_robot.global_position
@@ -1166,7 +1228,11 @@ func _physics_process(delta: float) -> void:
 		update_robot(delta)
 	update_vibrations()
 	update_venue(simulation_time)
-	update_other_robot(simulation_time)
+	if dual_robot:
+		drive_other_robot(delta)
+		other_gripper.advance(delta)
+	else:
+		update_other_robot(simulation_time)
 	if evaluation_enabled:
 		evaluation_robot_velocity = (robot.global_position - previous_robot_position) / delta
 		evaluation_opponent_velocity = (other_robot.global_position - previous_opponent_position) / delta
@@ -1179,10 +1245,18 @@ func _physics_process(delta: float) -> void:
 	update_lidar(simulation_time)
 	if sensor_mode:
 		imu_current = imu_model.advance(robot.global_transform, delta)
+		if dual_robot:
+			other_imu_current = other_imu_model.advance(other_robot.global_transform, delta)
+			acquire_other_lidar(simulation_time)
 		var camera_samples := {}
 		var send_lidar := false
 		for sample in sensor_scheduler.advance():
 			if sample.sensor_id == "imu":
+				if dual_robot:
+					var other_angular: Vector3 = other_imu_current.angular_velocity_rad_s
+					var other_force: Vector3 = other_imu_current.specific_force_m_s2
+					other_imu_samples.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z]})
+					if other_imu_samples.size() > ENCODER_QUEUE_LIMIT: other_imu_samples.pop_front()
 				var angular: Vector3 = imu_current.angular_velocity_rad_s
 				var force: Vector3 = imu_current.specific_force_m_s2
 				pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence,
@@ -1199,6 +1273,12 @@ func _physics_process(delta: float) -> void:
 			if str(sample.sensor_id).begins_with("camera_"):
 				camera_samples[str(sample.sensor_id).trim_prefix("camera_")] = sample.sequence
 				continue
+			if dual_robot:
+				var other_ticks: Array[int] = []
+				for wheel_id in wheel_order:
+					other_ticks.append(roundi(other_encoder_angles[CANONICAL_WHEELS.find(wheel_id)] / TAU * encoder_ticks_per_revolution))
+				other_encoder_samples.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution})
+				if other_encoder_samples.size() > ENCODER_QUEUE_LIMIT: other_encoder_samples.pop_front()
 			var ticks: Array[int] = []
 			for wheel_id in wheel_order:
 				var wheel_index: int = CANONICAL_WHEELS.find(wheel_id)
@@ -1225,6 +1305,8 @@ func _physics_process(delta: float) -> void:
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
 		if (not camera_samples.is_empty() or send_lidar) and stream != null:
 			stream.acquire_physics(simulation_time, camera_samples)
+		if dual_robot and other_stream != null and camera_samples.has("robot"):
+			other_stream.acquire_physics(simulation_time, {"robot": camera_samples["robot"]})
 
 
 func add_box_shape(parent: CollisionObject3D, size: Vector3, center: Vector3) -> void:
@@ -1421,6 +1503,79 @@ func update_robot(delta: float) -> void:
 	wheel_distance += tangent.length() * TAU / LOOP_DURATION * delta
 	for wheel in wheels:
 		wheel.rotation.x = -fmod(wheel_distance / wheel_radius, TAU)
+
+
+func acquire_other_lidar(time: float) -> void:
+	# Ideal progressive scan with the same mounting and angular schedule.
+	if not sensor_lidar_enabled or time <= 0.0:
+		return
+	var period := 1.0 / lidar_hz
+	var count := maxi(1, roundi(float(lidar_parameters.get("measurement_hz", 4500.0)) * period))
+	var completed := mini(count, floori((time - other_rolling_start) / period * count + 0.00001))
+	var obstacles: Array[Node3D] = []
+	for obstacle in lidar_obstacles:
+		if not other_robot.is_ancestor_of(obstacle):
+			obstacles.append(obstacle)
+	var minimum := float(lidar_parameters.get("min_range_m", Lidar.MIN_RANGE))
+	var maximum := float(lidar_parameters.get("max_range_m", Lidar.MAX_RANGE))
+	var mount := configured_camera_vector(lidar_parameters, "mount_position_godot_m", Vector3(0, lidar_height, 0))
+	var rotation := configured_camera_vector(lidar_parameters, "mount_rotation_godot_rad", Vector3.ZERO)
+	while other_rolling_distances.size() < completed:
+		var angle := TAU * float(other_rolling_distances.size()) / count
+		var hit: Dictionary = Lidar.trace(other_robot.global_transform, obstacles, angle, mount, rotation, maximum)
+		var distance: float = hit.distance
+		other_rolling_distances.append(distance if distance >= minimum and distance <= maximum else 0.0)
+		other_rolling_times.append(time)
+	if other_rolling_distances.size() >= count:
+		var offsets: Array[float] = []
+		var valid: Array[bool] = []
+		var first_time: float = other_rolling_times[0]
+		for i in range(count):
+			offsets.append(other_rolling_times[i] - first_time)
+			valid.append(other_rolling_distances[i] > 0.0)
+		other_lidar_samples.append({"metadata": {"sensor_id": "lidar", "sequence": other_lidar_sequence, "acquisition_time_s": time, "frame_id": "lidar", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "scan_id": other_lidar_sequence, "start_time_s": first_time, "end_time_s": time, "distances_m": Array(other_rolling_distances), "angle_min_rad": 0.0, "angle_increment_rad": -TAU / count, "point_time_offsets_s": offsets, "min_range_m": minimum, "max_range_m": maximum, "valid_points": valid, "intensity": null})
+		if other_lidar_samples.size() > LIDAR_QUEUE_LIMIT: other_lidar_samples.pop_front()
+		other_lidar_sequence += 1
+		other_rolling_start += period
+		other_rolling_distances = PackedFloat32Array()
+		other_rolling_times = []
+
+
+func drive_other_robot(delta: float) -> void:
+	# Experimental independent actuator endpoint. Commands expire in simulation time.
+	var drive := other_drive if simulation_time < other_deadline else Vector3.ZERO
+	var speeds := Mecanum.wheel_speeds(drive.y * ROBOT_SPEED, drive.x * ROBOT_SPEED,
+		drive.z * ROBOT_TURN_RATE, wheel_radius, wheel_half_track + wheel_half_wheelbase, ROBOT_SPEED)
+	var command := Mecanum.body_velocity(speeds, wheel_radius, wheel_half_track + wheel_half_wheelbase)
+	for i in range(4):
+		other_encoder_angles[i] += speeds[i] * delta
+	var body := other_robot as CharacterBody3D
+	# Refuse rotation if any chassis/gripper collision shape would overlap.
+	var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.exclude = [body.get_rid()]
+	if other_gripper.held:
+		query.exclude.append(other_gripper.held.get_rid())
+	query.collision_mask = body.collision_mask
+	var clear := true
+	for child in body.get_children():
+		if child is CollisionShape3D and not child.disabled:
+			query.shape = child.shape
+			query.transform = candidate * child.transform
+			if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+				clear = false
+				break
+	if clear and (not other_gripper.held or other_gripper.payload_clear(candidate * other_gripper.held_relative)):
+		body.global_transform = candidate
+	var motion := (body.global_basis.x * command.x - body.global_basis.z * command.y) * delta
+	if other_gripper.held:
+		var payload_target := body.global_transform * other_gripper.held_relative
+		payload_target.origin += motion
+		if not other_gripper.payload_clear(payload_target):
+			motion = Vector3.ZERO
+	var collision := body.move_and_collide(motion, true)
+	body.position += motion if collision == null else collision.get_travel().limit_length(motion.length())
+	body.position.y = 0.0
 
 
 func update_other_robot(time: float) -> void:

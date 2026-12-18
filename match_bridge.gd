@@ -5,10 +5,12 @@ var server := TCPServer.new()
 var client: StreamPeerTCP
 var buffer := PackedByteArray()
 var arena: Node
+var second_robot := false
 
 
-func start(scene: Node, port: int) -> Error:
+func start(scene: Node, port: int, second := false) -> Error:
 	arena = scene
+	second_robot = second
 	return server.listen(port, "127.0.0.1")
 
 
@@ -20,8 +22,11 @@ func _process(_delta: float) -> void:
 			buffer.clear()
 		return
 	if client.poll() != OK or client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
-		arena.remote_drive = Vector3.ZERO
-		if arena.recording_state == "active":
+		if second_robot:
+			arena.other_drive = Vector3.ZERO
+		else:
+			arena.remote_drive = Vector3.ZERO
+		if not second_robot and arena.recording_state == "active":
 			arena.abort_recording("command client disconnected")
 		client = null
 		buffer.clear()
@@ -35,7 +40,10 @@ func _process(_delta: float) -> void:
 		buffer.append_array(result[1])
 		if buffer.size() > MAX_LINE:
 			client.disconnect_from_host()
-			arena.remote_drive = Vector3.ZERO
+			if second_robot:
+				arena.other_drive = Vector3.ZERO
+			else:
+				arena.remote_drive = Vector3.ZERO
 			return
 		while true:
 			var newline := buffer.find(10)
@@ -53,7 +61,10 @@ func handle(line: String) -> void:
 		error = "commande JSON invalide"
 	else:
 		var command: Dictionary = parsed
-		match str(command.get("action", "")):
+		var action := str(command.get("action", ""))
+		if second_robot and action not in ["start", "drive", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
+			action = "unsupported_second_sensor"
+		match action:
 			"start":
 				if not arena.match_started and not arena.match_ended and arena.recording_state != "aborted" and arena.recording_state != "finalizing":
 					arena.match_started = true
@@ -70,24 +81,33 @@ func handle(line: String) -> void:
 				elif not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
 					error = "match inactif"
 				else:
-					arena.remote_drive = Vector3(clampf(float(right), -1, 1),
-						clampf(float(forward), -1, 1), clampf(float(turn), -1, 1))
-					arena.remote_deadline = (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
+					var drive := Vector3(clampf(float(right), -1, 1), clampf(float(forward), -1, 1), clampf(float(turn), -1, 1))
+					if second_robot:
+						arena.other_drive = drive
+						arena.other_deadline = arena.simulation_time + 0.5
+					else:
+						arena.remote_drive = drive
+						arena.remote_deadline = (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
 			"gripper":
 				if not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
 					error = "match inactif"
 				else:
+					var actuator: Node = arena.other_gripper if second_robot else arena.gripper
 					match str(command.get("command", "")):
-						"open": arena.gripper.open()
-						"close": arena.gripper.close()
-						"lift": arena.gripper.lift_clearance()
-						"level1": arena.gripper.set_level(0)
-						"level2": arena.gripper.set_level(1)
-						"level3": arena.gripper.set_level(2)
+						"open": actuator.open()
+						"close": actuator.close()
+						"lift": actuator.lift_clearance()
+						"level1": actuator.set_level(0)
+						"level2": actuator.set_level(1)
+						"level3": actuator.set_level(2)
 						_: error = "commande pince inconnue"
 			"stop":
-				arena.remote_drive = Vector3.ZERO
-				arena.remote_deadline = 0.0
+				if second_robot:
+					arena.other_drive = Vector3.ZERO
+					arena.other_deadline = 0.0
+				else:
+					arena.remote_drive = Vector3.ZERO
+					arena.remote_deadline = 0.0
 			"recording_mode":
 				if not arena.sensor_mode or arena.stream == null or arena.stream.peer != null or arena.match_started or arena.recording_state != "inactive":
 					error = "recording mode unavailable"
@@ -111,6 +131,9 @@ func handle(line: String) -> void:
 				if not arena.sensor_mode:
 					error = "sensor mode disabled"
 			_: error = "action inconnue"
+	if second_robot and parsed is Dictionary and str(parsed.get("action", "")) in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
+		error = "second robot sensors not implemented"
+	var actuator: Node = arena.other_gripper if second_robot else arena.gripper
 	var response := {
 		"ok": error.is_empty(),
 		"error": error,
@@ -125,15 +148,15 @@ func handle(line: String) -> void:
 			"yaw": arena.robot.global_rotation.y
 		},
 		"gripper": {
-			"height": arena.gripper.height,
-			"target_height": arena.gripper.target_height,
-			"status": arena.gripper.status,
-			"holding": is_instance_valid(arena.gripper.held)
+			"height": actuator.height,
+			"target_height": actuator.target_height,
+			"status": actuator.status,
+			"holding": is_instance_valid(actuator.held)
 		}
 	}
 	if parsed is Dictionary and parsed.get("action", "") == "clock_sync":
 		response["monotonic_us"] = Time.get_ticks_usec()
-	if arena.sensor_mode or (parsed is Dictionary and parsed.get("sensor_only", false) == true):
+	if second_robot or arena.sensor_mode or (parsed is Dictionary and parsed.get("sensor_only", false) == true):
 		response.erase("odometry")
 	if parsed is Dictionary and parsed.get("action", "") == "evaluation" and error.is_empty():
 		response["evaluation"] = arena.evaluation_state()
@@ -145,22 +168,34 @@ func handle(line: String) -> void:
 		arena.camera_truth_queue.clear()
 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
 		response["configuration"] = arena.sensor_configuration
-		response["calibrations"] = arena.sensor_calibrations()
-		response["session_id"] = arena.sensor_session_id
+		response["calibrations"] = {"robot": arena.sensor_calibrations()["robot"]} if second_robot else arena.sensor_calibrations()
+		response["session_id"] = arena.sensor_session_id + "-blue" if second_robot else arena.sensor_session_id
 		response["lidar_hz"] = arena.lidar_hz
 		response["imu_mount"] = arena.imu_mount_config
 		response["gravity_m_s2"] = arena.imu_gravity
 	if parsed is Dictionary and parsed.get("action", "") == "sensor_samples" and error.is_empty():
-		response["lidar_samples"] = arena.lidar_samples.duplicate(true)
-		arena.lidar_samples.clear()
-		response["imu_samples"] = arena.imu_samples.duplicate(true)
-		arena.imu_samples.clear()
-		response["encoder_samples"] = arena.encoder_samples.duplicate(true)
-		arena.encoder_samples.clear()
+		if second_robot:
+			response["lidar_samples"] = arena.other_lidar_samples.duplicate(true)
+			arena.other_lidar_samples.clear()
+			response["imu_samples"] = arena.other_imu_samples.duplicate(true)
+			arena.other_imu_samples.clear()
+			response["encoder_samples"] = arena.other_encoder_samples.duplicate(true)
+			arena.other_encoder_samples.clear()
+		else:
+			response["lidar_samples"] = arena.lidar_samples.duplicate(true)
+			arena.lidar_samples.clear()
+			response["imu_samples"] = arena.imu_samples.duplicate(true)
+			arena.imu_samples.clear()
+			response["encoder_samples"] = arena.encoder_samples.duplicate(true)
+			arena.encoder_samples.clear()
 	if parsed is Dictionary and parsed.get("action", "") == "encoder_samples" and error.is_empty():
 		# Snapshot and consume: bounded queue drops oldest samples when the client lags.
-		response["encoder_samples"] = arena.encoder_samples.duplicate(true)
-		arena.encoder_samples.clear()
+		if second_robot:
+			response["encoder_samples"] = arena.other_encoder_samples.duplicate(true)
+			arena.other_encoder_samples.clear()
+		else:
+			response["encoder_samples"] = arena.encoder_samples.duplicate(true)
+			arena.encoder_samples.clear()
 	client.put_data((JSON.stringify(response) + "\n").to_utf8_buffer())
 
 
