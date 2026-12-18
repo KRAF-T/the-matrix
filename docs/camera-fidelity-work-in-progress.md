@@ -26,7 +26,7 @@ The effects-enabled measurements in [camera-effects](../validation/camera-effect
 
 A graphical shader regression (`godot --path . --script res://tests/camera_effects_render.gd`) checks temporal row weighting, exposure gain and repeatability for a fixed noise seed using known constant images. Run the effects configuration regression with `godot --headless --path . --script res://tests/camera_effects_config.gd -- --sensor-foundations --sensor-config=res://tests/fixtures/camera-effects.json --bridge-port=43846 --stream-port=43845` using free ports.
 
-This remains incomplete: a physical-match ground-truth ArUco evaluation, final integrated recording compatibility, broader scene fidelity and complete acceptance validation are not implemented or validated. The existing scripted temporal shader uses a different model. No claim is made that the retained marker geometry or dimensions are hardware-verified. Godot's headless renderer cannot validate image delivery or rendering quality.
+This remains incomplete: broader physical-match ground-truth and carried-object evaluation, final integrated recording compatibility, broader scene fidelity and complete acceptance validation remain outstanding. An opt-in acquisition-keyed physical-match evaluation now exists; see the acceptance status for its coverage and limitations. The existing scripted temporal shader uses a different model. No claim is made that the retained marker geometry or dimensions are hardware-verified. Godot's headless renderer cannot validate image delivery or rendering quality.
 
 ## Crop and degradation settings
 

@@ -72,6 +72,10 @@ var remote_deadline := 0.0
 # Optional sensor foundation mode uses an explicit 120 Hz physics timeline.
 var sensor_mode := false
 var evaluation_enabled := false
+var camera_evaluation_enabled := false
+var camera_truth_queue: Array[Dictionary] = []
+var camera_truth_drops := 0
+var evaluation_markers: Array[Dictionary] = []
 var evaluation_events: Array[Dictionary] = []
 var evaluation_robot_velocity := Vector3.ZERO
 var evaluation_opponent_velocity := Vector3.ZERO
@@ -111,6 +115,7 @@ const ENCODER_QUEUE_LIMIT := 512
 func _ready() -> void:
 	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
 	evaluation_enabled = sensor_mode and "--evaluation" in OS.get_cmdline_user_args()
+	camera_evaluation_enabled = evaluation_enabled and "--camera-evaluation" in OS.get_cmdline_user_args()
 	if sensor_mode:
 		var config_path := "res://sensor_config.json"
 		for arg in OS.get_cmdline_user_args():
@@ -353,12 +358,36 @@ func _ready() -> void:
 		robot.rotation.y = PI / 2.0
 	else:
 		update_robot(0.0)
+	if camera_evaluation_enabled:
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--camera-benchmark-robot-pose="):
+				var parts := arg.trim_prefix("--camera-benchmark-robot-pose=").split(",")
+				if parts.size() != 3 or not parts[0].is_valid_float() or not parts[1].is_valid_float() or not parts[2].is_valid_float():
+					push_error("Invalid camera benchmark robot pose")
+					get_tree().quit(1)
+					return
+				robot.position = Vector3(float(parts[0]), 0, float(parts[1]))
+				robot.rotation.y = float(parts[2])
 	if sensor_mode:
 		imu_model.reset(robot.global_transform)
 	build_cameras()
 	if sensor_mode:
 		for i in range(1, 4):
 			cameras[i].fov = float(camera_settings_by_id[CAMERA_IDS[i]].fov_deg)
+	if camera_evaluation_enabled:
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--camera-benchmark-occlusion="):
+				var id := arg.trim_prefix("--camera-benchmark-occlusion=")
+				var index := CAMERA_IDS.find(id)
+				if index < 1:
+					push_error("Invalid evaluation occluder camera")
+					get_tree().quit(1)
+					return
+				var blocker := StaticBody3D.new()
+				cameras[index].add_child(blocker)
+				blocker.position = Vector3(0, 0, -0.75)
+				add_box_shape(blocker, Vector3(0.35, 0.35, 0.02), Vector3.ZERO)
+				box(blocker, Vector3(0.35, 0.35, 0.02), Vector3.ZERO, material(Color(0.25, 0.25, 0.25)))
 
 	var show_hud := true
 	for arg in OS.get_cmdline_user_args():
@@ -437,7 +466,7 @@ func _ready() -> void:
 		add_child(stream)
 		var error := stream.start(stream_port, get_world_3d(), cameras.slice(1, 4),
 			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled or sensor_mode else Callable(),
-			get_match_time if match_mode else Callable(), sensor_mode, CAMERA_IDS.slice(1, 4), sensor_session_id, camera_resolution, camera_settings_by_id)
+			get_match_time if match_mode else Callable(), sensor_mode, CAMERA_IDS.slice(1, 4), sensor_session_id, camera_resolution, camera_settings_by_id, capture_camera_truth if camera_evaluation_enabled else Callable())
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
@@ -563,6 +592,8 @@ func stone_stack(center: Vector3, heading: float, cardboard: Material,
 			var label := mesh_at(stone, marker_mesh, Vector3(0, visual_height, 0), marker)
 			label.position += Vector3(0, 0, 0.0552).rotated(Vector3.RIGHT, face * PI / 2.0)
 			label.rotation.x = face * PI / 2.0
+			if camera_evaluation_enabled and stone is RigidBody3D:
+				evaluation_markers.append({"node": label, "stone": stone, "level": layer + 1, "face": face})
 
 
 func build_robot() -> void:
@@ -648,6 +679,51 @@ func build_lidar_display() -> void:
 
 func get_lidar_scan() -> Dictionary:
 	return {"distances": lidar_scan, "time": last_lidar_time, "monotonic_us": last_lidar_monotonic_us}
+
+
+# Opt-in evaluation-only capture. No ground truth is included in camera packets.
+func capture_camera_truth(id: String, sequence: int, camera: Camera3D, time_s: float) -> void:
+	if not camera_evaluation_enabled:
+		return
+	var truth: Array[Dictionary] = []
+	var optical_flip := Basis(Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, -1))
+	var camera_inverse := camera.global_transform.affine_inverse()
+	var origin := camera.global_position
+	var local_corners := [Vector3(-.04, .04, 0), Vector3(.04, .04, 0), Vector3(.04, -.04, 0), Vector3(-.04, -.04, 0)]
+	for item in evaluation_markers:
+		var label: Node3D = item.node
+		var body: CollisionObject3D = item.stone
+		var transform := label.global_transform
+		if transform.basis.z.dot(origin - transform.origin) <= 0.0:
+			continue
+		var relative := camera_inverse * transform
+		var optical_position := optical_flip * relative.origin
+		if optical_position.z <= 0.01:
+			continue
+		var optical_rotation := optical_flip * relative.basis * optical_flip
+		var corners := []
+		var visibility := []
+		for point in local_corners:
+			var world_point: Vector3 = transform * point
+			var optical: Vector3 = optical_flip * (camera_inverse * world_point)
+			corners.append([optical.x, optical.y, optical.z])
+			var direction := (world_point - origin).normalized()
+			var query := PhysicsRayQueryParameters3D.create(origin, world_point + direction * 0.003)
+			var hit := get_world_3d().direct_space_state.intersect_ray(query)
+			visibility.append(hit.is_empty() or hit.get("collider") == body)
+		truth.append({"corners_optical_m": corners, "visible_corners": visibility,
+			"level": item.level, "face": item.face,
+			"stone_speed_mps": (item.stone as RigidBody3D).linear_velocity.length(),
+			"position_optical_m": [optical_position.x, optical_position.y, optical_position.z],
+			"rotation_optical": [[optical_rotation.x.x, optical_rotation.y.x, optical_rotation.z.x],
+				[optical_rotation.x.y, optical_rotation.y.y, optical_rotation.z.y],
+				[optical_rotation.x.z, optical_rotation.y.z, optical_rotation.z.z]]})
+	camera_truth_queue.append({"camera_id": id, "sequence": sequence, "time_s": time_s,
+		"session_id": sensor_session_id, "markers": truth,
+		"robot_speed_mps": evaluation_robot_velocity.length()})
+	if camera_truth_queue.size() > 64:
+		camera_truth_queue.pop_front()
+		camera_truth_drops += 1
 
 
 func evaluation_state() -> Dictionary:

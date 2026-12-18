@@ -35,6 +35,7 @@ var capture_sequences := {}
 var stream_camera_ids: Array = []
 var session_id := ""
 var camera_settings: Dictionary = {}
+var camera_truth_callback := Callable()
 var physical_outputs: Array = []
 var physical_materials: Array = []
 var history_textures: Array = []
@@ -47,12 +48,13 @@ var effect_phase := 0
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
-		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}) -> Error:
+		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}, truth_callback := Callable()) -> Error:
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
 	frame_size = resolution
 	camera_settings = per_camera
+	camera_truth_callback = truth_callback
 	physics_capture = scheduled_capture
 	stream_camera_ids = camera_ids if not camera_ids.is_empty() else ["central", "lateral", "robot"]
 	session_id = session
@@ -260,9 +262,12 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 				var frequency := float(effects.get("vibration_hz", 0.0))
 				transform.basis = transform.basis * Basis(Vector3.RIGHT, vibration * sin(TAU * frequency * time))
 			capture_cameras[camera_index].global_transform = transform
+			capture_cameras[camera_index].force_update_transform()
 			if bool(effects.get("enabled", false)) and effects.has("focus"):
 				update_focus(camera_index, transform, effects, time)
 			viewports[camera_index].render_target_update_mode = SubViewport.UPDATE_ONCE
+			if camera_truth_callback.is_valid():
+				camera_truth_callback.call(stream_camera_ids[camera_index], int(capture_sequences[stream_camera_ids[camera_index]]), capture_cameras[camera_index], time)
 	capturing = true
 	effect_phase = 0
 	for index in range(sources.size()):
