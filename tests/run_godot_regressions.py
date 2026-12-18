@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LEGACY_PHYSICS = {'collisions', 'gripper', 'gripper_border', 'gripper_collision',
+LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_border', 'gripper_collision',
                   'gripper_geometry', 'match_controls', 'match_zone', 'mecanum', 'opponent_collision'}
 GRAPHICAL = {'camera_effects_render', 'camera_scene_motion'}
 FIXTURES = {'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',
