@@ -32,8 +32,10 @@ func _process(_delta: float) -> void:
 			arena.observe("match", "lifecycle", {"state": "controller_disconnected", "owner": "blue" if second_robot else "yellow"})
 		if second_robot:
 			arena.other_drive = Vector3.ZERO
+			arena.other_wheels = PackedFloat32Array()
 		else:
 			arena.remote_drive = Vector3.ZERO
+			arena.remote_wheels = PackedFloat32Array()
 		if arena.dual_robot and not arena.match_started and not (second_robot and arena.dual_idle_opponent):
 			arena.controller_ready[1 if second_robot else 0] = false
 		if arena.recording_state == "active":
@@ -49,8 +51,10 @@ func _process(_delta: float) -> void:
 		client.disconnect_from_host()
 		if second_robot:
 			arena.other_drive = Vector3.ZERO
+			arena.other_wheels = PackedFloat32Array()
 		else:
 			arena.remote_drive = Vector3.ZERO
+			arena.remote_wheels = PackedFloat32Array()
 		return
 	if available > 0:
 		var result := client.get_data(available)
@@ -62,8 +66,10 @@ func _process(_delta: float) -> void:
 			client.disconnect_from_host()
 			if second_robot:
 				arena.other_drive = Vector3.ZERO
+				arena.other_wheels = PackedFloat32Array()
 			else:
 				arena.remote_drive = Vector3.ZERO
+				arena.remote_wheels = PackedFloat32Array()
 			return
 		while true:
 			var newline := buffer.find(10)
@@ -93,11 +99,11 @@ func handle(line: String) -> void:
 	else:
 		var command: Dictionary = parsed
 		var action := str(command.get("action", ""))
-		if second_robot and arena.dual_idle_opponent and action in ["start", "drive", "gripper"]:
+		if second_robot and arena.dual_idle_opponent and action in ["start", "drive", "wheels", "gripper"]:
 			action = "idle_opponent_read_only"
 		if arena.dual_robot and action in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
 			action = "unsupported_second_sensor"
-		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
+		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "wheels", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
 			action = "unsupported_second_sensor"
 		match action:
 			"idle_opponent_read_only":
@@ -129,9 +135,31 @@ func handle(line: String) -> void:
 					var drive := Vector3(clampf(float(right), -1, 1), clampf(float(forward), -1, 1), clampf(float(turn), -1, 1))
 					if second_robot:
 						arena.other_drive = drive
+						arena.other_wheels = PackedFloat32Array()
 						arena.other_deadline = arena.simulation_time + 0.5
 					else:
 						arena.remote_drive = drive
+						arena.remote_wheels = PackedFloat32Array()
+						arena.remote_deadline = (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
+			"wheels":
+				var names := ["fl", "rl", "fr", "rr"]
+				var values := PackedFloat32Array()
+				for wheel_name in names:
+					var v: Variant = command.get(wheel_name)
+					if not is_number(v) or not is_finite(float(v)):
+						error = "vitesses de roues invalides"
+						break
+					values.append(clampf(float(v), -1, 1))
+				if error.is_empty() and (not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]):
+					error = "match inactif"
+				if error.is_empty():
+					if second_robot:
+						arena.other_wheels = values
+						arena.other_drive = Vector3.ZERO
+						arena.other_deadline = arena.simulation_time + 0.5
+					else:
+						arena.remote_wheels = values
+						arena.remote_drive = Vector3.ZERO
 						arena.remote_deadline = (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
 			"gripper":
 				if not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
@@ -149,9 +177,11 @@ func handle(line: String) -> void:
 			"stop":
 				if second_robot:
 					arena.other_drive = Vector3.ZERO
+					arena.other_wheels = PackedFloat32Array()
 					arena.other_deadline = 0.0
 				else:
 					arena.remote_drive = Vector3.ZERO
+					arena.remote_wheels = PackedFloat32Array()
 					arena.remote_deadline = 0.0
 			"recording_mode":
 				if not arena.sensor_mode or arena.stream == null or arena.stream.peer != null or arena.match_started or arena.recording_state != "inactive":
@@ -178,12 +208,15 @@ func handle(line: String) -> void:
 			_: error = "action inconnue"
 	if error.is_empty() and parsed is Dictionary:
 		var recorded_action := str(parsed.get("action", ""))
-		if recorded_action in ["drive", "stop", "gripper"]:
+		if recorded_action in ["drive", "wheels", "stop", "gripper"]:
 			var recorded := {"action": recorded_action}
 			if recorded_action == "drive":
 				recorded["forward"] = clampf(float(parsed.forward), -1, 1)
 				recorded["right"] = clampf(float(parsed.right), -1, 1)
 				recorded["turn"] = clampf(float(parsed.turn), -1, 1)
+			elif recorded_action == "wheels":
+				for wheel_name in ["fl", "rl", "fr", "rr"]:
+					recorded[wheel_name] = clampf(float(parsed[wheel_name]), -1, 1)
 			elif recorded_action == "gripper":
 				recorded["command"] = str(parsed.command)
 			arena.observe("blue" if second_robot else "yellow", "command", recorded)

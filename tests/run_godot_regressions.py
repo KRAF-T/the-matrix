@@ -51,7 +51,7 @@ def main():
                     supervisor_port = unused_port_pair(1)
                 flags.extend(['--dual-robot', '--lossless-cameras',
                               f'--supervisor-port={supervisor_port}', '--supervisor-nonce=regression'])
-            if name in ('dual_robot_controls', 'dual_dynamics', 'dual_sensor_effects', 'dual_lidar_fidelity', 'dual_lidar_config', 'dual_collisions', 'dual_dynamics_config', 'dual_camera_geometry'):
+            if name in ('dual_robot_controls', 'wheel_commands', 'dual_dynamics', 'dual_sensor_effects', 'dual_lidar_fidelity', 'dual_lidar_config', 'dual_collisions', 'dual_dynamics_config', 'dual_camera_geometry'):
                 flags.append('--dual-robot')
             if name in ('camera_truth', 'sensor_combined_integration'):
                 flags.append('--evaluation')

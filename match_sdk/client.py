@@ -83,6 +83,19 @@ class MatchRobot:
             raise ValueError('motion commands must be finite values in [-1, 1]')
         self.connection.send(RobotCommand(forward=forward, right=right, turn=turn))
 
+    def set_wheels(self, front_left=0.0, rear_left=0.0, front_right=0.0, rear_right=0.0):
+        """Command the four Mecanum motors independently.
+
+        Values are normalized to [-1, 1] of the maximum wheel speed (0.35 m/s at
+        the wheel rim, about 8.33 rad/s); positive rolls the wheel forward.
+        This replaces any chassis ``drive`` command and, like it, must be
+        renewed before 0.5 simulation seconds or the motors stop.
+        """
+        values = (front_left, rear_left, front_right, rear_right)
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) and -1 <= v <= 1 for v in values):
+            raise ValueError('wheel commands must be finite values in [-1, 1]')
+        return self.connection.request('wheels', fl=front_left, rl=rear_left, fr=front_right, rr=rear_right)
+
     def stop(self):
         return self.connection.request('stop')
 
