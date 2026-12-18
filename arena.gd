@@ -20,6 +20,8 @@ var chassis_dimensions := Vector3(0.280, 0.22, 0.300)
 var gripper_config: Dictionary = {}
 var camera_resolution := Vector2i(640, 360)
 var camera_settings_by_id: Dictionary = {}
+var other_camera_settings: Dictionary = {}
+var central_camera_owner := "none"
 var wheel_radius := 0.042
 var wheel_half_track := 0.1215
 var wheel_half_wheelbase := 0.092
@@ -68,6 +70,7 @@ var other_lidar_samples: Array[Dictionary] = []
 var other_imu_model
 var other_imu_current := {}
 var other_camera: Camera3D
+var other_lateral_camera: Camera3D
 var other_stream: CameraStream
 var other_rolling_distances := PackedFloat32Array()
 var other_rolling_times: Array[float] = []
@@ -409,6 +412,55 @@ func _ready() -> void:
 				get_tree().quit(1)
 				return
 			sensor_scheduler.configure("camera_" + camera_id, frequency, bool(entry.get("enabled", true)))
+		other_camera_settings = camera_settings_by_id.duplicate(true)
+		central_camera_owner = str(settings.get("central_camera_owner", "none"))
+		if central_camera_owner not in ["none", "yellow", "blue"]:
+			push_error("Invalid central camera owner")
+			get_tree().quit(1)
+			return
+		if central_camera_owner == "blue":
+			other_sensor_scheduler.configure("camera_central", int(camera_settings_by_id.central.hz), bool(camera_settings_by_id.central.get("enabled", true)))
+		var blue_cameras: Dictionary = settings.get("blue_cameras", {})
+		for camera_id in ["lateral", "robot"]:
+			var blue_camera: Dictionary = blue_cameras.get(camera_id, {})
+			var blue_profile_name := str(blue_camera.get("profile", ""))
+			if not blue_profile_name.is_empty():
+				var blue_profiles: Dictionary = settings.get("camera_profiles", {})
+				if not blue_profiles.has(blue_profile_name):
+					push_error("Unknown blue camera profile for " + camera_id)
+					get_tree().quit(1)
+					return
+				other_camera_settings[camera_id].merge(blue_profiles[blue_profile_name], true)
+			for key in ["resolution_px", "jpeg_quality"]:
+				if blue_camera.has(key):
+					other_camera_settings[camera_id][key] = blue_camera[key]
+			var dimensions: Variant = other_camera_settings[camera_id].get("resolution_px", [])
+			var quality := float(other_camera_settings[camera_id].get("jpeg_quality", .85))
+			if not dimensions is Array or dimensions.size() != 2 or int(dimensions[0]) < 16 or int(dimensions[1]) < 16 or int(dimensions[0]) > 8192 or int(dimensions[1]) > 8192 or not is_finite(quality) or quality < 0 or quality > 1:
+				push_error("Invalid blue camera configuration for " + camera_id)
+				get_tree().quit(1)
+				return
+			var crop: Dictionary = other_camera_settings[camera_id].get("crop", {})
+			if not crop.is_empty():
+				var reference: Array = crop.reference_resolution_px
+				var rect: Array = crop.rect_px
+				var scale := maxf(float(dimensions[0]) / float(rect[2]), float(dimensions[1]) / float(rect[3]))
+				var render_size := [ceili(float(reference[0]) * scale), ceili(float(reference[1]) * scale)]
+				if render_size[0] > 8192 or render_size[1] > 8192:
+					push_error("Blue camera crop requires dimensions above 8192")
+					get_tree().quit(1)
+					return
+				other_camera_settings[camera_id]["render_resolution_px"] = render_size
+			var rate := int(blue_camera.get("hz", other_camera_settings[camera_id].get("hz", 30)))
+			if rate <= 0 or rate > tick_hz:
+				push_error("Invalid blue camera frequency for " + camera_id)
+				get_tree().quit(1)
+				return
+			var enabled := bool(blue_camera.get("enabled", other_camera_settings[camera_id].get("enabled", true)))
+			other_camera_settings[camera_id]["hz"] = rate
+			other_camera_settings[camera_id]["enabled"] = enabled
+			other_camera_settings[camera_id]["noise_seed"] = int(blue_camera.get("noise_seed", int(other_camera_settings[camera_id].get("noise_seed", 0)) + 100003))
+			other_sensor_scheduler.configure("camera_" + camera_id, rate, enabled)
 		sensor_session_id = "%s-%s" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
 	physics_mode = "--physics" in OS.get_cmdline_user_args()
 	match_mode = "--match" in OS.get_cmdline_user_args() or sensor_mode
@@ -460,7 +512,13 @@ func _ready() -> void:
 		add_camera(other_robot, configured_camera_vector(camera_mount_config, "robot", Vector3(0, 0.226, -0.103)), configured_camera_vector(camera_target_config, "robot", Vector3(0, 0.105, -0.95)), 66)
 		other_camera = cameras.pop_back()
 		camera_mounts.pop_back()
-		other_camera.fov = float(camera_settings_by_id["robot"].fov_deg)
+		other_camera.fov = float(other_camera_settings["robot"].fov_deg)
+		var lateral_mount := configured_camera_vector(camera_mount_config, "lateral", Vector3(1.59, 0.96, 0.72))
+		var lateral_target := configured_camera_vector(camera_target_config, "lateral", Vector3(-0.15, 0.06, -0.15))
+		add_camera(self, Vector3(-lateral_mount.x, lateral_mount.y, -lateral_mount.z), Vector3(-lateral_target.x, lateral_target.y, -lateral_target.z), 73)
+		other_lateral_camera = cameras.pop_back()
+		camera_mounts.pop_back()
+		other_lateral_camera.fov = float(other_camera_settings["lateral"].fov_deg)
 	if sensor_mode:
 		for i in range(1, 4):
 			cameras[i].fov = float(camera_settings_by_id[CAMERA_IDS[i]].fov_deg)
@@ -567,8 +625,11 @@ func _ready() -> void:
 	if stream_port > 0:
 		stream = CameraStream.new()
 		add_child(stream)
-		var stream_cameras := cameras.slice(3, 4) if dual_robot else cameras.slice(1, 4)
-		var stream_camera_ids := ["robot"] if dual_robot else CAMERA_IDS.slice(1, 4)
+		var stream_cameras := cameras.slice(2, 4) if dual_robot else cameras.slice(1, 4)
+		var stream_camera_ids := ["lateral", "robot"] if dual_robot else CAMERA_IDS.slice(1, 4)
+		if dual_robot and central_camera_owner == "yellow":
+			stream_cameras.push_front(cameras[1])
+			stream_camera_ids.push_front("central")
 		var error := stream.start(stream_port, get_world_3d(), stream_cameras,
 			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled or sensor_mode else Callable(),
 			get_match_time if match_mode else Callable(), sensor_mode, stream_camera_ids, sensor_session_id, camera_resolution, camera_settings_by_id, capture_camera_truth if camera_evaluation_enabled else Callable())
@@ -582,7 +643,12 @@ func _ready() -> void:
 				return
 			other_stream = CameraStream.new()
 			add_child(other_stream)
-			var other_stream_error := other_stream.start(stream_port + 3, get_world_3d(), [other_camera], set_stream_time, false, Callable(), get_match_time, true, ["robot"], sensor_session_id + "-blue", camera_resolution, camera_settings_by_id)
+			var blue_cameras: Array[Camera3D] = [other_lateral_camera, other_camera]
+			var blue_ids := ["lateral", "robot"]
+			if central_camera_owner == "blue":
+				blue_cameras.push_front(cameras[1])
+				blue_ids.push_front("central")
+			var other_stream_error := other_stream.start(stream_port + 3, get_world_3d(), blue_cameras, set_stream_time, false, Callable(), get_match_time, true, blue_ids, sensor_session_id + "-blue", camera_resolution, other_camera_settings)
 			if other_stream_error != OK:
 				push_error("Second camera port unavailable: " + error_string(other_stream_error))
 				get_tree().quit(1)
@@ -884,32 +950,37 @@ func evaluation_state() -> Dictionary:
 		"stones": stone_states, "events": evaluation_events.duplicate(true)}
 
 
-func sensor_calibrations() -> Dictionary:
+func sensor_calibrations(second := false) -> Dictionary:
 	var result := {}
 	var godot_to_standard := Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0))
 	var optical_to_godot := Basis(Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, -1))
 	for i in range(1, 4):
 		var camera: Camera3D = cameras[i]
 		var id: String = CAMERA_IDS[i]
-		var dimensions: Array = camera_settings_by_id.get(id, {}).get("resolution_px", [camera_resolution.x, camera_resolution.y])
+		var settings := camera_settings_by_id
+		if second and dual_robot:
+			if id == "lateral": camera = other_lateral_camera
+			if id == "robot": camera = other_camera
+			settings = other_camera_settings
+		var dimensions: Array = settings.get(id, {}).get("resolution_px", [camera_resolution.x, camera_resolution.y])
 		var width: int = int(dimensions[0])
 		var height: int = int(dimensions[1])
 		var transform := camera.global_transform
 		var parent := "world"
 		if i == 3:
-			transform = robot.global_transform.affine_inverse() * transform
+			transform = (other_robot if second and dual_robot else robot).global_transform.affine_inverse() * transform
 			parent = "robot_base"
 		var rotation := godot_to_standard * transform.basis * optical_to_godot
 		var translation := godot_to_standard * transform.origin
-		var crop: Dictionary = camera_settings_by_id.get(id, {}).get("crop", {})
+		var crop: Dictionary = settings.get(id, {}).get("crop", {})
 		var ref: Array = crop.get("reference_resolution_px", [width, height])
 		var rect: Array = crop.get("rect_px", [0, 0, ref[0], ref[1]])
 		var focal := float(ref[1]) / (2.0 * tan(deg_to_rad(camera.fov) / 2.0))
 		var sx := float(width) / float(rect[2])
 		var sy := float(height) / float(rect[3])
-		var effects: Dictionary = camera_settings_by_id.get(id, {}).get("effects", {})
+		var effects: Dictionary = settings.get(id, {}).get("effects", {})
 		var coefficients: Array = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0]) if bool(effects.get("enabled", false)) else []
-		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [id, width, height, camera_settings_by_id.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
+		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [id, width, height, settings.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
 			"intrinsic_matrix": [[focal * sx, 0, (float(ref[0]) / 2.0 - float(rect[0])) * sx], [0, focal * sy, (float(ref[1]) / 2.0 - float(rect[1])) * sy], [0, 0, 1]],
 			"distortion_model": "brown_conrady" if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else "none", "distortion_coefficients": coefficients if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else [], "parent_frame": parent,
 			"parent_from_optical": [[rotation.x.x, rotation.y.x, rotation.z.x, translation.x],
@@ -1317,6 +1388,7 @@ func _physics_process(delta: float) -> void:
 			other_imu_current = other_imu_model.advance(other_robot.global_transform, delta)
 			acquire_other_lidar(simulation_time)
 		var camera_samples := {}
+		var other_camera_samples := {}
 		var send_lidar := false
 		for sample in sensor_scheduler.advance():
 			if sample.sensor_id == "imu":
@@ -1362,6 +1434,8 @@ func _physics_process(delta: float) -> void:
 					var other_angular: Vector3 = other_imu_current.angular_velocity_rad_s
 					var other_force: Vector3 = other_imu_current.specific_force_m_s2
 					other_pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z], "_deliver_at": simulation_time + float(other_dynamics_profile.imu.get("latency_s", 0.0))})
+				elif str(sample.sensor_id).begins_with("camera_"):
+					other_camera_samples[str(sample.sensor_id).trim_prefix("camera_")] = sample.sequence
 				else:
 					var other_ticks: Array[int] = []
 					for wheel_id in wheel_order:
@@ -1378,10 +1452,12 @@ func _physics_process(delta: float) -> void:
 				delivered.erase("_deliver_at")
 				pair[1].append(delivered)
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
+		if dual_robot and central_camera_owner != "yellow":
+			camera_samples.erase("central")
 		if (not camera_samples.is_empty() or send_lidar) and stream != null:
 			stream.acquire_physics(simulation_time, camera_samples)
-		if dual_robot and other_stream != null and camera_samples.has("robot"):
-			other_stream.acquire_physics(simulation_time, {"robot": camera_samples["robot"]})
+		if dual_robot and other_stream != null and not other_camera_samples.is_empty():
+			other_stream.acquire_physics(simulation_time, other_camera_samples)
 
 
 func add_box_shape(parent: CollisionObject3D, size: Vector3, center: Vector3) -> void:

@@ -185,7 +185,19 @@ func handle(line: String) -> void:
 			response.configuration.simulation["lidar_enabled"] = arena.other_lidar_enabled
 			response.configuration.simulation["lidar_hz"] = arena.other_lidar_hz
 			response.configuration.simulation["lidar"] = arena.other_lidar_parameters.duplicate(true)
-		response["calibrations"] = {"robot": arena.sensor_calibrations()["robot"]} if arena.dual_robot else arena.sensor_calibrations()
+			response.configuration.simulation["cameras"] = arena.other_camera_settings.duplicate(true)
+		if arena.dual_robot:
+			var calibrations: Dictionary = arena.sensor_calibrations(second_robot)
+			var camera_settings: Dictionary = arena.other_camera_settings if second_robot else arena.camera_settings_by_id
+			response["calibrations"] = {}
+			var permitted := ["robot", "lateral"]
+			if arena.central_camera_owner == ("blue" if second_robot else "yellow"):
+				permitted.append("central")
+			for id in permitted:
+				if bool(camera_settings[id].get("enabled", true)):
+					response.calibrations[id] = calibrations[id]
+		else:
+			response["calibrations"] = arena.sensor_calibrations()
 		response["session_id"] = arena.sensor_session_id + "-blue" if second_robot else arena.sensor_session_id
 		response["lidar_hz"] = arena.other_lidar_hz if second_robot else arena.lidar_hz
 		response["imu_mount"] = arena.imu_mount_config

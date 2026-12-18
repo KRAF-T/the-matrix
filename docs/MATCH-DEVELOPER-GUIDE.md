@@ -2,8 +2,7 @@
 
 This guide describes the dual-mode interfaces currently implemented on this
 draft branch. The simulator is not competition-ready. Local endpoints are not
-authenticated, dual lossless recording is disabled, only the onboard camera is
-exposed to each controller, and the complete two-robot recording and replay
+authenticated, dual lossless recording is disabled, each controller receives only its own onboard and lateral cameras, and the complete two-robot recording and replay
 workflow is not implemented. See [status and limitations](dual-robot-match-status.md).
 The SDK is not a physical hardware driver; validate hardware calibration,
 actuator feedback and safety separately.
@@ -48,14 +47,21 @@ The IMU reports angular velocity in rad/s and specific force in m/s². Camera
 `robot` defaults to 640×360 at 30 Hz; calibration provides dimensions,
 intrinsic matrix, distortion, and parent-from-optical transform. The repository
 also defines a provisional 4624×3472, 10 Hz Hawkeye reference profile, but
-configurable dual mast cameras are not implemented. In dual mode the optional
+The blue lateral camera may independently select this profile with
+`simulation.blue_cameras.lateral.profile = "hawkeye_reference"`. The yellow
+lateral camera uses `simulation.cameras.lateral.profile`. The central camera is hidden by default. Set `simulation.central_camera_owner`
+to `yellow` or `blue` to expose it to exactly one team; `none` is the default.
+Simultaneous sharing is not yet supported. In dual mode the optional
 `simulation.blue_lidar` object can set `hz`, `enabled`, `random_seed`, and an
 `overrides` object with the LiDAR parameters; omitted settings inherit the
 yellow configuration. `simulation.blue_dynamics_overrides` can override the
 `drivetrain`, `encoder`, and `imu` effect dictionaries; `blue_sensors` can set
 `encoder_hz`, `imu_hz`, `encoders_enabled`, and `imu_enabled`. Optional
 `blue_encoder_random_seed` and `blue_imu_random_seed` select independent random
-streams. Blue controllers receive their effective sensor rates and LiDAR settings.
+streams. `simulation.blue_cameras` accepts per-camera `hz`, `enabled`,
+`noise_seed`, `profile`, `resolution_px`, and `jpeg_quality` for `lateral` and
+`robot`; unspecified settings inherit from yellow. Blue controllers receive
+their effective sensor rates, camera settings and LiDAR settings.
 The simulator's gripper
 provides `open`, `close`, `lift`, and `level1` through `level3`; `status()`
 returns simulated height, target height, state, and holding indication.
