@@ -146,14 +146,14 @@ def render_frame(t, est, vis, lid, truth, events, camera_img, info, show_truth=T
     for e in events[-5:]:
         y += 22
         text(img, e[:95], (px, y), (200, 200, 200), 0.42)
-    text(img, "legend: orange = estimated robot, white circle = 1 sigma, red = LiDAR obstacle (inflated),",
-         (20, 480), (170, 170, 170), 0.42)
-    text(img, "green = selected stone, yellow = construction zones / throne room, grey = quarry stones (DEBUG truth)",
-         (20, 500), (170, 170, 170), 0.42)
+    for k, line in enumerate(("legend: orange = estimated robot + heading, white circle = 1 sigma",
+                              "red = LiDAR obstacle (inflated), green = selected stone estimate",
+                              "yellow = throne room / construction zones; magenta + grey = DEBUG truth")):
+        text(img, line, (20, 500 + 20 * k), (170, 170, 170), 0.42)
     return img
 
 
-def make(run_dir: Path, out: Path, fps=10.0, show_truth=True, key_times=None):
+def make(run_dir: Path, out: Path, fps=10.0, show_truth=True, key_times=None, until=None):
     run_dir = Path(run_dir)
     log = load_jsonl(run_dir / "controller.jsonl")
     truth_path = run_dir / "evaluation" / "ground_truth.jsonl"
@@ -162,7 +162,7 @@ def make(run_dir: Path, out: Path, fps=10.0, show_truth=True, key_times=None):
     vis = Timeline([r for r in log if r["kind"] == "vision" and r.get("camera") == "robot"])
     lid = Timeline([r for r in log if r["kind"] == "lidar"])
     notable = [r for r in log if r["kind"] in ("transition", "hold_start", "grasp_result", "release", "target", "safe_stop", "level_update")]
-    end_t = max(r["t"] for r in log)
+    end_t = max(r["t"] for r in log) if until is None else until
     source = ReplaySensorSource(run_dir / "session", sensors={"robot"})
     frames = iter(source.measurements())
     current, nxt = None, next(frames, None)
@@ -208,12 +208,13 @@ def main(argv=None):
     ap.add_argument("--fps", type=float, default=10.0)
     ap.add_argument("--no-truth", action="store_true", help="omit the DEBUG ground-truth layer")
     ap.add_argument("--keys", type=float, nargs="*", help="times (s) for the PNG contact sheet; default: state transitions")
+    ap.add_argument("--until", type=float, help="end time (s); default: 3 s after the last FSM transition")
     args = ap.parse_args(argv)
-    keys = args.keys
-    if keys is None:
-        log = load_jsonl(Path(args.run_dir) / "controller.jsonl")
-        keys = [r["t"] + 0.3 for r in log if r["kind"] == "transition"][:8]
-    print(make(Path(args.run_dir), Path(args.out), args.fps, not args.no_truth, keys))
+    log = load_jsonl(Path(args.run_dir) / "controller.jsonl")
+    transitions = [r["t"] for r in log if r["kind"] == "transition"]
+    keys = args.keys if args.keys is not None else [t + 0.3 for t in transitions][-8:]
+    until = args.until if args.until is not None else (transitions[-1] + 3.0 if transitions else None)
+    print(make(Path(args.run_dir), Path(args.out), args.fps, not args.no_truth, keys, until))
 
 
 if __name__ == "__main__":
