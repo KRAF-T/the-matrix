@@ -178,6 +178,10 @@ func handle(line: String) -> void:
 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
 		response["configuration"] = arena.sensor_configuration.duplicate(true)
 		if second_robot:
+			response.configuration.simulation["encoders_enabled"] = arena.other_encoder_enabled
+			response.configuration.simulation["encoder_hz"] = arena.other_encoder_hz
+			response.configuration.simulation["imu_enabled"] = arena.other_imu_enabled
+			response.configuration.simulation["imu_hz"] = arena.other_imu_hz
 			response.configuration.simulation["lidar_enabled"] = arena.other_lidar_enabled
 			response.configuration.simulation["lidar_hz"] = arena.other_lidar_hz
 			response.configuration.simulation["lidar"] = arena.other_lidar_parameters.duplicate(true)

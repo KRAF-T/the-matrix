@@ -108,13 +108,20 @@ var evaluation_opponent_velocity := Vector3.ZERO
 var evaluation_robot_yaw_rate := 0.0
 var evaluation_last_gripper_status := ""
 var sensor_scheduler
+var other_sensor_scheduler
+var other_encoder_hz := 100
+var other_imu_hz := 100
+var other_encoder_enabled := true
+var other_imu_enabled := true
 var sensor_configuration: Dictionary = {}
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
 var drivetrain = preload("res://drivetrain.gd").new()
 var other_drivetrain = preload("res://drivetrain.gd").new()
 var dynamics_profile: Dictionary = {}
+var other_dynamics_profile: Dictionary = {}
 var encoder_settings: Dictionary = {}
+var other_encoder_settings: Dictionary = {}
 var encoder_rng := RandomNumberGenerator.new()
 var other_encoder_rng := RandomNumberGenerator.new()
 var other_pending_encoders: Array[Dictionary] = []
@@ -176,11 +183,15 @@ func _ready() -> void:
 			var overrides: Dictionary = settings.get("dynamics_overrides", {}).get(section, {})
 			if not dynamics_profile.has(section): dynamics_profile[section] = {}
 			dynamics_profile[section].merge(overrides, true)
+		other_dynamics_profile = dynamics_profile.duplicate(true)
+		for section in ["drivetrain", "encoder", "imu"]:
+			other_dynamics_profile[section].merge(settings.get("blue_dynamics_overrides", {}).get(section, {}), true)
 		drivetrain.configure(dynamics_profile.drivetrain)
-		other_drivetrain.configure(dynamics_profile.drivetrain)
+		other_drivetrain.configure(other_dynamics_profile.drivetrain)
 		encoder_settings = dynamics_profile.encoder
+		other_encoder_settings = other_dynamics_profile.encoder
 		encoder_rng.seed = int(encoder_settings.get("random_seed", int(settings.get("random_seed", 0)) + 1))
-		other_encoder_rng.seed = encoder_rng.seed + 100003
+		other_encoder_rng.seed = int(settings.get("blue_encoder_random_seed", encoder_rng.seed + 100003))
 		var physical: Dictionary = config.get("physical_provisional", {})
 		wheel_order = physical.get("wheel_order", CANONICAL_WHEELS)
 		var sorted_order := wheel_order.duplicate()
@@ -260,6 +271,18 @@ func _ready() -> void:
 		sensor_scheduler = preload("res://sensor_scheduler.gd").new(tick_hz)
 		sensor_scheduler.configure("wheel_encoders", encoder_hz, bool(settings.get("encoders_enabled", true)))
 		sensor_scheduler.configure("imu", imu_hz, bool(settings.get("imu_enabled", true)))
+		var blue_sensors: Dictionary = settings.get("blue_sensors", {})
+		other_encoder_hz = int(blue_sensors.get("encoder_hz", encoder_hz))
+		other_imu_hz = int(blue_sensors.get("imu_hz", imu_hz))
+		other_encoder_enabled = bool(blue_sensors.get("encoders_enabled", settings.get("encoders_enabled", true)))
+		other_imu_enabled = bool(blue_sensors.get("imu_enabled", settings.get("imu_enabled", true)))
+		if other_encoder_hz <= 0 or other_encoder_hz > tick_hz or other_imu_hz <= 0 or other_imu_hz > tick_hz:
+			push_error("Invalid blue sensor schedule")
+			get_tree().quit(1)
+			return
+		other_sensor_scheduler = preload("res://sensor_scheduler.gd").new(tick_hz)
+		other_sensor_scheduler.configure("wheel_encoders", other_encoder_hz, other_encoder_enabled)
+		other_sensor_scheduler.configure("imu", other_imu_hz, other_imu_enabled)
 		var mount: Dictionary = physical.get("imu_mount", {})
 		var position := configured_camera_vector(mount, "position_robot_base_m", Vector3.ZERO)
 		var rpy := configured_camera_vector(mount, "rpy_robot_base_rad", Vector3.ZERO)
@@ -413,7 +436,7 @@ func _ready() -> void:
 			var imu_pos := configured_camera_vector(imu_mount_config, "position_m", Vector3.ZERO)
 			var imu_rpy := configured_camera_vector(imu_mount_config, "rpy_rad", Vector3.ZERO)
 			other_imu_model.configure(imu_pos, imu_rpy, imu_gravity)
-			other_imu_model.configure_effects(dynamics_profile.imu, int(dynamics_profile.imu.get("random_seed", int(sensor_configuration.simulation.get("random_seed", 0)) + 2)) + 100003)
+			other_imu_model.configure_effects(other_dynamics_profile.imu, int(sensor_configuration.simulation.get("blue_imu_random_seed", int(dynamics_profile.imu.get("random_seed", int(sensor_configuration.simulation.get("random_seed", 0)) + 2)) + 100003)))
 			other_imu_model.reset(other_robot.global_transform)
 	if match_mode:
 		robot.position = Vector3(-1.16, 0, 0)
@@ -1297,10 +1320,7 @@ func _physics_process(delta: float) -> void:
 		var send_lidar := false
 		for sample in sensor_scheduler.advance():
 			if sample.sensor_id == "imu":
-				if dual_robot:
-					var other_angular: Vector3 = other_imu_current.angular_velocity_rad_s
-					var other_force: Vector3 = other_imu_current.specific_force_m_s2
-					other_pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z], "_deliver_at": simulation_time + float(dynamics_profile.imu.get("latency_s", 0.0))})
+
 				var angular: Vector3 = imu_current.angular_velocity_rad_s
 				var force: Vector3 = imu_current.specific_force_m_s2
 				pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence,
@@ -1317,16 +1337,7 @@ func _physics_process(delta: float) -> void:
 			if str(sample.sensor_id).begins_with("camera_"):
 				camera_samples[str(sample.sensor_id).trim_prefix("camera_")] = sample.sequence
 				continue
-			if dual_robot:
-				var other_ticks: Array[int] = []
-				for wheel_id in wheel_order:
-					var index: int = CANONICAL_WHEELS.find(wheel_id)
-					var scales: Array = encoder_settings.get("calibration_scale", [1.0, 1.0, 1.0, 1.0])
-					var noise_ticks := float(encoder_settings.get("noise_ticks", 0.0))
-					var noise := other_encoder_rng.randfn(0, noise_ticks) if noise_ticks > 0 else 0.0
-					other_ticks.append(roundi(other_encoder_angles[index] / TAU * encoder_ticks_per_revolution * float(scales[index]) + noise))
-				if other_encoder_rng.randf() >= float(encoder_settings.get("drop_probability", 0.0)):
-					other_pending_encoders.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(encoder_settings.get("latency_s", 0.0))})
+
 			var ticks: Array[int] = []
 			for wheel_id in wheel_order:
 				var wheel_index: int = CANONICAL_WHEELS.find(wheel_id)
@@ -1345,6 +1356,22 @@ func _physics_process(delta: float) -> void:
 				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(encoder_settings.get("latency_s", 0.0))})
 			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
 				encoder_samples.pop_front()
+		if dual_robot:
+			for sample in other_sensor_scheduler.advance():
+				if sample.sensor_id == "imu":
+					var other_angular: Vector3 = other_imu_current.angular_velocity_rad_s
+					var other_force: Vector3 = other_imu_current.specific_force_m_s2
+					other_pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z], "_deliver_at": simulation_time + float(other_dynamics_profile.imu.get("latency_s", 0.0))})
+				else:
+					var other_ticks: Array[int] = []
+					for wheel_id in wheel_order:
+						var index: int = CANONICAL_WHEELS.find(wheel_id)
+						var scales: Array = other_encoder_settings.get("calibration_scale", [1.0, 1.0, 1.0, 1.0])
+						var noise_ticks := float(other_encoder_settings.get("noise_ticks", 0.0))
+						var noise := other_encoder_rng.randfn(0, noise_ticks) if noise_ticks > 0 else 0.0
+						other_ticks.append(roundi(other_encoder_angles[index] / TAU * encoder_ticks_per_revolution * float(scales[index]) + noise))
+					if other_encoder_rng.randf() >= float(other_encoder_settings.get("drop_probability", 0.0)):
+						other_pending_encoders.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(other_encoder_settings.get("latency_s", 0.0))})
 		for pair in [[pending_encoders, encoder_samples], [pending_imu, imu_samples], [other_pending_encoders, other_encoder_samples], [other_pending_imu, other_imu_samples]]:
 			while not pair[0].is_empty() and pair[0][0]._deliver_at <= simulation_time + 0.000000001:
 				var delivered: Dictionary = pair[0].pop_front()
@@ -1378,7 +1405,7 @@ func static_collision(size: Vector3, center: Vector3, layer := 1) -> void:
 # earlier ones; each wheel contact samples independently.
 func update_wheel_surfaces(body: Node3D, model) -> void:
 	var offsets := [Vector3(-wheel_half_track, 0, -wheel_half_wheelbase), Vector3(-wheel_half_track, 0, wheel_half_wheelbase), Vector3(wheel_half_track, 0, -wheel_half_wheelbase), Vector3(wheel_half_track, 0, wheel_half_wheelbase)]
-	var zones: Array = dynamics_profile.get("drivetrain", {}).get("surface_zones", [])
+	var zones: Array = model.config.get("surface_zones", [])
 	for i in range(4):
 		var point: Vector3 = body.global_transform * offsets[i]
 		var factor := 1.0

@@ -51,7 +51,11 @@ also defines a provisional 4624×3472, 10 Hz Hawkeye reference profile, but
 configurable dual mast cameras are not implemented. In dual mode the optional
 `simulation.blue_lidar` object can set `hz`, `enabled`, `random_seed`, and an
 `overrides` object with the LiDAR parameters; omitted settings inherit the
-yellow configuration. Blue controllers receive their effective LiDAR settings.
+yellow configuration. `simulation.blue_dynamics_overrides` can override the
+`drivetrain`, `encoder`, and `imu` effect dictionaries; `blue_sensors` can set
+`encoder_hz`, `imu_hz`, `encoders_enabled`, and `imu_enabled`. Optional
+`blue_encoder_random_seed` and `blue_imu_random_seed` select independent random
+streams. Blue controllers receive their effective sensor rates and LiDAR settings.
 The simulator's gripper
 provides `open`, `close`, `lift`, and `level1` through `level3`; `status()`
 returns simulated height, target height, state, and holding indication.
