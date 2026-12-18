@@ -25,13 +25,12 @@ In separate terminals, start blue first and yellow second (use Python with
 NumPy and OpenCV ArUco):
 
 ```sh
-python3 -m perception_match.run --side blue --port 29867 --camera-port 29868 --log /tmp/dual-blue.jsonl
+python3 -m perception_match.run --side blue --port 29867 --camera-port 29868 --log /tmp/dual-blue.jsonl --start-match
 python3 -m perception_match.run --side yellow --port 29866 --camera-port 29865 --log /tmp/dual-yellow.jsonl --start-match
 ```
 
 The controllers stop at their arrival waypoints; Godot continues to 100 s.
-`--evaluation` enables a separate debug endpoint and is not required by the
-controllers. Add `--record /tmp/blue-session` or `--record /tmp/yellow-session`
+Both controllers must pass `--start-match` to signal readiness; the shared clock starts after both signals. Evaluation and lossless recording commands are disabled on both dual-mode controller endpoints. Add `--record /tmp/blue-session` or `--record /tmp/yellow-session`
 for live sensor sessions. They remain explicitly incomplete: this live recorder
 has no lossless barrier and observations can be dropped. `python3 sensor_session.py
 inspect /tmp/yellow-session` inspects a session; `ReplaySensorSource` supports
@@ -40,9 +39,9 @@ perception regression, not validation of a new closed-loop trajectory.
 ## Limits
 
 The second robot has independent encoder, IMU, progressive LiDAR and onboard
-camera streams, but its drivetrain and non-camera sensors are ideal and do not
-implement the nominal or stress effects, LiDAR blind sectors, or the full
-collision behavior of the first robot. Its recording completeness and replay
+camera streams. Its drivetrain, encoder and IMU use the configured effects with
+separate state and random streams. Its LiDAR blind sectors and degradation,
+and its collision behavior, do not yet match the first robot. Its recording completeness and replay
 have not been validated. Simulated gripper holding feedback is perfect and is
 not validated hardware behavior.
 

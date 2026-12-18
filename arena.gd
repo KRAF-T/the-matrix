@@ -85,6 +85,7 @@ var match_mode := false
 var match_bridge: Node
 var other_bridge: Node
 var match_started := false
+var controller_ready := [false, false]
 var match_ended := false
 var recording_state := "inactive"
 var recording_error := ""
@@ -111,6 +112,9 @@ var other_drivetrain = preload("res://drivetrain.gd").new()
 var dynamics_profile: Dictionary = {}
 var encoder_settings: Dictionary = {}
 var encoder_rng := RandomNumberGenerator.new()
+var other_encoder_rng := RandomNumberGenerator.new()
+var other_pending_encoders: Array[Dictionary] = []
+var other_pending_imu: Array[Dictionary] = []
 var pending_encoders: Array[Dictionary] = []
 var pending_imu: Array[Dictionary] = []
 var imu_samples: Array[Dictionary] = []
@@ -169,6 +173,7 @@ func _ready() -> void:
 		other_drivetrain.configure(dynamics_profile.drivetrain)
 		encoder_settings = dynamics_profile.encoder
 		encoder_rng.seed = int(encoder_settings.get("random_seed", int(settings.get("random_seed", 0)) + 1))
+		other_encoder_rng.seed = encoder_rng.seed + 100003
 		var physical: Dictionary = config.get("physical_provisional", {})
 		wheel_order = physical.get("wheel_order", CANONICAL_WHEELS)
 		var sorted_order := wheel_order.duplicate()
@@ -520,9 +525,11 @@ func _ready() -> void:
 	if stream_port > 0:
 		stream = CameraStream.new()
 		add_child(stream)
-		var error := stream.start(stream_port, get_world_3d(), cameras.slice(1, 4),
+		var stream_cameras := cameras.slice(3, 4) if dual_robot else cameras.slice(1, 4)
+		var stream_camera_ids := ["robot"] if dual_robot else CAMERA_IDS.slice(1, 4)
+		var error := stream.start(stream_port, get_world_3d(), stream_cameras,
 			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled or sensor_mode else Callable(),
-			get_match_time if match_mode else Callable(), sensor_mode, CAMERA_IDS.slice(1, 4), sensor_session_id, camera_resolution, camera_settings_by_id, capture_camera_truth if camera_evaluation_enabled else Callable())
+			get_match_time if match_mode else Callable(), sensor_mode, stream_camera_ids, sensor_session_id, camera_resolution, camera_settings_by_id, capture_camera_truth if camera_evaluation_enabled else Callable())
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
@@ -1258,8 +1265,7 @@ func _physics_process(delta: float) -> void:
 				if dual_robot:
 					var other_angular: Vector3 = other_imu_current.angular_velocity_rad_s
 					var other_force: Vector3 = other_imu_current.specific_force_m_s2
-					other_imu_samples.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z]})
-					if other_imu_samples.size() > ENCODER_QUEUE_LIMIT: other_imu_samples.pop_front()
+					other_pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z], "_deliver_at": simulation_time + float(dynamics_profile.imu.get("latency_s", 0.0))})
 				var angular: Vector3 = imu_current.angular_velocity_rad_s
 				var force: Vector3 = imu_current.specific_force_m_s2
 				pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence,
@@ -1279,9 +1285,13 @@ func _physics_process(delta: float) -> void:
 			if dual_robot:
 				var other_ticks: Array[int] = []
 				for wheel_id in wheel_order:
-					other_ticks.append(roundi(other_encoder_angles[CANONICAL_WHEELS.find(wheel_id)] / TAU * encoder_ticks_per_revolution))
-				other_encoder_samples.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution})
-				if other_encoder_samples.size() > ENCODER_QUEUE_LIMIT: other_encoder_samples.pop_front()
+					var index: int = CANONICAL_WHEELS.find(wheel_id)
+					var scales: Array = encoder_settings.get("calibration_scale", [1.0, 1.0, 1.0, 1.0])
+					var noise_ticks := float(encoder_settings.get("noise_ticks", 0.0))
+					var noise := other_encoder_rng.randfn(0, noise_ticks) if noise_ticks > 0 else 0.0
+					other_ticks.append(roundi(other_encoder_angles[index] / TAU * encoder_ticks_per_revolution * float(scales[index]) + noise))
+				if other_encoder_rng.randf() >= float(encoder_settings.get("drop_probability", 0.0)):
+					other_pending_encoders.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(encoder_settings.get("latency_s", 0.0))})
 			var ticks: Array[int] = []
 			for wheel_id in wheel_order:
 				var wheel_index: int = CANONICAL_WHEELS.find(wheel_id)
@@ -1300,7 +1310,7 @@ func _physics_process(delta: float) -> void:
 				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(encoder_settings.get("latency_s", 0.0))})
 			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
 				encoder_samples.pop_front()
-		for pair in [[pending_encoders, encoder_samples], [pending_imu, imu_samples]]:
+		for pair in [[pending_encoders, encoder_samples], [pending_imu, imu_samples], [other_pending_encoders, other_encoder_samples], [other_pending_imu, other_imu_samples]]:
 			while not pair[0].is_empty() and pair[0][0]._deliver_at <= simulation_time + 0.000000001:
 				var delivered: Dictionary = pair[0].pop_front()
 				delivered.erase("_deliver_at")

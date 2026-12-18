@@ -38,4 +38,13 @@ func run() -> void:
 		quit(1)
 		return
 	print("Second robot movement %.3f m; watchdog stopped it" % stopped.distance_to(initial))
+	arena.remote_drive = Vector3(0, 1, 0)
+	arena.other_drive = Vector3(0, 1, 0)
+	arena.simulation_time = 100.0
+	await physics_frame
+	await physics_frame
+	if not arena.match_ended or arena.remote_drive != Vector3.ZERO or arena.other_drive != Vector3.ZERO:
+		push_error("Match termination must stop both robot commands")
+		quit(1)
+		return
 	quit(0)

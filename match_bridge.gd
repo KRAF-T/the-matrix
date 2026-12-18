@@ -26,7 +26,9 @@ func _process(_delta: float) -> void:
 			arena.other_drive = Vector3.ZERO
 		else:
 			arena.remote_drive = Vector3.ZERO
-		if not second_robot and arena.recording_state == "active":
+		if arena.dual_robot and not arena.match_started:
+			arena.controller_ready[1 if second_robot else 0] = false
+		if arena.recording_state == "active":
 			arena.abort_recording("command client disconnected")
 		client = null
 		buffer.clear()
@@ -62,13 +64,19 @@ func handle(line: String) -> void:
 	else:
 		var command: Dictionary = parsed
 		var action := str(command.get("action", ""))
+		if arena.dual_robot and action in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
+			action = "unsupported_second_sensor"
 		if second_robot and action not in ["start", "drive", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
 			action = "unsupported_second_sensor"
 		match action:
 			"start":
 				if not arena.match_started and not arena.match_ended and arena.recording_state != "aborted" and arena.recording_state != "finalizing":
-					arena.match_started = true
-					if arena.evaluation_enabled:
+					if arena.dual_robot:
+						arena.controller_ready[1 if second_robot else 0] = true
+						arena.match_started = arena.controller_ready[0] and arena.controller_ready[1]
+					else:
+						arena.match_started = true
+					if arena.match_started and arena.evaluation_enabled:
 						arena.evaluation_events.append({"type": "match_started", "time_s": arena.simulation_time})
 				else:
 					error = "match déjà démarré"
@@ -140,6 +148,7 @@ func handle(line: String) -> void:
 		"time": arena.simulation_time,
 		"started": arena.match_started,
 		"ended": arena.match_ended,
+		"ready": arena.controller_ready[1 if second_robot else 0] if arena.dual_robot else arena.match_started,
 		"recording_state": arena.recording_state,
 		"recording_error": arena.recording_error,
 		"odometry": {
@@ -168,7 +177,7 @@ func handle(line: String) -> void:
 		arena.camera_truth_queue.clear()
 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
 		response["configuration"] = arena.sensor_configuration
-		response["calibrations"] = {"robot": arena.sensor_calibrations()["robot"]} if second_robot else arena.sensor_calibrations()
+		response["calibrations"] = {"robot": arena.sensor_calibrations()["robot"]} if arena.dual_robot else arena.sensor_calibrations()
 		response["session_id"] = arena.sensor_session_id + "-blue" if second_robot else arena.sensor_session_id
 		response["lidar_hz"] = arena.lidar_hz
 		response["imu_mount"] = arena.imu_mount_config

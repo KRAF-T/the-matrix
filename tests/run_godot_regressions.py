@@ -43,7 +43,7 @@ def main():
                 command_port, stream_port = unused_port_pair(1), unused_port_pair(3)
             flags = ['--physics'] if name in LEGACY_PHYSICS else ['--sensor-foundations', '--clean',
                 f'--command-port={command_port}', f'--stream-port={stream_port}']
-            if name in ('dual_robot_controls', 'dual_dynamics'):
+            if name in ('dual_robot_controls', 'dual_dynamics', 'dual_sensor_effects'):
                 flags.append('--dual-robot')
             if name in ('camera_truth', 'sensor_combined_integration'):
                 flags.append('--evaluation')
