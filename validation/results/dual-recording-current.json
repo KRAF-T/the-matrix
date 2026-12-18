@@ -1,0 +1,41 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "mode": "experimental incomplete idle headless dual capture",
+  "capture_stdout": {
+    "session": "/private/tmp/matrix-dual-capture-benchmark-001",
+    "status": "incomplete",
+    "reason": "dual completion barrier and lossless capture unavailable",
+    "camera_receiver_drops": {
+      "yellow": 0,
+      "blue": 0
+    }
+  },
+  "recorded_time_range_s": [
+    0.0166666666666667,
+    100.0
+  ],
+  "wall_s": 68.51181199995335,
+  "database_bytes": 46354432,
+  "database_bytes_per_wall_second": 676590.3666368007,
+  "counts": {
+    "blue:wheel_encoders": 10000,
+    "blue:imu": 10000,
+    "yellow:wheel_encoders": 10000,
+    "yellow:imu": 10000,
+    "yellow:lidar": 1000,
+    "blue:lidar": 1000
+  },
+  "validation_errors": [
+    "recording is incomplete",
+    "measurements do not match external completion barrier"
+  ],
+  "limitations": [
+    "No live dual completion barrier",
+    "No graphical camera frames in headless mode",
+    "Capture occupies both controller endpoints; robots are idle",
+    "SQLite size includes metadata and events; not a lossless throughput benchmark"
+  ],
+  "replay_wall_s_before_checksum_verification": 0.5981385419145226,
+  "replay_with_checksum_wall_s": 0.6393867079168558,
+  "replay_with_checksum_count": 42000
+}

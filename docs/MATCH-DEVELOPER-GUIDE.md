@@ -109,3 +109,43 @@ Existing single-robot session recordings can be inspected with
 `ReplaySensorSource` from `sensor_foundations.recording`. This is not a complete
 or lossless dual-match recorder. Follow the existing `README.md` for legacy
 single-robot modes, logging, and sensor tools.
+
+## Experimental two-robot diagnostic capture
+
+This command occupies both controller ports and starts idle robots; it cannot
+record two independently running match programs. It always marks the result
+**incomplete**, because dual lossless capture and a trusted completion barrier
+are not implemented. Start Godot in dual sensor mode first, then run:
+
+```sh
+python3 sensor_match_session.py capture /tmp/dual-debug --seconds 10
+python3 sensor_match_session.py replay /tmp/dual-debug --owner blue --sensor imu
+python3 sensor_match_session.py validate /tmp/dual-debug
+```
+
+The target directory must not exist. Use `--command-port` and `--camera-port`
+for non-default yellow ports. `validate` exits nonzero for these incomplete
+captures, even if the data present passes checksum checks. Headless Godot does
+not produce camera images. Rendering and transport may drop observations; a
+zero receiver-drop count does not prove complete delivery.
+
+For existing perception code, select one owner explicitly:
+
+```python
+from sensor_foundations.match_recording import MatchReplaySource
+
+source = MatchReplaySource('/tmp/dual-debug', owners=['blue'])
+for measurement in source.measurements():
+    print(measurement.metadata.sensor_id, measurement.metadata.sequence)
+source.close()
+```
+
+`source.calibrations` contains that owner's camera calibrations. Multi-owner
+analysis can use `observations()`, whose results include `owner`,
+`match_session_id`, and the original `measurement`, and `events()` for
+lifecycle and actuator events. Replay verifies stored checksums, but permits
+incomplete captures: call `validate_match_recording` and inspect its errors
+before drawing completeness conclusions. The format separates match, owner,
+sensor and sequence identities, maps each owner to its current wire-session
+ID, and stores JPEGs as SQLite blobs. It has no ground-truth recording channel.
+These checksums detect accidental corruption; they do not authenticate a source.
