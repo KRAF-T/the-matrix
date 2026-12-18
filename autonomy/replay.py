@@ -80,7 +80,7 @@ def replay(session, *, landmarks=True, vision=True, bias_window_s=0.5, estimator
             elif isinstance(m, LidarScan):
                 lidar.process(m, est.pose_at)
                 if landmarks and t - first_t >= bias_window_s:
-                    fix = loc.correction(lidar.outside_clusters, est.pose_at(t), est.sigma_xy, t)
+                    fix = loc.correction(lidar.outside_clusters, est.pose_at(t), est.sigma_xy, t, math.sqrt(est.var_yaw))
                     if fix:
                         fixes.append((t, est.apply_absolute(t, fix["x"], fix["y"], fix["yaw"], fix["sigma_xy"],
                                                             fix["sigma_yaw"], direction=fix["direction"])))

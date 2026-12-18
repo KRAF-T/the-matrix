@@ -289,6 +289,15 @@ class VisionTest(unittest.TestCase):
         if obs.face == "side":
             self.assertLess(abs(wrap(2 * (obs.long_axis_yaw - (math.pi / 2 + yaw)))) / 2, math.radians(5))
 
+    def test_view_obstructed(self):
+        from autonomy.vision import view_obstructed
+        cal = self.calibration()
+        scene = self.render(cal, np.array([0.40, 0.0, 0.165]))
+        self.assertFalse(view_obstructed(scene))
+        blocked = scene.copy()
+        cv2.rectangle(blocked, (160, 72), (480, 342), 40, -1)
+        self.assertTrue(view_obstructed(blocked))
+
     def test_columns_and_robust_estimate_ignore_ambiguous(self):
         from autonomy.vision import StoneObservation, group_columns, robust_stone_estimate
 

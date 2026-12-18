@@ -188,8 +188,10 @@ class StateEstimator:
             self.gyro_fallbacks += 1
             self.var_yaw += (cfg.rotation_noise * 5 * abs(inc.dyaw_rad)) ** 2
         else:
-            fused = cfg.gyro_weight * gyro_dyaw + (1 - cfg.gyro_weight) * inc.dyaw_rad
             mismatch = abs(inc.dyaw_rad - gyro_dyaw) / inc.dt_s
+            # Wheels that disagree with the gyro are slipping: trust the gyro alone.
+            fused = gyro_dyaw if mismatch > cfg.slip_rate_threshold else (
+                cfg.gyro_weight * gyro_dyaw + (1 - cfg.gyro_weight) * inc.dyaw_rad)
             if mismatch > cfg.slip_rate_threshold:
                 self.slip_time += inc.dt_s
             else:

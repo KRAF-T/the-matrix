@@ -258,13 +258,15 @@ class LandmarkLocalizer:
         self.attempts = 0
         self.matches = 0
 
-    def correction(self, clusters, pose, sigma_xy, t):
+    def correction(self, clusters, pose, sigma_xy, t, sigma_yaw=0.0):
         if t - self.last_time < self.period_s:
             return None
         self.attempts += 1
-        gate = max(self.min_gate_m, self.gate_sigma * sigma_xy)
         matched = []
         for name, lx, ly, hx, hy in self.landmarks:
+            # Predicted landmark position is uncertain by sigma_xy plus range x sigma_yaw.
+            rng = math.hypot(lx - pose.x, ly - pose.y)
+            gate = max(self.min_gate_m, self.gate_sigma * math.hypot(sigma_xy, rng * sigma_yaw))
             best = None
             for cx, cy, r, n in clusters:
                 if n < self.min_points or r > self.max_cluster_radius + 0.02:

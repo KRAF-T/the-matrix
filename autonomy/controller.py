@@ -24,7 +24,7 @@ from .lidar import LandmarkLocalizer, LidarConfig, LidarPerception
 from .manipulation import GripperSequencer
 from .odometry import MecanumOdometry, WheelGeometry
 from .strategy import Context, MatchStrategy, StrategyConfig
-from .vision import (STONE_MARKER_ID, STONE_MARKER_SIZE_M, ROBOT_TAG_SIZE_M, BeaconLocalizer, MarkerDetector,
+from .vision import (view_obstructed, STONE_MARKER_ID, STONE_MARKER_SIZE_M, ROBOT_TAG_SIZE_M, BeaconLocalizer, MarkerDetector,
                      stone_hypotheses)
 
 
@@ -64,6 +64,7 @@ class AutonomousController:
         self.strategy = MatchStrategy(strategy_config or StrategyConfig(), log)
         self.observations: collections.deque = collections.deque()
         self.robot_camera_time = None
+        self.camera_obstructed = False
         self.last_beacon = {}
         self.beacon_fix_time = None
         self.match_time = 0.0
@@ -98,7 +99,8 @@ class AutonomousController:
             if self.cfg.lidar_landmarks and self.strategy.state != "INIT":
                 t = item.metadata.acquisition_time_s
                 pose = self.estimator.pose_at(t)
-                fix = self.landmarks.correction(self.lidar.outside_clusters, pose, self.estimator.sigma_xy, t)
+                fix = self.landmarks.correction(self.lidar.outside_clusters, pose, self.estimator.sigma_xy, t,
+                                                 math.sqrt(self.estimator.var_yaw))
                 if fix is not None:
                     accepted = self.estimator.apply_absolute(t, fix["x"], fix["y"], fix["yaw"], fix["sigma_xy"],
                                                              fix["sigma_yaw"], direction=fix["direction"])
@@ -120,6 +122,10 @@ class AutonomousController:
         t = frame.metadata.acquisition_time_s
         if frame.camera_id == "robot":
             gray = self._timed("jpeg_decode", self.detector.decode, frame)
+            obstructed = view_obstructed(gray)
+            if obstructed != self.camera_obstructed:
+                self.log("camera_obstructed" if obstructed else "camera_clear", t=t)
+                self.camera_obstructed = obstructed
             dets = self._timed("aruco_robot", self.detector.detect, gray, cal, {STONE_MARKER_ID: STONE_MARKER_SIZE_M})
             obs = []
             for d in dets:
@@ -184,7 +190,7 @@ class AutonomousController:
                 snap = self.estimator.snapshot()
                 ctx = Context(self.match_time, snap, self.estimator, list(self.observations), self.robot_camera_time,
                               self.estimator.last_encoder_time, self.estimator.last_imu_time, self.lidar, self.gripper,
-                              self.beacon_fix_time)
+                              self.beacon_fix_time, self.camera_obstructed)
                 previous_state = self.strategy.state
                 command = self._timed("strategy", self.strategy.step, ctx)
                 if previous_state == "INIT" and self.strategy.state != "INIT":

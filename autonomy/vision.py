@@ -281,3 +281,15 @@ class BeaconLocalizer:
         self.accepted += 1
         return {"x": float(tw[0]), "y": float(tw[1]), "z": float(tw[2]), "yaw": yaw,
                 "sigma_xy": sigma_xy, "sigma_yaw": sigma_yaw, "side_px": side, "reprojection_px": err}
+
+
+def view_obstructed(gray, threshold_std=6.0):
+    """True when the central part of the image has almost no texture.
+
+    Something close to the lens (an object, a hand, another robot, a deliberate
+    occlusion) shows up as a large uniform region.  The central band is where the
+    stones sit in every observation pose, so it is never uniform in normal use.
+    """
+    h, w = gray.shape[:2]
+    roi = gray[int(h * 0.3):int(h * 0.9), int(w * 0.3):int(w * 0.7)]
+    return float(roi.std()) < threshold_std

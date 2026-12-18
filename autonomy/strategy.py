@@ -36,7 +36,7 @@ class StrategyConfig:
     observe_window_s: float = 0.6
     align_window_s: float = 0.45
     align_lateral_tol_m: float = 0.0015
-    align_yaw_tol_rad: float = math.radians(1.5)
+    align_yaw_tol_rad: float = math.radians(3.0)   # gripper accepts ~5.7 deg (dot >= 0.995)
     align_distance_tol_m: float = 0.01
     max_align_iterations: int = 5
     max_grasp_attempts: int = 2
@@ -49,6 +49,7 @@ class StrategyConfig:
     encoder_stale_s: float = 0.25
     imu_stale_s: float = 0.25
     camera_stale_s: float = 0.6
+    blind_wait_s: float = 15.0      # wait this long when no stone marker at all is visible (occlusion)
     stale_abort_s: float = 2.0
     obstacle_abort_s: float = 8.0
     localization_wait_s: float = 3.0
@@ -70,6 +71,7 @@ class Context:
     lidar: object                  # LidarPerception
     gripper: GripperSequencer
     beacon_fix_time: float | None = None
+    camera_obstructed: bool = False      # onboard camera view blocked (low-texture centre)
 
 
 class MatchStrategy:
@@ -93,6 +95,8 @@ class MatchStrategy:
         self.buffer: list = []
         self.window_start = None
         self.bias_done = False
+        self.imu_degraded = False
+        self.blind_since = None       # TARGET_SELECTION: no stone marker seen at all since
         self.drop_zone = next(z for z in YELLOW_CONSTRUCTION_ZONES if z.name == config.drop_zone)
         self.commanded = BodyCommand()
         self._last_tick = None
@@ -146,11 +150,18 @@ class MatchStrategy:
         enc_age = None if ctx.last_encoder_time is None else t - ctx.last_encoder_time
         imu_age = None if ctx.last_imu_time is None else t - ctx.last_imu_time
         if self.state != "INIT" and (enc_age is None or enc_age > cfg.encoder_stale_s):
+            # Without wheel odometry there is no translation estimate: hold, then stop.
             reason = f"encoders stale ({enc_age})"
-        elif self.state != "INIT" and (imu_age is None or imu_age > cfg.imu_stale_s):
-            reason = f"IMU stale ({imu_age})"
         if reason:
             return self._hold(ctx, "sensor", reason, cfg.stale_abort_s, "SAFE_STOP")
+        # A late or missing IMU only degrades heading: the estimator falls back to wheel
+        # heading (with growing sigma_yaw) and motion continues at reduced speed.
+        imu_degraded = self.state != "INIT" and (imu_age is None or imu_age > cfg.imu_stale_s)
+        if imu_degraded != self.imu_degraded:
+            self.log("imu_degraded" if imu_degraded else "imu_recovered", t=t, age=imu_age, state=self.state)
+            self.imu_degraded = imu_degraded
+            if imu_degraded:
+                self.result["imu_degraded_events"] = self.result.get("imu_degraded_events", 0) + 1
         if ctx.estimate.confidence == "lost" and self.state not in ("INIT",):
             return self._hold(ctx, "localization", f"sigma_xy={ctx.estimate.sigma_xy:.3f} sigma_yaw={ctx.estimate.sigma_yaw:.3f}",
                               cfg.localization_wait_s, "SAFE_STOP")
@@ -164,7 +175,7 @@ class MatchStrategy:
             self.log("hold_end", t=t, kind=self.hold_reason, duration=t - self.hold_since)
             self.hold_reason = self.hold_since = None
             self.ctrl.reset()
-        if ctx.estimate.confidence == "degraded":
+        if ctx.estimate.confidence == "degraded" or self.imu_degraded:
             proposed = BodyCommand(proposed.vx * 0.6, proposed.vy * 0.6, proposed.wz * 0.7)
         return proposed
 
@@ -277,9 +288,24 @@ class MatchStrategy:
                 break
         if best is None and ctx.t - self.window_start < 3 * self.cfg.observe_window_s:
             return None    # keep observing a little longer before retrying elsewhere
+        if best is None and not cols and ctx.camera_obstructed:
+            # No stone where the quarry should be *and* the view is obstructed: wait for
+            # the view to clear (state timeout restarted) for a bounded time before
+            # counting a retry.  An empty quarry with a clear view is retried at once.
+            if self.blind_since is None:
+                self.blind_since = ctx.t
+                self.log("camera_blind", t=ctx.t, quarry=q.name)
+            if ctx.t - self.blind_since < self.cfg.blind_wait_s:
+                self.state_since = ctx.t
+                self.window_start, self.buffer = ctx.t, []
+                return None
+        if self.blind_since is not None:
+            self.log("camera_blind_end", t=ctx.t, duration=ctx.t - self.blind_since, observations=len(self.buffer))
+            self.blind_since = None
         if best is None:
             self.observation_retry += 1
             self.retry("observation")
+            self.state_since = ctx.t     # each bounded re-observation gets its own budget
             if self.observation_retry > self.cfg.max_observation_retries:
                 self.quarry_index += 1
                 self.observation_retry = 0
