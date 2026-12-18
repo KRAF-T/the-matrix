@@ -35,7 +35,7 @@ The default suite has 23 tests, of which 19 pass and 4 opt-in Godot integration
 tests are skipped. The two barrier integration tests passed separately. Camera
 JPEG and calibration round trips are covered by contract tests; the live
 transport boundary was not separately instrumented to compare original bytes.
-Recording throughput and peak memory limits have not been characterized.
+The original 100-second run did not measure throughput or peak memory.
 
 After rebasing onto integrated main, the barrier integration suite also passed
 with progressive LiDAR and 0.3 seconds of simulated LiDAR, IMU and encoder
@@ -51,5 +51,40 @@ verified each copy. Base64 JSON occupied 147,873,792 bytes and took 0.836 s to
 write and 0.434 s to read; native BLOBs occupied 110,804,992 bytes and took
 0.290 s to write and 0.084 s to read. This is a short cached storage experiment,
 not a sustained disk benchmark or a live camera recording. Version 2 uses
-BLOBs; existing version 1 sessions remain supported. Peak memory and live
-acquisition-to-replay fidelity require the integrated 16 MP test.
+BLOBs; existing version 1 sessions remain supported. The live combined-branch
+measurements below cover memory and acquisition-to-replay fidelity separately.
+
+## Live 16 MP combined-branch validation
+
+On 2026-12-18, a temporary combined checkout joined recording commit `375a2f2`
+on main `88b1075` with the camera team's local commit `cc03555`. The temporary
+merge resolved camera/command port and profile-name conflicts and combined both
+configurations; it is not an integrated or merged camera PR. Godot 4.7.1 ran
+graphically on the Apple M3 Pro. The central Hawkeye profile was 4624×3472 at
+10 Hz simulation time, with the other cameras disabled; progressive LiDAR,
+IMU and encoders remained enabled with 0.2 s simulated latency.
+
+In a 20.09 s simulation (27.50 s wall time), the complete recording contained
+200 camera frames, 200 completed LiDAR scans, and 2,009 samples each from IMU
+and encoders. Barrier counts matched, with no gaps or receiver packet drops;
+integrity validation passed. The database was 228,917,248 bytes, or 7.94 MiB/s
+of database growth averaged over recording wall time. macOS process accounting
+reported 481,959,936 written bytes, or 16.71 MiB/s over the same interval;
+this includes SQLite journal and other process writes and is not an isolated
+physical device benchmark. Recorder maximum RSS was 40,321,024 bytes. Godot
+RSS sampled every 100 ms peaked at 469,856 KiB, a sampled lower bound on its
+true peak. Offline replay with Godot stopped read all 4,418 measurements in
+0.645 s (338 MiB/s based on database size), with data potentially served from
+cache. A separate CLI replay took 0.63 s and reached 42,532,864 bytes maximum
+RSS as reported by `/usr/bin/time -l`.
+
+All 200 JPEG SHA-256 values captured at the receiver matched replay. In a second
+short run, the temporary Godot checkout wrote each freshly encoded JPEG before
+transport to a separate file. Direct byte comparisons against replay passed for
+all 21 frames, with matching counts, a complete barrier and no validation errors.
+The separate evidence writes make that run unsuitable as a throughput result.
+These are short, host-specific tests, not a 100-second 16 MP capacity guarantee.
+`validation/benchmark_recording_live_16mp.py --session /tmp/NEW_SESSION` can
+repeat the measurement on macOS in a checkout containing the camera profiles;
+`--direct` compares the receiver's image bytes in memory and increases RSS.
+Capturing the encoder output itself requires the temporary instrumentation above.
