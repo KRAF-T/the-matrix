@@ -113,6 +113,7 @@ def main(argv=None):
     ap.add_argument("--stream-port", type=int, default=9765)
     ap.add_argument("--no-evaluation", action="store_true", help="do not collect ground truth")
     ap.add_argument("--no-record", action="store_true", help="do not record the sensor session")
+    ap.add_argument("--godot-arg", action="append", default=[], help="extra simulator argument, e.g. --godot-arg=--dashboard (repeatable)")
     ap.add_argument("--max-wall-s", type=float, default=240.0)
     args = ap.parse_args(argv)
 
@@ -129,7 +130,7 @@ def main(argv=None):
     proc = log_file = None
     if args.launch_godot:
         proc, log_file = launch_godot(sim_cfg_path.resolve(), args.command_port, args.stream_port, out / "godot.log",
-                                      evaluation=not args.no_evaluation, extra=list(run_cfg["simulator"].get("extra_args", [])) + (["--dual-robot"] if args.dual_robot else []))
+                                      evaluation=not args.no_evaluation, extra=list(run_cfg["simulator"].get("extra_args", [])) + (["--dual-robot"] if args.dual_robot else []) + list(args.godot_arg))
     log = JsonlLog(out / "controller.jsonl")
     probe = recorder = controller = None
     status = "error"

@@ -80,6 +80,12 @@ var other_imu_current := {}
 var other_camera: Camera3D
 var other_lateral_camera: Camera3D
 var other_stream: CameraStream
+## Optional live dashboard (--dashboard). Read-only consumers of delivered samples.
+var dashboard: CanvasLayer
+var telemetry_tap := Callable()
+## Authoritative score by team, e.g. {"yellow": 12, "blue": 8, "partial": true}. Empty until a scoring
+## system exists; the dashboard then shows the score as not evaluated. See docs/dashboard.md.
+var match_score: Dictionary = {}
 var other_rolling_distances := PackedFloat32Array()
 var other_rolling_times: Array[float] = []
 var other_rolling_start := 0.0
@@ -719,6 +725,8 @@ func _ready() -> void:
 	if venue_enabled:
 		build_venue()
 		update_venue(0.0)
+	if "--dashboard" in OS.get_cmdline_user_args() and sensor_mode:
+		call_deferred("build_dashboard")
 	if show_hud:
 		build_hud()
 		if lidar_enabled:
@@ -1177,6 +1185,8 @@ func recording_barrier() -> Dictionary:
 # Best-effort observer is independent of robot queues. Overflow is explicit;
 # it is diagnostic only and never constitutes a lossless completion barrier.
 func observe(owner: String, kind: String, value: Dictionary) -> void:
+	if kind == "measurement" and telemetry_tap.is_valid() and not value.has("camera_id"):
+		telemetry_tap.call(owner, value)
 	if not observe_dual or observation_terminal:
 		return
 	if observation_queue.size() >= OBSERVATION_QUEUE_LIMIT:
@@ -1806,6 +1816,25 @@ func update_wheel_surfaces(body: Node3D, model) -> void:
 			if point.x >= float(bounds[0]) and point.x <= float(bounds[1]) and point.z >= float(bounds[2]) and point.z <= float(bounds[3]):
 				factor = clampf(float(zone.traction), 0.0, 1.0)
 		model.surface_traction[i] = factor
+
+func lidar_mount_yaw(team: String) -> float:
+	var parameters := lidar_parameters if team == "yellow" else other_lidar_parameters
+	return configured_camera_vector(parameters, "mount_rotation_godot_rad", Vector3.ZERO).y
+
+
+func build_dashboard() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	dashboard = preload("res://dashboard.gd").new(self)
+	add_child(dashboard)
+	telemetry_tap = Callable(dashboard, "on_measurement")
+	if stream != null:
+		stream.frame_tap = Callable(dashboard, "on_camera")
+		stream.tap_owner = "yellow"
+	if other_stream != null:
+		other_stream.frame_tap = Callable(dashboard, "on_camera")
+		other_stream.tap_owner = "blue"
+
 
 func wheel_command_speeds(normalized: PackedFloat32Array) -> PackedFloat32Array:
 	var max_rad_s := ROBOT_SPEED / wheel_radius

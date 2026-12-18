@@ -47,6 +47,9 @@ var stream_camera_ids: Array = []
 var session_id := ""
 var match_session_id := ""
 var owner_id := ""
+## Dashboard tap: (owner, camera id, descriptor, capture viewport). GPU texture only, no image copy.
+var frame_tap := Callable()
+var tap_owner := ""
 # Shared camera fan-out uses one bounded latest-packet slot per subscriber.
 var shared_target: Node
 var shared_pending := PackedByteArray()
@@ -452,6 +455,8 @@ func collect_versioned_frame() -> void:
 			"schema_version": 1, "session_id": session_id,
 			"calibration_id": "sim_%s_%dx%d_v1%s" % [id, output.size.x, output.size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
 			"width": output.size.x, "height": output.size.y, "payload_size": jpeg.size()})
+		if frame_tap.is_valid():
+			frame_tap.call(tap_owner, id, descriptors.back(), output)
 	if not match_session_id.is_empty():
 		for descriptor in descriptors:
 			descriptor["match_session_id"] = match_session_id
