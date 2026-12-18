@@ -43,7 +43,7 @@ func run() -> void:
 	arena.simulation_time = 100.0
 	await physics_frame
 	await physics_frame
-	if not arena.match_ended or arena.remote_drive != Vector3.ZERO or arena.other_drive != Vector3.ZERO:
+	if not arena.match_ended or arena.match_end_reason != "duration_elapsed" or arena.remote_drive != Vector3.ZERO or arena.other_drive != Vector3.ZERO:
 		push_error("Match termination must stop both robot commands")
 		quit(1)
 		return

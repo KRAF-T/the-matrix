@@ -36,9 +36,20 @@ on Godot select the yellow ports; blue uses command +1 and stream +3. Pass the
 matching ports to each starter. An unavailable port causes Godot to exit.
 Both controllers must call `ready()`; the clock is frozen until both do. If a
 controller disconnects before the start, its readiness is cleared. A running
-controller disconnect clears its own drive request. There is currently no
-reconnection supervisor or wall-clock match timeout. Restart Godot for a new
-session. Only use trusted local processes: a process can connect to either
+controller disconnect clears its own drive request. The remaining controller
+can continue and a disconnected controller can reconnect. The motion watchdog
+expires after 0.5 simulated seconds; it does not advance while physics is
+paused. Dual lossless recording remains unavailable, so no recording-mode
+watchdog policy is provided. Restart Godot for a new session.
+
+To bound startup, set `simulation.controller_ready_timeout_wall_s` to a positive
+number in the sensor configuration. The monotonic wall-clock countdown starts
+when the first controller signals readiness; reconnecting does not extend it.
+If nobody signals readiness, no countdown starts. On timeout, the match ends at
+simulation time zero with `end_reason = "controller_ready_timeout"`. A value
+of zero (the default) disables this timeout. `status()` also reports `lifecycle`
+(`waiting`, `running`, or `ended`); normal completion reports
+`end_reason = "duration_elapsed"`. Only use trusted local processes: a process can connect to either
 unoccupied port.
 
 ## Sensor and actuator basics

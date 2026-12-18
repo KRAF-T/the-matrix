@@ -95,6 +95,9 @@ var other_bridge: Node
 var match_started := false
 var controller_ready := [false, false]
 var match_ended := false
+var match_end_reason := ""
+var ready_timeout_s := 0.0
+var ready_deadline_us := 0
 var recording_state := "inactive"
 var recording_error := ""
 var remote_drive := Vector3.ZERO
@@ -174,6 +177,12 @@ func _ready() -> void:
 			return
 		sensor_configuration = config.duplicate(true)
 		var settings: Dictionary = config.simulation
+		var timeout_value: Variant = settings.get("controller_ready_timeout_wall_s", 0.0)
+		if not (timeout_value is int or timeout_value is float) or not is_finite(float(timeout_value)) or float(timeout_value) < 0.0:
+			push_error("Invalid controller readiness timeout")
+			get_tree().quit(1)
+			return
+		ready_timeout_s = float(timeout_value)
 		var profiles: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://dynamics_profiles.json"))
 		var profile_name := str(settings.get("dynamics_profile", "ideal"))
 		for arg in OS.get_cmdline_user_args():
@@ -1346,6 +1355,30 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	refresh_hud()
 
 
+# Readiness uses monotonic wall time because simulation time is frozen before start.
+# Once the first controller is ready, disconnect/reconnect does not extend the deadline.
+func check_ready_timeout() -> void:
+	if dual_robot and not match_started and not match_ended and ready_deadline_us > 0 and Time.get_ticks_usec() >= ready_deadline_us:
+		finish_match("controller_ready_timeout")
+
+
+func finish_match(reason: String) -> void:
+	if match_ended:
+		return
+	match_ended = true
+	match_end_reason = reason
+	remote_drive = Vector3.ZERO
+	other_drive = Vector3.ZERO
+	remote_deadline = 0.0
+	other_deadline = 0.0
+	if evaluation_enabled:
+		evaluation_events.append({"type": "match_ended", "time_s": simulation_time, "reason": reason})
+
+
+func _process(_delta: float) -> void:
+	check_ready_timeout()
+
+
 func _physics_process(delta: float) -> void:
 	if paused or (stream != null and not match_mode):
 		return
@@ -1353,11 +1386,7 @@ func _physics_process(delta: float) -> void:
 		if not match_started or match_ended:
 			return
 		if simulation_time >= 100.0:
-			if evaluation_enabled:
-				evaluation_events.append({"type": "match_ended", "time_s": simulation_time})
-			match_ended = true
-			remote_drive = Vector3.ZERO
-			other_drive = Vector3.ZERO
+			finish_match("duration_elapsed")
 			return
 	var previous_robot_position := robot.global_position
 	var previous_opponent_position := other_robot.global_position

@@ -57,6 +57,7 @@ func _process(_delta: float) -> void:
 
 
 func handle(line: String) -> void:
+	arena.check_ready_timeout()
 	var parsed: Variant = JSON.parse_string(line)
 	var error := ""
 	if not parsed is Dictionary:
@@ -76,6 +77,8 @@ func handle(line: String) -> void:
 			"start":
 				if not arena.match_started and not arena.match_ended and arena.recording_state != "aborted" and arena.recording_state != "finalizing":
 					if arena.dual_robot:
+						if arena.ready_deadline_us == 0 and arena.ready_timeout_s > 0.0:
+							arena.ready_deadline_us = Time.get_ticks_usec() + ceili(arena.ready_timeout_s * 1000000.0)
 						arena.controller_ready[1 if second_robot else 0] = true
 						arena.match_started = arena.controller_ready[0] and arena.controller_ready[1]
 					else:
@@ -152,6 +155,8 @@ func handle(line: String) -> void:
 		"time": arena.simulation_time,
 		"started": arena.match_started,
 		"ended": arena.match_ended,
+		"end_reason": arena.match_end_reason,
+		"lifecycle": "ended" if arena.match_ended else ("running" if arena.match_started else "waiting"),
 		"ready": arena.controller_ready[1 if second_robot else 0] if arena.dual_robot else arena.match_started,
 		"recording_state": arena.recording_state,
 		"recording_error": arena.recording_error,
