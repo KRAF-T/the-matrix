@@ -1,0 +1,229 @@
+"""Runtime loop: sensors -> estimation/perception -> strategy -> actuation.
+
+Inputs are limited to a ``SensorSource`` (contracts), camera calibrations, the
+run configuration (static field map, known start pose), and a ``RobotInterface``
+(actuation, match clock, actuator feedback).  No ground truth is reachable from
+here: this module does not import ``autonomy.evaluation``.
+"""
+from __future__ import annotations
+
+import collections
+import math
+import time
+from dataclasses import dataclass, field
+
+from sensor_foundations.contracts import CameraFrame, ImuSample, LidarScan, WheelEncoderSample
+
+from .acquisition import FaultInjector, SensorPump
+from .control import BodyCommand
+from .estimator import EstimatorConfig, StateEstimator
+from .field import YELLOW_START_POSE
+from .imu import GyroHeading
+from .lidar import LidarConfig, LidarPerception
+from .manipulation import GripperSequencer
+from .odometry import MecanumOdometry, WheelGeometry
+from .strategy import Context, MatchStrategy, StrategyConfig
+from .vision import (STONE_MARKER_ID, STONE_MARKER_SIZE_M, ROBOT_TAG_SIZE_M, BeaconLocalizer, MarkerDetector,
+                     stone_hypotheses)
+
+
+@dataclass
+class ControllerConfig:
+    tick_s: float = 0.02
+    estimate_log_period_s: float = 0.05
+    beacon_cameras: list = field(default_factory=list)   # e.g. ["central"]; empty disables
+    beacon_period_s: float = 0.2
+    robot_tag_id: int = 6
+    observation_memory_s: float = 1.5
+
+
+class AutonomousController:
+    def __init__(self, robot, source, calibrations, configuration, log, *, recorder=None,
+                 strategy_config: StrategyConfig | None = None, estimator_config: EstimatorConfig | None = None,
+                 lidar_config: LidarConfig | None = None, controller_config: ControllerConfig | None = None,
+                 faults: FaultInjector | None = None, imu_mount=None, gravity=9.8, frame_sink=None):
+        self.robot = robot
+        self.calibrations = calibrations
+        self.log = log
+        self.recorder = recorder
+        self.cfg = controller_config or ControllerConfig()
+        self.faults = faults
+        self.frame_sink = frame_sink
+        self.pump = SensorPump(source)
+        self.odometry = MecanumOdometry(WheelGeometry.from_configuration(configuration))
+        self.gyro = GyroHeading(imu_mount, gravity)
+        self.estimator = StateEstimator(YELLOW_START_POSE, self.odometry, self.gyro, estimator_config)
+        self.lidar = LidarPerception(lidar_config)
+        self.detector = MarkerDetector()
+        self.beacon = BeaconLocalizer(self.cfg.robot_tag_id)
+        self.gripper = GripperSequencer(robot)
+        self.strategy = MatchStrategy(strategy_config or StrategyConfig(), log)
+        self.observations: collections.deque = collections.deque()
+        self.robot_camera_time = None
+        self.last_beacon = {}
+        self.beacon_fix_time = None
+        self.match_time = 0.0
+        self.timing = collections.defaultdict(lambda: [0, 0.0, 0.0])  # count, total, max
+        self.counts = collections.Counter()
+        self.stationary_bias = True
+
+    # -- timing helper ---------------------------------------------------------------
+    def _timed(self, key, fn, *args):
+        t0 = time.perf_counter()
+        out = fn(*args)
+        dt = time.perf_counter() - t0
+        rec = self.timing[key]
+        rec[0] += 1
+        rec[1] += dt
+        rec[2] = max(rec[2], dt)
+        return out
+
+    # -- per-measurement processing --------------------------------------------------------
+    def _handle(self, item):
+        self.counts[type(item).__name__] += 1
+        if self.recorder is not None:
+            self.recorder.write(item)
+        if isinstance(item, WheelEncoderSample):
+            self._timed("encoders", self.estimator.on_encoders, item)
+        elif isinstance(item, ImuSample):
+            if self.strategy.state == "INIT" and self.stationary_bias:
+                self.gyro.observe_stationary(item)
+            self._timed("imu", self.estimator.on_imu, item)
+        elif isinstance(item, LidarScan):
+            clusters = self._timed("lidar", self.lidar.process, item, self._pose_at)
+            self.log("lidar", t=item.metadata.acquisition_time_s, seq=item.metadata.sequence,
+                     clusters=[list(c) for c in clusters], confirmed=[tr.to_dict() for tr in self.lidar.confirmed()],
+                     points=len(self.lidar.last_points_world))
+        elif isinstance(item, CameraFrame):
+            self._camera(item)
+
+    def _pose_at(self, t):
+        return self.estimator.pose_at(t)
+
+    def _camera(self, frame):
+        cal = self.calibrations.get(frame.camera_id)
+        if cal is None or not frame.metadata.valid:
+            self.counts["camera_invalid"] += 1
+            return
+        t = frame.metadata.acquisition_time_s
+        if frame.camera_id == "robot":
+            gray = self._timed("jpeg_decode", self.detector.decode, frame)
+            dets = self._timed("aruco_robot", self.detector.detect, gray, cal, {STONE_MARKER_ID: STONE_MARKER_SIZE_M})
+            obs = []
+            for d in dets:
+                o = stone_hypotheses(d, cal, frame.camera_id, t, stats=self.detector.stats)
+                if o is not None:
+                    obs.append(o)
+                    self.observations.append(o)
+            self.robot_camera_time = t
+            while self.observations and self.observations[0].time_s < t - self.cfg.observation_memory_s:
+                self.observations.popleft()
+            self.log("vision", t=t, camera="robot", seq=frame.metadata.sequence, detections=len(dets),
+                     accepted=[{"c": o.center.tolist(), "level": o.level, "face": o.face, "yaw": o.long_axis_yaw,
+                                "err": o.reprojection_px, "amb": o.ambiguity_ratio, "corners": o.corners.tolist()} for o in obs],
+                     rejected=len(dets) - len(obs))
+            if self.frame_sink is not None:
+                self.frame_sink(frame, dets, obs)
+        elif frame.camera_id in self.cfg.beacon_cameras:
+            last = self.last_beacon.get(frame.camera_id, -1e9)
+            if t - last < self.cfg.beacon_period_s:
+                return
+            self.last_beacon[frame.camera_id] = t
+            gray = self._timed("jpeg_decode", self.detector.decode, frame)
+            dets = self._timed("aruco_beacon", self.detector.detect, gray, cal, {self.cfg.robot_tag_id: ROBOT_TAG_SIZE_M})
+            for d in dets:
+                fix = self.beacon.estimate(d, cal)
+                if fix is None:
+                    continue
+                accepted = self.estimator.apply_absolute(t, fix["x"], fix["y"], fix["yaw"], fix["sigma_xy"], fix["sigma_yaw"])
+                if accepted:
+                    self.beacon_fix_time = t
+                self.log("beacon", t=t, camera=frame.camera_id, accepted=accepted, **fix)
+
+    # -- main loop ------------------------------------------------------------------------------
+    def run(self, max_wall_s=200.0):
+        self.pump.start()
+        self.robot.start()
+        self.log("start", t=0.0)
+        wall0 = time.monotonic()
+        next_log = 0.0
+        command = BodyCommand()
+        try:
+            while True:
+                tick0 = time.perf_counter()
+                if self.pump.error is not None:
+                    self.log("sensor_source_error", t=self.match_time, error=repr(self.pump.error))
+                    raise self.pump.error
+                items = self.pump.drain()
+                items.sort(key=lambda m: m.metadata.acquisition_time_s)
+                for item in items:
+                    for out in (self.faults.apply(item, self.match_time) if self.faults else (item,)):
+                        self._handle(out)
+                self.estimator.flush(self.match_time)
+                # The previous drive/stop response carries the match clock and actuator
+                # feedback, so one bridge round trip per tick suffices.
+                clock = self.robot.last_clock
+                if clock is None:
+                    clock = self._timed("bridge_status", self.robot.status)
+                self.match_time = clock.time_s
+                if clock.ended:
+                    self.log("match_ended", t=clock.time_s)
+                    break
+                snap = self.estimator.snapshot()
+                ctx = Context(self.match_time, snap, self.estimator, list(self.observations), self.robot_camera_time,
+                              self.estimator.last_encoder_time, self.estimator.last_imu_time, self.lidar, self.gripper,
+                              self.beacon_fix_time)
+                previous_state = self.strategy.state
+                command = self._timed("strategy", self.strategy.step, ctx)
+                if previous_state == "INIT" and self.strategy.state != "INIT":
+                    self.stationary_bias = False
+                    self.log("gyro_bias", t=self.match_time, bias=self.gyro.bias, samples=self.gyro.bias_samples)
+                f, r, w = command.normalised()
+                try:
+                    if command.is_zero:
+                        self._timed("bridge_command", self.robot.stop)
+                    else:
+                        self._timed("bridge_command", self.robot.drive, f, r, w)
+                except RuntimeError as exc:
+                    self.log("bridge_error", t=self.match_time, error=str(exc))
+                if self.match_time >= next_log:
+                    fb = self.robot.gripper_feedback()
+                    self.log("estimate", **snap.to_dict(), match_t=self.match_time, state=self.strategy.state,
+                             hold=self.strategy.hold_reason, cmd=[command.vx, command.vy, command.wz],
+                             gripper=None if fb is None else {"h": fb.height_m, "target": fb.target_height_m,
+                                                              "status": fb.status, "holding": fb.holding},
+                             queue=self.pump.queue.qsize())
+                    if self.recorder is not None:
+                        self.recorder.event("command", self.match_time, {"forward": f, "right": r, "turn": w,
+                                                                          "state": self.strategy.state})
+                    next_log = self.match_time + self.cfg.estimate_log_period_s
+                rec = self.timing["tick"]
+                dt = time.perf_counter() - tick0
+                rec[0] += 1
+                rec[1] += dt
+                rec[2] = max(rec[2], dt)
+                if time.monotonic() - wall0 > max_wall_s:
+                    self.log("wall_timeout", t=self.match_time)
+                    break
+                time.sleep(max(0.0, self.cfg.tick_s - dt))
+        finally:
+            try:
+                self.robot.stop()
+            except Exception:
+                pass
+            self.pump.close()
+
+    def summary(self):
+        return {"strategy": self.strategy.result, "final_state": self.strategy.state,
+                "estimate": self.estimator.snapshot().to_dict(),
+                "timing": {k: {"count": v[0], "mean_ms": 1000 * v[1] / max(v[0], 1), "max_ms": 1000 * v[2]}
+                           for k, v in self.timing.items()},
+                "counts": dict(self.counts), "pump_dropped": self.pump.dropped,
+                "odometry": {"samples": self.odometry.samples, "gaps": self.odometry.gaps, "rejected": self.odometry.rejected},
+                "imu": {"samples": self.gyro.samples, "gaps": self.gyro.gaps, "bias": self.gyro.bias},
+                "estimator": {"gyro_fallbacks": self.estimator.gyro_fallbacks, "fixes": self.estimator.fixes,
+                              "fix_rejections": self.estimator.fix_rejections, "travel_m": self.estimator.travel_m},
+                "lidar": {"scans": self.lidar.scans, "gaps": self.lidar.gaps},
+                "vision": vars(self.detector.stats), "beacon": {"attempts": self.beacon.attempts, "accepted": self.beacon.accepted},
+                "faults": dict(self.faults.counts) if self.faults else {},
+                "gripper_history": self.gripper.history}

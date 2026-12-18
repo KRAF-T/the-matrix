@@ -1,0 +1,5 @@
+{
+  "extends": "base.json",
+  "description": "Stage C - nominal profiles plus a low-traction patch (traction 0.5) across the route between the throne room and the quarry.",
+  "simulator": {"overrides": {"simulation": {"dynamics_overrides": {"drivetrain": {"surface_zones": [{"bounds_xz": [-0.9, -0.1, -0.2, 0.7], "traction": 0.5}]}}}}}
+}

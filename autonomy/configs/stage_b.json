@@ -1,0 +1,5 @@
+{
+  "extends": "base.json",
+  "description": "Stage B - nominal profiles: motor dynamics and slip, encoder noise/drops/latency, IMU bias/noise/latency, nominal LiDAR.",
+  "simulator": {"base_sensor_config": "examples/configs/nominal.json", "overrides": {}}
+}

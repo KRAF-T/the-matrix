@@ -1,0 +1,5 @@
+{
+  "extends": "base.json",
+  "description": "Stage C - stress drivetrain/IMU/encoders (reduced traction, large slip, 4% encoder drops) and stress LiDAR.",
+  "simulator": {"base_sensor_config": "examples/configs/stress.json", "overrides": {}}
+}
