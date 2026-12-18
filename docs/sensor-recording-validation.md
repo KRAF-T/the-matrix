@@ -30,11 +30,12 @@ detection, not source backpressure or a lossless guarantee under overload.
 
 Run `python3 -m unittest discover -s tests/python -q` for unit tests and
 `RUN_RECORDING_INTEGRATION=1 python3 -m unittest discover -s tests/python -p
-test_recording_integration.py -v` for the two local-port integration tests.
-The default suite has 23 tests, of which 19 pass and 4 opt-in Godot integration
-tests are skipped. The two barrier integration tests passed separately. Camera
+test_recording_integration.py -v` for the local-port integration tests.
+At the time of the original run, the default suite had 23 tests; the two
+barrier integration tests passed separately. Camera
 JPEG and calibration round trips are covered by contract tests; the live
-transport boundary was not separately instrumented to compare original bytes.
+transport boundary was not instrumented in that run; the later 16 MP test below
+compares encoded source bytes directly.
 The original 100-second run did not measure throughput or peak memory.
 
 After rebasing onto integrated main, the barrier integration suite also passed
@@ -88,3 +89,15 @@ These are short, host-specific tests, not a 100-second 16 MP capacity guarantee.
 repeat the measurement on macOS in a checkout containing the camera profiles;
 `--direct` compares the receiver's image bytes in memory and increases RSS.
 Capturing the encoder output itself requires the temporary instrumentation above.
+
+## Final regression against integrated main
+
+On 2026-12-18, the PR branch based on main `88b1075` passed all 25 Godot
+regression scripts, including the non-default configuration fixture, the
+100-second simulated LiDAR match and the combined slip/IMU/progressive-LiDAR
+check. `python3 -m unittest discover -s tests/python -v` ran 26 tests: 21 passed
+and five opt-in simulator tests were skipped. Those five were then run separately
+and passed: two lifecycle/queue tests and three recording tests covering disabled
+sensors, delayed progressive LiDAR and slow-consumer loss detection. The Godot
+regression scripts used fixed-frame execution; the opt-in networking tests ran
+with normal timing.

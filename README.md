@@ -184,3 +184,5 @@ Preliminary transport-independent Python contracts, frame conversions, and a sta
 Final integration results and remaining acceptance gaps: [docs/integration-validation.md](docs/integration-validation.md).
 
 LiDAR physique : configuration, hypothèses et validation préliminaire dans [docs/lidar-fidelity.md](docs/lidar-fidelity.md).
+
+Sensor session recording, replay and integrity checks are documented in [Sensor recording and replay](docs/sensor-recording.md), with measurements in the [validation report](docs/sensor-recording-validation.md).

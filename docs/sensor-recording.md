@@ -6,8 +6,8 @@ calibrations, software/session metadata, command events and each version 1
 sensor contract as JSON. Camera image bytes are stored in a native SQLite BLOB
 and are never recompressed; the JSON representation has an empty image field.
 The measurement checksum covers the UTF-8 JSON followed by the BLOB bytes.
-Version 1 sessions with base64 images remain readable and validatable. SQLite transactions persist each
-measurement. A new session starts incomplete, so an interruption cannot create
+Version 1 sessions with base64 images remain readable and validatable. SQLite
+transactions persist each measurement. A new session starts incomplete, so an interruption cannot create
 a complete session accidentally. Large generated sessions should stay out of Git.
 
 ## Completion and loss accounting
@@ -68,3 +68,6 @@ never yields ground truth. Generate a small synthetic example with
 maximum measurement age and counters for stale or missing-timestamp observations.
 It requires a trustworthy mapping between source and consumer monotonic clocks.
 It does not change the underlying bounded queues or serve lossless replay.
+
+See the [validation report](sensor-recording-validation.md) for the full-match,
+delayed LiDAR and live 16 MP recording and JPEG comparisons.
