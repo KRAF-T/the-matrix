@@ -161,6 +161,14 @@ Les vitesses sont normalisées entre -1 et 1 dans le repère du robot. Une comma
 
 Le mode match utilise les collisions et la pince du mode physique, avec un lidar acquis par lots à chaque pas physique. Les effets temporels `--sensor-effects` ne sont pas encore pris en charge dans ce mode. Le robot adverse suit une trajectoire scriptée avec collisions physiques simplifiées. Il n'y a pas d'évitement automatique fourni par le serveur. Le code de stratégie doit utiliser ses capteurs pour décider quand s'arrêter.
 
+## Match autonome piloté par les capteurs (expérimental)
+
+Le paquet `autonomy/` contient un programme de match qui n'utilise que les informations disponibles sur un robot physique. Il s'appuie sur les codeurs, le gyroscope, la caméra embarquée (ArUco 13), le lidar et le retour de la pince, sans pose exacte ni vérité terrain. Il réalise une prise de pierre, une dépose dans le mur central et un retour en salle du trône. Les commandes, l'architecture, les résultats et les limites sont dans [docs/perception-driven-match.md](docs/perception-driven-match.md).
+
+```sh
+python -m autonomy.run --config autonomy/configs/stage_b.json --out runs/b0 --launch-godot
+```
+
 ## Rejouer et exporter une vue
 
 Godot peut exporter les images d'une caméra sans interface, à une cadence fixée. Depuis ce dossier :

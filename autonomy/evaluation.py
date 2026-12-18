@@ -86,6 +86,20 @@ def _truth_at(truth, t):
     return truth[i]
 
 
+def _robot_truth_interp(truth, t):
+    """Linearly interpolated true robot pose at simulation time t (None if outside)."""
+    times = [r["t"] for r in truth]
+    i = bisect.bisect_left(times, t)
+    if i == 0 or i >= len(truth):
+        return None
+    a, b = truth[i - 1], truth[i]
+    if b["t"] - a["t"] > 0.2 or b["t"] == a["t"]:
+        return None
+    w = (t - a["t"]) / (b["t"] - a["t"])
+    ra, rb = a["robot"], b["robot"]
+    return [ra[0] + w * (rb[0] - ra[0]), ra[1] + w * (rb[1] - ra[1]), ra[2] + w * wrap(rb[2] - ra[2])]
+
+
 def compute_metrics(run_dir: Path):
     run_dir = Path(run_dir)
     log = load_jsonl(run_dir / "controller.jsonl")
@@ -95,16 +109,23 @@ def compute_metrics(run_dir: Path):
     m = {"run": run_dir.name, "ground_truth_samples": len(truth)}
     est = [r for r in log if r["kind"] == "estimate"]
     if truth and est:
-        errs, herrs = [], []
+        errs, herrs, within2, worst = [], [], 0, None
         for r in est:
-            g = _truth_at(truth, r["t"])
-            if abs(g["t"] - r["t"]) > 0.06:
+            g = _robot_truth_interp(truth, r["t"])
+            if g is None:
                 continue
-            errs.append(math.hypot(r["x"] - g["robot"][0], r["y"] - g["robot"][1]))
-            herrs.append(abs(wrap(r["yaw"] - g["robot"][2])))
+            e = math.hypot(r["x"] - g[0], r["y"] - g[1])
+            errs.append(e)
+            herrs.append(abs(wrap(r["yaw"] - g[2])))
+            within2 += int(e <= 2 * r["sigma_xy"])
+            if worst is None or e > worst[0]:
+                worst = (e, r["t"], r.get("state"))
         if errs:
-            m["position_error_m"] = {"mean": sum(errs) / len(errs), "max": max(errs), "final": errs[-1]}
+            m["position_error_m"] = {"mean": sum(errs) / len(errs), "max": max(errs), "final": errs[-1],
+                                     "max_at": {"t": worst[1], "state": worst[2]}}
             m["heading_error_rad"] = {"mean": sum(herrs) / len(herrs), "max": max(herrs), "final": herrs[-1]}
+            m["uncertainty_consistency"] = {"fraction_error_within_2sigma": within2 / len(errs),
+                                            "final_sigma_xy": est[-1]["sigma_xy"]}
     # Stone pose estimation error: target estimate vs nearest true stone at that time.
     targets = [r for r in log if r["kind"] == "target"]
     if truth and targets:

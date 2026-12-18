@@ -125,3 +125,12 @@ def stone_footprint(cx, cy, long_axis_yaw):
 
 def inside_table(x: float, y: float, margin: float = 0.0) -> bool:
     return TABLE_X[0] + margin <= x <= TABLE_X[1] - margin and TABLE_Y[0] + margin <= y <= TABLE_Y[1] - margin
+
+
+# Fixed vertical supports outside the playing area that intersect the LiDAR plane.
+# In the simulated venue these are the camera beacon stands (``arena.gd``
+# build_cameras: Godot box 45 x 43 mm at (0.11, -1.17) and 38 x 40 mm at
+# (1.65, 0.72)).  On a real table they would be the organiser's fixed beacon
+# supports, surveyed once.  (name, world x, world y, half extent along world x,
+# half extent along world y); the boxes are axis-aligned.
+LIDAR_LANDMARKS = (("central_mast", 1.17, -0.11, 0.0215, 0.0225), ("lateral_mast", -0.72, -1.65, 0.020, 0.019))

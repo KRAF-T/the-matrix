@@ -26,8 +26,8 @@ from .odometry import MecanumOdometry, OdometryIncrement, integrate
 @dataclass
 class EstimatorConfig:
     gyro_weight: float = 0.95
-    translation_noise: float = 0.003    # systematic sigma growth per metre travelled (scale error, m/m)
-    lateral_noise: float = 0.010        # extra systematic growth per metre of lateral (roller) travel
+    translation_noise: float = 0.02     # systematic sigma growth per metre travelled (scale error, m/m)
+    lateral_noise: float = 0.06         # extra systematic growth per metre of lateral (roller) travel
     random_walk: float = 0.003          # random sigma growth, m per sqrt(m)
     rotation_noise: float = 0.005       # heading sigma growth per radian turned (gyro scale)
     heading_drift_rad_s: float = 0.0005 # heading sigma growth per second of motion (residual gyro bias)
@@ -36,6 +36,8 @@ class EstimatorConfig:
     residual_threshold: float = 0.05    # wheel consistency residual (m/s)
     slip_penalty_m: float = 0.01        # extra position sigma per second of detected slip
     max_gyro_wait_s: float = 0.15       # odometry waits at most this long for gyro coverage
+    zupt_after_s: float = 0.3           # encoders still this long => zero-velocity update
+    zupt_bias_gain: float = 0.02        # bias refinement rate while stationary
     good_xy: float = 0.04
     good_yaw: float = 0.05
     degraded_xy: float = 0.08
@@ -93,6 +95,10 @@ class StateEstimator:
         self.last_encoder_time = None
         self.last_imu_time = None
         self.travel_m = 0.0
+        self._still: collections.deque = collections.deque()
+        self.stationary_since = None   # time since which the controller commands zero velocity
+        self.zupt_active = False
+        self.zupt_updates = 0
         self.history.append((0.0, self.x, self.y, self.yaw))
 
     # -- sensor inputs ---------------------------------------------------------
@@ -121,6 +127,15 @@ class StateEstimator:
             return
         self._pending.append(inc)
         self._drain(force=False)
+
+    def set_commanded_stationary(self, stationary: bool, time_s: float):
+        """Controller hint: zero velocity is being commanded (needed for zero-velocity
+        updates; wheels that do not turn alone cannot tell a stationary robot from a
+        slow rotation below encoder resolution)."""
+        if not stationary:
+            self.stationary_since = None
+        elif self.stationary_since is None:
+            self.stationary_since = time_s
 
     def flush(self, now_s: float):
         """Apply odometry that has waited too long for gyro coverage (missing IMU)."""
@@ -151,6 +166,23 @@ class StateEstimator:
 
     def _apply(self, inc: OdometryIncrement, gyro_dyaw):
         cfg = self.cfg
+        # Stationarity from the *net* wheel motion over a window (single-tick encoder
+        # noise is zero-mean; slow creeping motion is not).
+        self._still.append((inc.time_s, inc.dx_m, inc.dy_m, inc.dyaw_rad))
+        while self._still and self._still[0][0] < inc.time_s - cfg.zupt_after_s:
+            self._still.popleft()
+        span = inc.time_s - self._still[0][0] + inc.dt_s
+        net = (sum(v[1] for v in self._still), sum(v[2] for v in self._still), sum(v[3] for v in self._still))
+        commanded_still = self.stationary_since is not None and inc.time_s - self.stationary_since >= cfg.zupt_after_s
+        self.zupt_active = (commanded_still and span >= cfg.zupt_after_s * 0.9
+                            and math.hypot(net[0], net[1]) < 0.0008 and abs(net[2]) < 0.004)
+        if self.zupt_active and gyro_dyaw is not None:
+            # Zero-velocity update: wheels have not moved, so the residual gyro rate is
+            # bias; refine it and do not integrate it into the heading.  (Rotation with
+            # every wheel locked is not physically possible for this base.)
+            self.gyro.bias += cfg.zupt_bias_gain * gyro_dyaw / inc.dt_s
+            self.zupt_updates += 1
+            gyro_dyaw = 0.0
         if gyro_dyaw is None:
             fused = inc.dyaw_rad
             self.gyro_fallbacks += 1
@@ -185,12 +217,21 @@ class StateEstimator:
         self.history.append((self.time, self.x, self.y, self.yaw))
 
     # -- absolute corrections ------------------------------------------------------
-    def apply_absolute(self, time_s, x, y, yaw, sigma_xy, sigma_yaw, gate_sigma=3.0):
-        """Fuse an absolute pose observation taken at time_s (scalar Kalman-style)."""
+    def apply_absolute(self, time_s, x, y, yaw, sigma_xy, sigma_yaw, gate_sigma=3.0, direction=None):
+        """Fuse an absolute pose observation taken at time_s (scalar Kalman-style).
+
+        ``direction`` (unit vector) restricts the position correction to that axis,
+        e.g. the range direction of a single landmark: the perpendicular component
+        depends on the heading and is not observed.  The isotropic uncertainty is then
+        only partly reduced (the unobserved axis keeps its prior).
+        """
         past = self.pose_at(time_s)
         if past is None:
             return False
         dx, dy, dyaw = x - past.x, y - past.y, wrap(yaw - past.yaw)
+        if direction is not None:
+            proj = dx * direction[0] + dy * direction[1]
+            dx, dy = proj * direction[0], proj * direction[1]
         prior = self.sigma_xy ** 2
         s_xy = math.sqrt(prior + sigma_xy ** 2)
         s_yaw = math.sqrt(self.var_yaw + sigma_yaw ** 2)
@@ -202,8 +243,10 @@ class StateEstimator:
         self.x += k_xy * dx
         self.y += k_xy * dy
         self.yaw = wrap(self.yaw + k_yaw * dyaw)
-        posterior = math.sqrt(prior * (1 - k_xy))
-        self.sys_xy, self.var_xy = posterior, 0.0
+        posterior = prior * (1 - k_xy)
+        if direction is not None:
+            posterior = 0.5 * (posterior + prior)
+        self.sys_xy, self.var_xy = math.sqrt(posterior), 0.0
         self.var_yaw *= (1 - k_yaw)
         self.fixes += 1
         self.history.append((self.time, self.x, self.y, self.yaw))
@@ -250,5 +293,7 @@ class StateEstimator:
             conf = "degraded"
         else:
             conf = "lost"
-        return EstimateSnapshot(self.time, self.pose, sxy, syaw, conf, self.vx, self.vy, self.wz,
+        snap = EstimateSnapshot(self.time, self.pose, sxy, syaw, conf, self.vx, self.vy, self.wz,
                                 self.slip_active, self.slip_events, self.residual_events, self.fixes)
+        snap.flags = ["zupt"] if self.zupt_active else []
+        return snap

@@ -79,6 +79,8 @@ class LidarPerception:
         self.scans = 0
         self.process_s = 0.0
         self.last_points_world = np.zeros((0, 2))
+        self.outside_points_world = np.zeros((0, 2))
+        self.outside_clusters = []
         self.last_scan_time = None
         self.last_sequence = None
         self.gaps = 0
@@ -119,6 +121,10 @@ class LidarPerception:
         self.last_sequence = seq
         local, world, idx = self.scan_points(scan, pose_at)
         keep = np.array([inside_table(x, y, self.cfg.table_margin_m) for x, y in world], dtype=bool) if len(world) else np.zeros(0, bool)
+        # Points outside the table are not obstacles, but compact clusters there may be
+        # known fixed landmarks (used for absolute correction by the controller).
+        self.outside_clusters = self._cluster(world[~keep], idx[~keep]) if len(world) else []
+        self.outside_points_world = world[~keep]
         world, idx = world[keep], idx[keep]
         self.last_points_world = world
         clusters = self._cluster(world, idx)
@@ -196,7 +202,9 @@ class LidarPerception:
     def blocking(self, pose, vx, vy, wz=0.0, confirmed_only=True):
         """Confirmed obstacles intersecting the stopping zone (robot frame test).
 
-        Rotation sweeps a disc of the footprint's circumscribed radius.
+        Rotation sweeps a disc of the footprint's circumscribed radius.  A translation
+        that moves away from an obstacle (negative closing speed) is never blocked
+        by it, so the robot can always back out of a stop.
         """
         x0, x1, y0, y1 = self.stopping_zone(pose, vx, vy)
         sweep = math.hypot(self.cfg.front_m, self.cfg.half_width_m) + self.cfg.margin_m if abs(wz) > 0.05 else 0.0
@@ -205,6 +213,96 @@ class LidarPerception:
             lx, ly = pose.to_local(tr.x, tr.y)
             r = tr.radius + self.cfg.obstacle_inflation_m
             inside_rect = x0 - r <= lx <= x1 + r and y0 - r <= ly <= y1 + r
-            if inside_rect or math.hypot(lx, ly) < sweep + r:
+            closing = lx * vx + ly * vy > 0.0
+            if (inside_rect and closing) or math.hypot(lx, ly) < sweep + r:
                 hits.append((tr, lx, ly))
         return hits
+
+
+def visible_centroid_offset(ux, uy, hx, hy):
+    """Expected offset of the LiDAR point centroid from the centre of an
+    axis-aligned box seen from direction (ux, uy) (box -> sensor).
+
+    Points fall on the visible faces in proportion to their projected width; the
+    points on a face average to that face's centre.
+    """
+    d = math.hypot(ux, uy)
+    ux, uy = ux / d, uy / d
+    wx, wy = 2 * hy * abs(ux), 2 * hx * abs(uy)   # projected widths of the x and y faces
+    s = wx + wy
+    if s <= 0.0:
+        return 0.0, 0.0
+    return wx * math.copysign(hx, ux) / s, wy * math.copysign(hy, uy) / s
+
+
+class LandmarkLocalizer:
+    """Absolute pose correction from LiDAR clusters matching known fixed landmarks.
+
+    Each matched landmark gives a position correction under the current heading;
+    two landmarks also give a heading correction.  Matching is gated by the current
+    uncertainty, so a moving opponent or a person cannot be mistaken for a landmark
+    unless it stands exactly where the landmark should be.
+    """
+
+    def __init__(self, landmarks, min_points=2, max_cluster_radius=0.06, min_gate_m=0.06, gate_sigma=3.0,
+                 sigma_xy=0.015, sigma_yaw=0.02, period_s=0.5):
+        self.landmarks = landmarks
+        self.min_points = min_points
+        self.max_cluster_radius = max_cluster_radius
+        self.min_gate_m = min_gate_m
+        self.gate_sigma = gate_sigma
+        self.sigma_xy = sigma_xy
+        self.sigma_yaw = sigma_yaw
+        self.period_s = period_s
+        self.last_time = -1e9
+        self.attempts = 0
+        self.matches = 0
+
+    def correction(self, clusters, pose, sigma_xy, t):
+        if t - self.last_time < self.period_s:
+            return None
+        self.attempts += 1
+        gate = max(self.min_gate_m, self.gate_sigma * sigma_xy)
+        matched = []
+        for name, lx, ly, hx, hy in self.landmarks:
+            best = None
+            for cx, cy, r, n in clusters:
+                if n < self.min_points or r > self.max_cluster_radius + 0.02:
+                    continue
+                ox, oy = visible_centroid_offset(pose.x - cx, pose.y - cy, hx, hy)
+                ccx, ccy = cx - ox, cy - oy
+                e = math.hypot(lx - ccx, ly - ccy)
+                if e < gate and (best is None or e < best[0]):
+                    best = (e, name, lx, ly, ccx, ccy)
+            if best:
+                matched.append(best)
+        if not matched:
+            return None
+        self.last_time = t
+        self.matches += 1
+        dyaw = 0.0
+        sigma_yaw = 1e3
+        x0, y0 = pose.x, pose.y
+        if len(matched) >= 2:
+            (_, _, l1x, l1y, c1x, c1y), (_, _, l2x, l2y, c2x, c2y) = matched[:2]
+            dyaw = math.atan2(l2y - l1y, l2x - l1x) - math.atan2(c2y - c1y, c2x - c1x)
+            dyaw = math.atan2(math.sin(dyaw), math.cos(dyaw))
+            sigma_yaw = self.sigma_yaw
+        c, s_ = math.cos(dyaw), math.sin(dyaw)
+        shifts = []
+        for _, name, lx_, ly_, cx, cy in matched:
+            # Rotate the observation about the robot by dyaw, then translate onto the landmark.
+            rx, ry = cx - x0, cy - y0
+            ox, oy = x0 + c * rx - s_ * ry, y0 + s_ * rx + c * ry
+            shifts.append((lx_ - ox, ly_ - oy))
+        dx = sum(v[0] for v in shifts) / len(shifts)
+        dy = sum(v[1] for v in shifts) / len(shifts)
+        direction = None
+        if len(matched) == 1:
+            # One landmark: only its range is independent of our heading error.
+            _, _, lx_, ly_, _, _ = matched[0]
+            r = math.hypot(lx_ - x0, ly_ - y0)
+            direction = ((lx_ - x0) / r, (ly_ - y0) / r)
+        return {"x": pose.x + dx, "y": pose.y + dy, "yaw": pose.yaw + dyaw, "sigma_xy": self.sigma_xy,
+                "sigma_yaw": sigma_yaw, "direction": direction,
+                "landmarks": [m[1] for m in matched], "residual_m": [m[0] for m in matched]}

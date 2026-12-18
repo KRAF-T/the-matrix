@@ -19,7 +19,8 @@ from .control import BodyCommand
 from .estimator import EstimatorConfig, StateEstimator
 from .field import YELLOW_START_POSE
 from .imu import GyroHeading
-from .lidar import LidarConfig, LidarPerception
+from .field import LIDAR_LANDMARKS
+from .lidar import LandmarkLocalizer, LidarConfig, LidarPerception
 from .manipulation import GripperSequencer
 from .odometry import MecanumOdometry, WheelGeometry
 from .strategy import Context, MatchStrategy, StrategyConfig
@@ -35,6 +36,7 @@ class ControllerConfig:
     beacon_period_s: float = 0.2
     robot_tag_id: int = 6
     observation_memory_s: float = 1.5
+    lidar_landmarks: bool = True
 
 
 class AutonomousController:
@@ -54,6 +56,8 @@ class AutonomousController:
         self.gyro = GyroHeading(imu_mount, gravity)
         self.estimator = StateEstimator(YELLOW_START_POSE, self.odometry, self.gyro, estimator_config)
         self.lidar = LidarPerception(lidar_config)
+        self.landmarks = LandmarkLocalizer(LIDAR_LANDMARKS)
+        self._last_stationary = None
         self.detector = MarkerDetector()
         self.beacon = BeaconLocalizer(self.cfg.robot_tag_id)
         self.gripper = GripperSequencer(robot)
@@ -91,6 +95,14 @@ class AutonomousController:
             self._timed("imu", self.estimator.on_imu, item)
         elif isinstance(item, LidarScan):
             clusters = self._timed("lidar", self.lidar.process, item, self._pose_at)
+            if self.cfg.lidar_landmarks and self.strategy.state != "INIT":
+                t = item.metadata.acquisition_time_s
+                pose = self.estimator.pose_at(t)
+                fix = self.landmarks.correction(self.lidar.outside_clusters, pose, self.estimator.sigma_xy, t)
+                if fix is not None:
+                    accepted = self.estimator.apply_absolute(t, fix["x"], fix["y"], fix["yaw"], fix["sigma_xy"],
+                                                             fix["sigma_yaw"], direction=fix["direction"])
+                    self.log("landmark_fix", t=t, accepted=accepted, prior=[pose.x, pose.y, pose.yaw], **fix)
             self.log("lidar", t=item.metadata.acquisition_time_s, seq=item.metadata.sequence,
                      clusters=[list(c) for c in clusters], confirmed=[tr.to_dict() for tr in self.lidar.confirmed()],
                      points=len(self.lidar.last_points_world))
@@ -179,6 +191,11 @@ class AutonomousController:
                     self.stationary_bias = False
                     self.log("gyro_bias", t=self.match_time, bias=self.gyro.bias, samples=self.gyro.bias_samples)
                 f, r, w = command.normalised()
+                stationary = command.is_zero
+                if stationary != self._last_stationary:
+                    self.log("command", t=self.match_time, stationary=stationary)
+                    self._last_stationary = stationary
+                self.estimator.set_commanded_stationary(stationary, self.match_time)
                 try:
                     if command.is_zero:
                         self._timed("bridge_command", self.robot.stop)
@@ -223,7 +240,8 @@ class AutonomousController:
                 "imu": {"samples": self.gyro.samples, "gaps": self.gyro.gaps, "bias": self.gyro.bias},
                 "estimator": {"gyro_fallbacks": self.estimator.gyro_fallbacks, "fixes": self.estimator.fixes,
                               "fix_rejections": self.estimator.fix_rejections, "travel_m": self.estimator.travel_m},
-                "lidar": {"scans": self.lidar.scans, "gaps": self.lidar.gaps},
+                "lidar": {"scans": self.lidar.scans, "gaps": self.lidar.gaps,
+                          "landmark_attempts": self.landmarks.attempts, "landmark_matches": self.landmarks.matches},
                 "vision": vars(self.detector.stats), "beacon": {"attempts": self.beacon.attempts, "accepted": self.beacon.accepted},
                 "faults": dict(self.faults.counts) if self.faults else {},
                 "gripper_history": self.gripper.history}

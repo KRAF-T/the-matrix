@@ -27,6 +27,8 @@ def _clean(value):
         value = float(value)
     if isinstance(value, (np.integer,)):
         return int(value)
+    if isinstance(value, np.bool_):
+        return bool(value)
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value

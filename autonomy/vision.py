@@ -11,7 +11,9 @@
   a hypothesis is accepted only if exactly one solution is consistent with the
   known face orientations (vertical side face or horizontal top face) and its
   reprojection error is clearly better.  Otherwise the observation is reported
-  as ambiguous and discarded.
+  as ``face="ambiguous"``: it still says that a marker exists at that height
+  (presence/level, used to know which stone is on top of a stack), but it is
+  never used for a stone pose or for gripper alignment.
 """
 from __future__ import annotations
 
@@ -186,7 +188,7 @@ def stone_hypotheses(detection: MarkerDetection, calibration, camera_id, time_s,
     if stats:
         stats.accepted += 1
     return StoneObservation(camera_id, time_s, calibration.parent_frame, center, long_yaw, face, level, normal,
-                            float(np.linalg.norm(t)), err, ratio, detection.corners)
+                            float(np.linalg.norm(tp - cam_origin)), err, ratio, detection.corners)
 
 
 @dataclass
