@@ -27,6 +27,8 @@ var capture_monotonic_us := 0
 var captured_lidar: Dictionary
 var pending := PackedByteArray()
 var sent := 0
+var lossless_recording := false
+var recording_cameras_enabled := false
 var physics_capture := false
 var latest_packet := PackedByteArray()
 var latest_sequence := -1
@@ -198,6 +200,8 @@ func _process(_delta: float) -> void:
 			return
 		peer = server.take_connection()
 		peer.set_no_delay(true)
+		if lossless_recording and recording_cameras_enabled and not capturing and pending.is_empty() and latest_sequence <= delivered_sequence:
+			get_tree().paused = false
 		if not physics_capture:
 			frame_id = 0
 		delivered_sequence = -1
@@ -269,6 +273,8 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 			if camera_truth_callback.is_valid():
 				camera_truth_callback.call(stream_camera_ids[camera_index], int(capture_sequences[stream_camera_ids[camera_index]]), capture_cameras[camera_index], time)
 	capturing = true
+	if lossless_recording and recording_cameras_enabled:
+		get_tree().paused = true
 	effect_phase = 0
 	for index in range(sources.size()):
 		if stream_camera_ids[index] in capture_sequences and physical_outputs[index] != null:
@@ -391,6 +397,8 @@ func send_pending() -> void:
 	if sent == pending.size():
 		pending.clear()
 		sent = 0
+		if lossless_recording and recording_cameras_enabled and not capturing and latest_sequence <= delivered_sequence:
+			get_tree().paused = false
 
 
 func disconnect_client() -> void:

@@ -782,6 +782,20 @@ func sensor_calibrations() -> Dictionary:
 	return result
 
 
+func enable_lossless_recording() -> void:
+	# Only the network and renderer continue while a recording capture is pending.
+	# The scene tree pause freezes all physics bodies, not just the sensor clock.
+	match_bridge.process_mode = Node.PROCESS_MODE_ALWAYS
+	stream.process_mode = Node.PROCESS_MODE_ALWAYS
+	stream.lossless_recording = true
+	stream.recording_cameras_enabled = false
+	for camera_id in ["camera_central", "camera_lateral", "camera_robot"]:
+		if sensor_scheduler.sensors[camera_id].enabled:
+			stream.recording_cameras_enabled = true
+	if stream.recording_cameras_enabled and DisplayServer.get_name() != "headless":
+		get_tree().paused = true
+
+
 func recording_barrier() -> Dictionary:
 	# Called from the main thread: freeze physics before reading the counters.
 	# Pending rendered camera packets may still arrive after this snapshot.

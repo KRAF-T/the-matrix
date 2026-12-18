@@ -25,7 +25,7 @@ def record(args):
     except OSError:
         dirty = None
     robot = SimulationConnection(host=args.host, port=args.command_port, timeout=20)
-    sensors = SimulationSensorSource(robot, camera_port=args.camera_port)
+    sensors = SimulationSensorSource(robot, camera_port=args.camera_port, lossless=True)
     if robot.configuration != config:
         sensors.close()
         robot.close()
@@ -60,6 +60,7 @@ def record(args):
     completed = False
     normal_exit = False
     try:
+        robot.request('recording_mode')
         robot.start()
         monitor_thread = threading.Thread(target=monitor, daemon=True)
         monitor_thread.start()

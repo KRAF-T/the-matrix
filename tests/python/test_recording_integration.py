@@ -81,3 +81,41 @@ class BarrierIntegration(unittest.TestCase):
 
     def test_progressive_lidar_and_latency_drain(self):
         self.run_session(False, latency=True)
+
+@unittest.skipUnless(os.environ.get('RUN_RECORDING_GRAPHICAL') == '1', 'requires graphical Godot and local TCP ports')
+class CameraBackpressureIntegration(unittest.TestCase):
+    def test_16mp_and_other_cameras_are_contiguous(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = json.loads(Path('sensor_config.json').read_text())
+            config['simulation']['cameras']['central'] = {'enabled': True, 'profile': 'hawkeye_reference'}
+            config_path = Path(tmp) / 'config.json'
+            config_path.write_text(json.dumps(config))
+            session = Path(tmp) / 'session'
+            process = subprocess.Popen(['godot', '--path', '.', '--log-file', str(Path(tmp) / 'godot.log'),
+                '--', '--sensor-foundations', '--clean', '--stream-port=18985', '--command-port=18986',
+                '--sensor-config=' + str(config_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(200):
+                    try:
+                        conn = SimulationConnection(port=18986, timeout=.2)
+                        conn.close()
+                        break
+                    except OSError:
+                        if process.poll() is not None:
+                            self.fail('Godot exited before listening')
+                        time.sleep(.05)
+                else:
+                    self.fail('Godot did not listen')
+                args = argparse.Namespace(config=str(config_path), host='127.0.0.1', command_port=18986,
+                    camera_port=18985, session=str(session), seconds=3, drain_timeout=10,
+                    forward=None, ground_truth=False)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(record(args), 0)
+                info = inspect_session(session)
+                self.assertEqual(info['status'], 'complete')
+                self.assertEqual(set(info['sensors']), {'central', 'lateral', 'robot', 'imu', 'wheel_encoders', 'lidar'})
+                self.assertEqual(info['loss_accounting']['receiver_dropped_packets'], 0)
+                self.assertEqual(validate_session(session), [])
+            finally:
+                process.terminate()
+                process.wait(timeout=10)

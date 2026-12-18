@@ -86,6 +86,11 @@ func handle(line: String) -> void:
 			"stop":
 				arena.remote_drive = Vector3.ZERO
 				arena.remote_deadline = 0.0
+			"recording_mode":
+				if not arena.sensor_mode or arena.match_started:
+					error = "recording mode unavailable"
+				else:
+					arena.enable_lossless_recording()
 			"recording_barrier":
 				if not arena.sensor_mode or not arena.match_started:
 					error = "recording barrier unavailable"

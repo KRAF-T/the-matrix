@@ -101,3 +101,34 @@ and passed: two lifecycle/queue tests and three recording tests covering disable
 sensors, delayed progressive LiDAR and slow-consumer loss detection. The Godot
 regression scripts used fixed-frame execution; the opt-in networking tests ran
 with normal timing.
+
+## All-stream 16 MP recording with camera backpressure
+
+On 2026-12-18, a graphical 100.0-second match used the Hawkeye 4624×3472
+central camera at 10 Hz, lateral and robot cameras at 30 Hz, IMU and encoders
+at 100 Hz, and progressive LiDAR at 10 Hz. LiDAR, IMU and encoder delivery
+latency was configured to 0.2 simulated seconds. The recording mode paused
+physics while each camera capture and packet send completed. The session
+completed with 1,000 central, 3,000 lateral, 3,000 robot, 10,000 IMU, 10,000
+encoder and 1,000 LiDAR measurements. All sequences and completion counts
+matched, the receiver reported no packet drops, and integrity validation passed.
+The 7,000 received JPEG hashes matched replay. This checks Python receiver to
+replay, not Godot encoder output before transport. Two offline example processing
+runs after Godot stopped each processed 28,000 measurements and produced SHA-256
+`0a0b977113f07c6c908f104f20fc16c8575cada43c707b5295418ae97a3130b2`.
+
+The 1,318,846,464-byte database took 173.36 seconds wall time to record
+(7.26 MiB/s database growth, including startup and completion). Process writes
+were 3,006,095,360 bytes, averaging 16.54 MiB/s, including journal writes.
+Replay of the raw session for JPEG comparison took 4.74 seconds (265.61 MiB/s,
+potentially cached); the two example-processing passes took 9.01 and 8.87
+seconds. Recorder peak RSS was 35,209,216 bytes. Godot's peak RSS sampled every
+100 ms was 475,936 KiB, a lower bound rather than an exact process peak. The
+session is not committed to Git. Measurements are specific to this machine and
+configuration; recording pauses simulation and does not guarantee real-time speed.
+
+For comparison, the same six-stream configuration without recording-mode
+backpressure missed 21 central and 1,021 frames from each 30 Hz camera. Its
+completion barrier correctly marked the recording incomplete. The old validator
+reported 4,786 cascading discontinuities; advancing its per-sensor baseline after
+each reported gap reports the 2,061 actual gap events on that recording.

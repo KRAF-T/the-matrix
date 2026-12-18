@@ -12,7 +12,12 @@ a complete session accidentally. Large generated sessions should stay out of Git
 
 ## Completion and loss accounting
 
-The simulator is a live source with bounded queues and can lose data under load.
+The recorder explicitly enables recording mode before starting the simulator.
+While a camera capture or packet send is pending, the whole physics scene pauses;
+the camera receiver uses a bounded blocking queue, propagating backpressure over
+TCP. This can make simulation slower than wall time. Live perception retains
+its bounded drop-oldest policy. Non-camera source queues remain bounded, and
+any loss or disconnect must still be detected by the completion checks below.
 At the requested simulation time, the recorder sends `recording_barrier`. Godot
 freezes physics on its main thread and returns the session identity and final
 scheduled count for each enabled sensor. It flushes acquired LiDAR, IMU and
@@ -26,7 +31,8 @@ counts and contiguous sequence numbers beginning at zero, checks session identit
 and checks the camera receiver's packet-drop counter. The snapshot, received
 counts and discrepancies are stored in the database. A mismatch, queue drop,
 connection error, interruption or timeout leaves the session incomplete and returns
-a nonzero exit code. This detects loss rather than backpressuring the simulator.
+a nonzero exit code. The completion barrier detects losses that backpressure
+cannot prevent, including non-camera queue overflow.
 The barrier freezes the simulator; start a fresh instance for another recording.
 
 The scheduled counts cover the complete match from sequence zero. They do not
