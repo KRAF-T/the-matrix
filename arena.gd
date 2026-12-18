@@ -46,6 +46,7 @@ var shake := false
 var wheel_distance := 0.0
 var stream: CameraStream
 var stream_port := 0
+var command_port := 8766
 var sensor_effects := false
 var venue_enabled := false
 var people: Array[Node3D] = []
@@ -76,6 +77,7 @@ var evaluation_opponent_velocity := Vector3.ZERO
 var evaluation_robot_yaw_rate := 0.0
 var evaluation_last_gripper_status := ""
 var sensor_scheduler
+var sensor_configuration: Dictionary = {}
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
 var drivetrain = preload("res://drivetrain.gd").new()
@@ -109,11 +111,16 @@ func _ready() -> void:
 	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
 	evaluation_enabled = sensor_mode and "--evaluation" in OS.get_cmdline_user_args()
 	if sensor_mode:
-		var config: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://sensor_config.json"))
+		var config_path := "res://sensor_config.json"
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--sensor-config="):
+				config_path = arg.trim_prefix("--sensor-config=")
+		var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(config_path))
 		if not config is Dictionary or not config.get("simulation") is Dictionary:
 			push_error("Invalid sensor configuration")
 			get_tree().quit(1)
 			return
+		sensor_configuration = config.duplicate(true)
 		var settings: Dictionary = config.simulation
 		var profiles: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://dynamics_profiles.json"))
 		var profile_name := str(settings.get("dynamics_profile", "ideal"))
@@ -263,6 +270,13 @@ func _ready() -> void:
 			venue_enabled = true
 		elif arg == "--lidar":
 			lidar_enabled = true
+		elif arg.begins_with("--command-port=") or arg.begins_with("--match-port="):
+			var port := arg.get_slice("=", 1)
+			if not port.is_valid_int() or int(port) < 1 or int(port) > 65535:
+				push_error("Port de commande invalide : " + port)
+				get_tree().quit(1)
+				return
+			command_port = int(port)
 		elif arg == "--stream":
 			stream_port = 8765
 		elif arg.begins_with("--stream-port="):
@@ -285,18 +299,9 @@ func _ready() -> void:
 			stream_port = 8765
 		match_bridge = preload("res://match_bridge.gd").new()
 		add_child(match_bridge)
-		var match_port := 8766
-		for arg in OS.get_cmdline_user_args():
-			if arg.begins_with("--match-port="):
-				var value := arg.trim_prefix("--match-port=")
-				if not value.is_valid_int() or int(value) < 1 or int(value) > 65535:
-					push_error("Invalid match port")
-					get_tree().quit(1)
-					return
-				match_port = int(value)
-		var bridge_error: Error = match_bridge.start(self, match_port)
+		var bridge_error: Error = match_bridge.start(self, command_port)
 		if bridge_error != OK:
-			push_error("Port de commande %d indisponible : %s" % [match_port, error_string(bridge_error)])
+			push_error("Port de commande %d indisponible : " % command_port + error_string(bridge_error))
 			get_tree().quit(1)
 			return
 	if venue_enabled:
@@ -578,6 +583,35 @@ func sensor_calibrations() -> Dictionary:
 				[rotation.x.y, rotation.y.y, rotation.z.y, translation.y],
 				[rotation.x.z, rotation.y.z, rotation.z.z, translation.z], [0, 0, 0, 1]]}
 	return result
+
+
+func recording_barrier() -> Dictionary:
+	# Called from the main thread: freeze physics before reading the counters.
+	# Pending rendered camera packets may still arrive after this snapshot.
+	paused = true
+	remote_drive = Vector3.ZERO
+	# Drain already acquired samples even when their simulated delivery time is
+	# in the future: simulation time will no longer advance after the freeze.
+	for pair in [[pending_encoders, encoder_samples], [pending_imu, imu_samples]]:
+		while not pair[0].is_empty():
+			var delivered: Dictionary = pair[0].pop_front()
+			delivered.erase("_deliver_at")
+			pair[1].append(delivered)
+			if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
+	while not pending_lidar.is_empty():
+		lidar_samples.append(pending_lidar.pop_front().scan)
+		if lidar_samples.size() > LIDAR_QUEUE_LIMIT: lidar_samples.pop_front()
+	var expected := {}
+	for id in sensor_scheduler.sensors:
+		var state: Dictionary = sensor_scheduler.sensors[id]
+		if not state.enabled or id == "lidar_delivery":
+			continue
+		var output_id: String = str(id).trim_prefix("camera_") if str(id).begins_with("camera_") else str(id)
+		expected[output_id] = int(state.sequence)
+	if sensor_lidar_enabled:
+		expected["lidar"] = rolling_sequence if physics_mode else maxi(0, last_lidar_turn)
+	return {"session_id": sensor_session_id, "time_s": simulation_time,
+		"expected": expected, "match_ended": match_ended}
 
 
 func update_lidar(time: float) -> void:
