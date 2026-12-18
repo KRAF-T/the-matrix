@@ -54,6 +54,9 @@ var shared_overwrites := 0
 var prefer_shared := false
 var camera_settings: Dictionary = {}
 var camera_truth_callback := Callable()
+var observation_camera_callback := Callable()
+var observation_camera_finished := Callable()
+var observation_camera_failure := Callable()
 var physical_outputs: Array = []
 var physical_materials: Array = []
 var history_textures: Array = []
@@ -437,6 +440,8 @@ func collect_versioned_frame() -> void:
 		var jpeg := encode_camera(output, id)
 		if jpeg.is_empty():
 			push_error("Échec du rendu d'une caméra.")
+			if observation_camera_failure.is_valid():
+				observation_camera_failure.call("camera JPEG encoding failed")
 			if lossless_recording:
 				abort_recording("camera JPEG encoding failed")
 			return
@@ -451,6 +456,9 @@ func collect_versioned_frame() -> void:
 		for descriptor in descriptors:
 			descriptor["match_session_id"] = match_session_id
 			descriptor["owner_id"] = "shared" if descriptor.sensor_id == "central" and shared_target != null else owner_id
+	if observation_camera_callback.is_valid():
+		for i in range(descriptors.size()):
+			observation_camera_callback.call(descriptors[i], payloads[i])
 	if shared_target != null:
 		for i in range(descriptors.size()):
 			if descriptors[i].sensor_id == "central":
@@ -469,6 +477,8 @@ func collect_versioned_frame() -> void:
 		packet.put_data(jpeg)
 	latest_packet = packet.data_array
 	latest_sequence = frame_id
+	if observation_camera_finished.is_valid():
+		observation_camera_finished.call()
 
 
 func accept_shared_camera(descriptor: Dictionary, jpeg: PackedByteArray) -> void:
@@ -518,7 +528,10 @@ func disconnect_client() -> void:
 	peer = null
 	pending.clear()
 	sent = 0
-	capturing = false
+	# The controller's viewing socket is independent of the authoritative
+	# recording capture; preserve any in-flight rendering on disconnect.
+	if not observation_camera_callback.is_valid():
+		capturing = false
 
 
 func abort_recording(reason: String) -> void:

@@ -174,10 +174,20 @@ class SupervisorTest(unittest.TestCase):
                 sensor_path = Path(tmp) / 'sensors.json'
                 sensor_path.write_text(json.dumps(sensor_config))
                 config.update(lossless_nonvisual=True, sensor_config=str(sensor_path))
+            camera_lossless = os.environ.get('LOSSLESS_CAMERAS') == '1'
+            if camera_lossless:
+                sensor_config = json.loads(Path('tests/fixtures/lossless-cameras.json').read_text())
+                for camera_settings in sensor_config['simulation']['cameras'].values():
+                    camera_settings['hz'] = 2
+                sensor_path = Path(tmp) / 'cameras.json'
+                sensor_path.write_text(json.dumps(sensor_config))
+                config.update(lossless_cameras=True, headless=False, sensor_config=str(sensor_path))
             config_path = Path(tmp) / 'config.json'
             config_path.write_text(json.dumps(config))
+            started_wall = time.monotonic()
             result = subprocess.run([sys.executable, 'match_supervisor.py', str(config_path)], capture_output=True,
                                     text=True, timeout=260)
+            capture_wall = time.monotonic() - started_wall
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             states = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
             self.assertEqual((states[-1]['lifecycle'], states[-1]['time']), ('ended', 100.0))
@@ -186,9 +196,29 @@ class SupervisorTest(unittest.TestCase):
             commands = [event for event in events if event['kind'] == 'command' and event['value']['action'] == 'drive']
             self.assertEqual({event['owner'] for event in commands}, {'yellow', 'blue'})
             observations = list(recorded.observations())
-            self.assertEqual({item.owner for item in observations}, {'yellow', 'blue'})
+            self.assertEqual({item.owner for item in observations}, {'yellow', 'blue', 'shared'} if camera_lossless else {'yellow', 'blue'})
             self.assertGreater(max(item.measurement.metadata.acquisition_time_s for item in observations), 99)
-            if lossless:
+            if camera_lossless:
+                self.assertEqual(validate_match_recording(path), [])
+                for owner, sensor in [('yellow', 'lateral'), ('yellow', 'robot'), ('blue', 'lateral'), ('blue', 'robot'), ('shared', 'central')]:
+                    images = [item.measurement for item in observations if item.owner == owner and item.measurement.metadata.sensor_id == sensor]
+                    self.assertEqual(len(images), 200)
+                    self.assertTrue(all(image.image.startswith(b'\xff\xd8') and image.image.endswith(b'\xff\xd9') for image in images))
+                    self.assertEqual([image.metadata.sequence for image in images], list(range(200)))
+                output = os.environ.get('CAMERA_BENCHMARK_OUTPUT')
+                if output:
+                    import sqlite3
+                    database = path / 'match.sqlite3'
+                    with sqlite3.connect(database) as db:
+                        camera_count, jpeg_bytes = db.execute('SELECT count(*),sum(length(image)) FROM measurements WHERE image IS NOT NULL').fetchone()
+                    report = {'mode': 'graphical dual lossless', 'profile': 'five cameras, 64x64, 2 Hz each',
+                              'simulated_s': 100, 'wall_s': capture_wall, 'database_bytes': database.stat().st_size,
+                              'camera_frames': camera_count, 'jpeg_bytes': jpeg_bytes,
+                              'measurement_count': len(observations), 'validation_errors': [],
+                              'limitations': ['single run', 'reduced camera resolution and rate',
+                                              'CPU and peak memory not measured', 'zero sensor delivery latency']}
+                    Path(output).write_text(json.dumps(report, indent=2) + '\n')
+            elif lossless:
                 self.assertEqual(validate_match_recording(path), [])
                 for owner in ('yellow', 'blue'):
                     own = [item for item in observations if item.owner == owner]

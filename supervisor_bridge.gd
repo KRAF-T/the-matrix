@@ -71,7 +71,7 @@ func _process(_delta: float) -> void:
 			outgoing_deadline_us = Time.get_ticks_usec() + SEND_TIMEOUT_US
 		if outgoing_sent == outgoing.size():
 			if outgoing_remove > 0:
-				arena.observation_queue = arena.observation_queue.slice(outgoing_remove)
+				arena.remove_observations(outgoing_remove)
 				arena.resume_observation()
 			if outgoing_barrier:
 				barrier_delivered = true
@@ -112,6 +112,26 @@ func _process(_delta: float) -> void:
 			observer_attached = true
 			reply["source_sessions"] = {"yellow": arena.sensor_session_id, "blue": arena.sensor_session_id + "-blue"}
 			reply["configuration"] = arena.sensor_configuration.duplicate(true)
+			if arena.observe_lossless_cameras:
+				var yellow_cal: Dictionary = arena.sensor_calibrations(false)
+				var blue_cal: Dictionary = arena.sensor_calibrations(true)
+				var calibrations := {"yellow": {}, "blue": {}}
+				for id in ["lateral", "robot"]:
+					if arena.sensor_scheduler.sensors["camera_" + id].enabled:
+						calibrations.yellow[id] = yellow_cal[id]
+					if arena.other_sensor_scheduler.sensors["camera_" + id].enabled:
+						calibrations.blue[id] = blue_cal[id]
+				if arena.central_camera_owner != "none":
+					var central_scheduler = arena.other_sensor_scheduler if arena.central_camera_owner == "blue" else arena.sensor_scheduler
+					if central_scheduler.sensors.camera_central.enabled:
+						if arena.central_camera_owner == "both":
+							reply.source_sessions["shared"] = arena.sensor_session_id
+							calibrations["shared"] = {"central": yellow_cal.central}
+						elif arena.central_camera_owner == "yellow":
+							calibrations.yellow["central"] = yellow_cal.central
+						else:
+							calibrations.blue["central"] = blue_cal.central
+				reply["calibrations"] = calibrations
 			queue_reply(reply)
 		elif action == "observation_barrier":
 			var barrier: Dictionary = arena.observation_barrier()
@@ -121,7 +141,18 @@ func _process(_delta: float) -> void:
 				reply["barrier"] = barrier
 				queue_reply(reply, 0, true)
 		else:
-			var count: int = mini(128, arena.observation_queue.size())
+			var count: int = 0
+			# At most one JPEG per response; the recorder accepts up to 8 MiB
+			# encoded images and the bounded response stays below its 16 MB limit.
+			for item in arena.observation_queue:
+				if count >= 128:
+					break
+				var is_camera: bool = item.kind == "measurement" and item.value.has("camera_id")
+				if is_camera and count > 0:
+					break
+				count += 1
+				if is_camera:
+					break
 			reply["items"] = arena.observation_queue.slice(0, count)
 			reply["remaining"] = arena.observation_queue.size() - count
 			reply["lifecycle"] = "ended" if arena.match_ended else ("running" if arena.match_started else "waiting")
@@ -130,7 +161,7 @@ func _process(_delta: float) -> void:
 			else:
 				# Detach the snapshot before encoding so ring overwrites cannot
 				# make a later acknowledgement remove unrelated entries.
-				arena.observation_queue = arena.observation_queue.slice(count)
+				arena.remove_observations(count)
 				queue_reply(reply)
 				outgoing_diagnostic_count = count
 		return

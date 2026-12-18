@@ -32,9 +32,7 @@ This capture uses idle robots and occupies both command endpoints. It is not a
 lossless capture of two independent strategies, does not record their commands,
 and does not establish end-to-end sensor delivery or recording backpressure.
 CPU/memory and high-resolution sustained recording throughput are not measured
-by this test. The complete dual supervisor, camera-inclusive completion barrier,
-camera recording backpressure and broader crash/disconnect handling remain to
-be implemented.
+by this test. See the separate supervised profiles below.
 
 A separate end-to-end integration starts two authenticated controller
 processes, sends independent forward commands, observes them on the supervisor
@@ -47,8 +45,8 @@ cameras, and has no terminal barrier or guaranteed delivery.
 The match-recording format version 2 additionally records per-owner event
 counts. A barrier must supply both measurement and event counts before the
 writer can mark a session complete; deleting a trailing command or lifecycle
-event is then detected. The simulator supplies this barrier only for the
-restricted nonvisual profile described below. Version 1 match recordings remain
+event is then detected. The simulator supplies this barrier for the restricted
+lossless profiles described below. Version 1 match recordings remain
 readable.
 
 ## Limited lossless nonvisual profile
@@ -63,6 +61,31 @@ resume, observer timeout and observer disconnection. The supervisor uses a
 bounded queue and a 30-second wall-clock stall deadline; the match ends on
 observer failure rather than claiming completion.
 
-This does not validate camera recording, nonzero simulated delivery latency,
-shared camera backpressure, malicious controllers, or the complete competition
-recording requirements. Intentional encoder drops fail count reconciliation.
+This nonvisual test does not validate cameras, nonzero simulated delivery latency,
+malicious controllers, or the complete competition recording requirements. Intentional encoder drops fail count reconciliation.
+
+
+## Graphical five-camera profile
+
+A supervised 100-second match with two authenticated controller processes
+completed with five cameras at 64×64 pixels and 2 Hz each, zero simulated
+sensor delivery latency, and shared central ownership. The completion barrier
+reconciled 43,000 measurements, including 200 consecutive JPEG frames per
+camera, and `validate_match_recording` returned no errors. One run took
+103.32 wall seconds and produced a 55,136,256-byte SQLite database containing
+1,983,601 JPEG bytes. The machine-readable result is
+`validation/results/dual-camera-recording-current.json`.
+
+```sh
+RUN_GODOT_INTEGRATION=1 LOSSLESS_CAMERAS=1 \
+  CAMERA_BENCHMARK_OUTPUT=/tmp/camera-result.json PYTHONPATH=tests/python \
+  python3 -m unittest -v test_match_supervisor_integration.SupervisorTest.test_two_controllers_observed_through_full_match
+```
+
+A separate graphical test checks that a camera viewer disconnect does not stop
+recording and that observer disconnection fails the match. A short render check
+used one 4624×3472 lateral camera at 10 Hz; it is not a sustained benchmark.
+The full-match measurement is a single reduced-resolution run; CPU and peak
+memory were not measured. Sustained high-resolution throughput, nonzero sensor
+latency, hostile-controller isolation and the full competition validation remain
+open. Queue byte limits are not whole-process memory limits.

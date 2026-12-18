@@ -9,7 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
-from sensor_foundations.contracts import ImuSample, LidarScan, WheelEncoderSample, from_json
+from sensor_foundations.contracts import CameraCalibration, CameraFrame, ImuSample, LidarScan, WheelEncoderSample, from_json
 from sensor_foundations.match_recording import MatchSessionRecorder
 import signal
 import secrets
@@ -40,7 +40,7 @@ def _port(value, name, maximum):
 
 
 def _stop(process):
-    if process is None:
+    if process is None or process.poll() is not None:
         return
     try:
         os.killpg(process.pid, signal.SIGTERM)
@@ -76,6 +76,9 @@ def run(config):
     lossless_nonvisual = config.get('lossless_nonvisual', False)
     if not isinstance(lossless_nonvisual, bool) or (lossless_nonvisual and observation_path is None):
         raise ValueError('lossless_nonvisual requires an observation path')
+    lossless_cameras = config.get('lossless_cameras', False)
+    if not isinstance(lossless_cameras, bool) or (lossless_cameras and (observation_path is None or lossless_nonvisual)):
+        raise ValueError('lossless_cameras requires an observation path and excludes lossless_nonvisual')
     if observation_path is not None and (not isinstance(observation_path, str) or not observation_path or mode != 'dual'):
         raise ValueError('observation_path requires dual mode and a new directory')
     sensor_config = config.get('sensor_config')
@@ -100,7 +103,7 @@ def run(config):
     if use_auth:
         args.append('--controller-auth')
     if observation_path is not None:
-        args.append('--lossless-observe' if lossless_nonvisual else '--observe-dual')
+        args.append('--lossless-cameras' if lossless_cameras else ('--lossless-observe' if lossless_nonvisual else '--observe-dual'))
     if sensor_config:
         args.append('--sensor-config=' + sensor_config)
     if mode == 'dual':
@@ -127,7 +130,7 @@ def run(config):
                 raise RuntimeError(f'simulator exited during startup ({simulator.returncode})')
             try:
                 sock = socket.create_connection(('127.0.0.1', supervisor_port), timeout=.5)
-                sock.settimeout(35 if lossless_nonvisual else 2)
+                sock.settimeout(35 if lossless_nonvisual or lossless_cameras else 2)
                 break
             except OSError:
                 if time.monotonic() >= deadline:
@@ -156,29 +159,35 @@ def run(config):
         read_status()
         if observation_path is not None:
             info = request('observation_info')
+            calibrations = {owner: {sensor: from_json(CameraCalibration, json.dumps(calibration))
+                                    for sensor, calibration in cameras.items()}
+                            for owner, cameras in info.get('calibrations', {}).items()}
             observer = MatchSessionRecorder(observation_path, match_session_id=info['session_id'],
                                             source_sessions=info['source_sessions'],
-                                            configuration=info['configuration'], calibrations={})
+                                            configuration=info['configuration'], calibrations=calibrations)
 
-        def drain_observations():
+        def drain_observations(*, drain_all=False):
             nonlocal observer_drops
             if observer is None:
                 return
             types = {'imu': ImuSample, 'lidar': LidarScan, 'wheel_encoders': WheelEncoderSample}
+            batches = 0
             while True:
                 batch = request('observations')
+                batches += 1
                 observer_drops = max(observer_drops, batch['drops'])
                 if batch.get('observation_error'):
                     raise RuntimeError('observation failed: ' + batch['observation_error'])
                 for item in batch['items']:
                     if item['kind'] == 'measurement':
                         sensor = item['value']['metadata']['sensor_id']
-                        if sensor not in types:
+                        kind = CameraFrame if 'camera_id' in item['value'] else types.get(sensor)
+                        if kind is None:
                             raise ValueError('unsupported observed sensor')
-                        observer.write(item['owner'], from_json(types[sensor], json.dumps(item['value'])))
+                        observer.write(item['owner'], from_json(kind, json.dumps(item['value'])))
                     else:
                         observer.event(item['owner'], item['kind'], item['time'], item['value'])
-                if not batch['remaining']:
+                if not batch['remaining'] or (not drain_all and batches >= 4):
                     return
 
         controllers = {}
@@ -205,7 +214,7 @@ def run(config):
                 if code is not None and code != 0:
                     raise RuntimeError(f'{team} controller exited with status {code}')
             state = read_status()
-            drain_observations()
+            drain_observations(drain_all=state['lifecycle'] == 'ended')
             if state['lifecycle'] != last_state:
                 print(json.dumps({'event': 'lifecycle', **state}), flush=True)
                 last_state = state['lifecycle']
@@ -213,7 +222,7 @@ def run(config):
             if state['lifecycle'] == 'ended':
                 if state['end_reason'] != 'duration_elapsed':
                     raise RuntimeError('match ended: ' + state['end_reason'])
-                if lossless_nonvisual:
+                if lossless_nonvisual or lossless_cameras:
                     barrier = request('observation_barrier')['barrier']
                     expected = {(row['owner'], row['sensor']): row['count'] for row in barrier['expected']}
                     expected_events = {(row['owner'], row['sensor']): row['count'] for row in barrier['expected_events']}
@@ -221,7 +230,7 @@ def run(config):
                                               barrier_match_session_id=barrier['match_session_id'],
                                               source_dropped=max(observer_drops, barrier['drops']))
                     if not complete:
-                        raise RuntimeError('nonvisual recording failed completion accounting')
+                        raise RuntimeError('recording failed completion accounting')
                 return state
             if state['lifecycle'] == 'running' and started_at is None:
                 started_at = now

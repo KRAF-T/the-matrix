@@ -98,6 +98,11 @@ var other_bridge: Node
 var supervisor_bridge: Node
 var observe_dual := false
 var observe_lossless := false
+var observe_lossless_cameras := false
+var observation_camera_pending := 0
+var observation_camera_bytes := 0
+const OBSERVATION_CAMERA_RESUME_BYTES := 16 * 1024 * 1024
+const OBSERVATION_CAMERA_LIMIT_BYTES := 96 * 1024 * 1024
 var observation_terminal := false
 var observation_error := ""
 var observation_paused := false
@@ -177,7 +182,8 @@ const ENCODER_QUEUE_LIMIT := 512
 
 
 func _ready() -> void:
-	observe_lossless = "--lossless-observe" in OS.get_cmdline_user_args()
+	observe_lossless_cameras = "--lossless-cameras" in OS.get_cmdline_user_args()
+	observe_lossless = observe_lossless_cameras or "--lossless-observe" in OS.get_cmdline_user_args()
 	observe_dual = observe_lossless or "--observe-dual" in OS.get_cmdline_user_args()
 	controller_auth = "--controller-auth" in OS.get_cmdline_user_args()
 	if controller_auth:
@@ -678,23 +684,28 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	if observe_lossless:
-		if DisplayServer.get_name() != "headless":
-			push_error("Lossless nonvisual profile requires headless mode")
+		if observe_lossless_cameras and DisplayServer.get_name() == "headless":
+			push_error("Camera-inclusive recording requires graphical rendering")
 			get_tree().quit(1)
 			return
-		for id in ["camera_central", "camera_lateral", "camera_robot"]:
-			if sensor_scheduler.sensors[id].enabled:
-				push_error("Lossless nonvisual profile requires all cameras disabled")
+		if not observe_lossless_cameras:
+			if DisplayServer.get_name() != "headless":
+				push_error("Lossless nonvisual profile requires headless mode")
 				get_tree().quit(1)
 				return
-		for id in ["camera_lateral", "camera_robot"]:
-			if other_sensor_scheduler.sensors[id].enabled:
-				push_error("Lossless nonvisual profile requires both robots' cameras disabled")
-				get_tree().quit(1)
-				return
+			for id in ["camera_central", "camera_lateral", "camera_robot"]:
+				if sensor_scheduler.sensors[id].enabled:
+					push_error("Lossless nonvisual profile requires all cameras disabled")
+					get_tree().quit(1)
+					return
+			for id in ["camera_lateral", "camera_robot"]:
+				if other_sensor_scheduler.sensors[id].enabled:
+					push_error("Lossless nonvisual profile requires both robots' cameras disabled")
+					get_tree().quit(1)
+					return
 		for settings in [dynamics_profile.imu, other_dynamics_profile.imu, encoder_settings, other_encoder_settings, lidar_parameters, other_lidar_parameters]:
 			if float(settings.get("latency_s", 0.0)) != 0.0:
-				push_error("Lossless nonvisual profile does not yet support sensor latency")
+				push_error("Lossless observation does not yet support sensor latency")
 				get_tree().quit(1)
 				return
 		supervisor_bridge.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -749,6 +760,15 @@ func _ready() -> void:
 				return
 			if central_camera_owner == "both":
 				stream.shared_target = other_stream
+			if observe_lossless_cameras:
+				stream.process_mode = Node.PROCESS_MODE_ALWAYS
+				other_stream.process_mode = Node.PROCESS_MODE_ALWAYS
+				stream.observation_camera_callback = observe_camera
+				other_stream.observation_camera_callback = observe_camera
+				stream.observation_camera_finished = camera_capture_finished
+				other_stream.observation_camera_finished = camera_capture_finished
+				stream.observation_camera_failure = abort_observation
+				other_stream.observation_camera_failure = abort_observation
 
 
 func build_lighting() -> void:
@@ -1158,7 +1178,14 @@ func observe(owner: String, kind: String, value: Dictionary) -> void:
 			return
 		observation_queue.pop_front()
 		observation_drops += 1
+	var camera_bytes := 0
+	if kind == "measurement" and value.has("camera_id"):
+		camera_bytes = str(value.image.base64).length()
+		if observe_lossless and observation_camera_bytes + camera_bytes > OBSERVATION_CAMERA_LIMIT_BYTES:
+			abort_observation("camera observation byte limit exceeded")
+			return
 	var entry := {"owner": owner, "kind": kind, "time": simulation_time, "value": value.duplicate(true)}
+	observation_camera_bytes += camera_bytes
 	if kind == "measurement":
 		entry.value.metadata["match_session_id"] = sensor_session_id
 		entry.value.metadata["owner_id"] = owner
@@ -1172,11 +1199,45 @@ func observe(owner: String, kind: String, value: Dictionary) -> void:
 		get_tree().paused = true
 
 
+func remove_observations(count: int) -> void:
+	for item in observation_queue.slice(0, count):
+		if item.kind == "measurement" and item.value.has("camera_id"):
+			observation_camera_bytes -= str(item.value.image.base64).length()
+	observation_queue = observation_queue.slice(count)
+	assert(observation_camera_bytes >= 0)
+
+
 func resume_observation() -> void:
-	if observe_lossless and observation_paused and observation_error.is_empty() and not observation_terminal and observation_queue.size() < OBSERVATION_PAUSE_AT / 2:
+	if observe_lossless and observation_paused and observation_error.is_empty() and not observation_terminal and observation_queue.size() < OBSERVATION_PAUSE_AT / 2 and observation_camera_pending == 0 and observation_camera_bytes < OBSERVATION_CAMERA_RESUME_BYTES:
 		observation_paused = false
 		observation_deadline_us = 0
 		get_tree().paused = false
+
+
+# Called on the main thread once per encoded image. The queue contains a
+# bounded number of images; oversized frames fail closed instead of being lost.
+func observe_camera(descriptor: Dictionary, jpeg: PackedByteArray) -> void:
+	if jpeg.size() > 8 * 1024 * 1024:
+		abort_observation("camera JPEG exceeds 8 MiB recording limit")
+		return
+	var id: String = descriptor.sensor_id
+	var owner: String = descriptor.owner_id
+	var metadata := {"sensor_id": id, "sequence": descriptor.sequence,
+		"acquisition_time_s": descriptor.acquisition_time_s, "frame_id": descriptor.frame_id,
+		"valid": descriptor.valid, "schema_version": 1, "session_id": descriptor.session_id,
+		"acquisition_monotonic_us": descriptor.acquisition_monotonic_us,
+		"match_session_id": sensor_session_id, "owner_id": owner}
+	observe(owner, "measurement", {"metadata": metadata, "camera_id": id, "encoding": "jpeg",
+		"width": descriptor.width, "height": descriptor.height,
+		"calibration_id": descriptor.calibration_id, "image": {"base64": Marshalls.raw_to_base64(jpeg)}})
+
+
+func camera_capture_finished() -> void:
+	observation_camera_pending -= 1
+	if observation_camera_pending < 0:
+		abort_observation("unexpected camera completion")
+		return
+	resume_observation()
 
 
 func check_observation_timeout() -> void:
@@ -1194,7 +1255,7 @@ func abort_observation(reason: String) -> void:
 
 
 func observation_barrier() -> Dictionary:
-	if not observe_lossless or not observation_terminal or not observation_error.is_empty() or match_end_reason != "duration_elapsed" or not observation_queue.is_empty():
+	if not observe_lossless or not observation_terminal or not observation_error.is_empty() or match_end_reason != "duration_elapsed" or not observation_queue.is_empty() or observation_camera_pending != 0 or observation_camera_bytes != 0:
 		return {}
 	var expected := []
 	for pair in [["yellow", sensor_scheduler], ["blue", other_sensor_scheduler]]:
@@ -1206,6 +1267,17 @@ func observation_barrier() -> Dictionary:
 		expected.append({"owner": "yellow", "sensor": "lidar", "count": rolling_sequence})
 	if other_lidar_enabled:
 		expected.append({"owner": "blue", "sensor": "lidar", "count": other_lidar_sequence})
+	if observe_lossless_cameras:
+		for pair in [["yellow", sensor_scheduler], ["blue", other_sensor_scheduler]]:
+			for id in ["lateral", "robot"]:
+				var state: Dictionary = pair[1].sensors["camera_" + id]
+				if state.enabled:
+					expected.append({"owner": pair[0], "sensor": id, "count": int(state.sequence)})
+		if central_camera_owner != "none":
+			var central_scheduler = other_sensor_scheduler if central_camera_owner == "blue" else sensor_scheduler
+			var central_state: Dictionary = central_scheduler.sensors.camera_central
+			if central_state.enabled:
+				expected.append({"owner": "shared" if central_camera_owner == "both" else central_camera_owner, "sensor": "central", "count": int(central_state.sequence)})
 	var events := []
 	for key in observation_event_counts:
 		var parts := str(key).split(":", false, 1)
@@ -1653,6 +1725,15 @@ func _physics_process(delta: float) -> void:
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
 		if dual_robot and central_camera_owner not in ["yellow", "both"]:
 			camera_samples.erase("central")
+		if observe_lossless_cameras:
+			observation_camera_pending = int(not camera_samples.is_empty()) + int(not other_camera_samples.is_empty())
+			if observation_camera_pending > 0:
+				if stream.capturing or other_stream.capturing:
+					abort_observation("camera acquisition still pending")
+					return
+				observation_paused = true
+				observation_deadline_us = Time.get_ticks_usec() + OBSERVATION_STALL_TIMEOUT_US
+				get_tree().paused = true
 		if (not camera_samples.is_empty() or send_lidar) and stream != null:
 			stream.acquire_physics(simulation_time, camera_samples)
 		if dual_robot and other_stream != null and not other_camera_samples.is_empty():

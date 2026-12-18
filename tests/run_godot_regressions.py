@@ -7,8 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_border', 'gripper_collision',
                   'gripper_geometry', 'match_controls', 'match_zone', 'mecanum', 'opponent_collision'}
-GRAPHICAL = {'camera_effects_render', 'camera_scene_motion'}
-FIXTURES = {'dual_camera_geometry': 'dual-dynamics.json', 'dual_dynamics_config': 'dual-dynamics.json', 'dual_lidar_config': 'dual-lidar.json', 'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',
+GRAPHICAL = {'camera_effects_render', 'camera_scene_motion', 'lossless_camera_smoke'}
+FIXTURES = {'lossless_camera_smoke': 'lossless-cameras.json', 'dual_camera_geometry': 'dual-dynamics.json', 'dual_dynamics_config': 'dual-dynamics.json', 'dual_lidar_config': 'dual-lidar.json', 'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',
             'camera_degradation': 'camera-degradation.json', 'camera_effects_config': 'camera-effects.json',
             'camera_profile_config': 'camera-profile-test.json'}
 
@@ -45,6 +45,12 @@ def main():
                 f'--command-port={command_port}', f'--stream-port={stream_port}']
             if name == 'dual_idle':
                 flags.append('--dual-idle')
+            if name == 'lossless_camera_smoke':
+                supervisor_port = unused_port_pair(1)
+                while supervisor_port in (command_port, command_port + 1, stream_port, stream_port + 3):
+                    supervisor_port = unused_port_pair(1)
+                flags.extend(['--dual-robot', '--lossless-cameras',
+                              f'--supervisor-port={supervisor_port}', '--supervisor-nonce=regression'])
             if name in ('dual_robot_controls', 'dual_dynamics', 'dual_sensor_effects', 'dual_lidar_fidelity', 'dual_lidar_config', 'dual_collisions', 'dual_dynamics_config', 'dual_camera_geometry'):
                 flags.append('--dual-robot')
             if name in ('camera_truth', 'sensor_combined_integration'):

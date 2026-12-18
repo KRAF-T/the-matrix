@@ -1,8 +1,7 @@
 # Match developer guide (experimental, incomplete)
 
 This guide describes the dual-mode interfaces currently implemented on this
-draft branch. The simulator is not competition-ready. Direct Godot launches leave local endpoints unauthenticated unless explicitly configured; team tokens do not isolate untrusted same-user processes. Dual lossless recording is disabled, each controller receives only its own onboard and lateral cameras, and the complete two-robot recording and replay
-workflow is not implemented. See [status and limitations](dual-robot-match-status.md).
+draft branch. The simulator is not competition-ready. Direct Godot launches leave local endpoints unauthenticated unless explicitly configured; team tokens do not isolate untrusted same-user processes. The supervisor provides restricted lossless recording profiles; each controller receives its own onboard and lateral cameras, and the complete competition recording workflow is not implemented. See [status and limitations](dual-robot-match-status.md).
 The SDK is not a physical hardware driver; validate hardware calibration,
 actuator feedback and safety separately.
 
@@ -38,8 +37,7 @@ controller disconnects before the start, its readiness is cleared. A running
 controller disconnect clears its own drive request. The remaining controller
 can continue and a disconnected controller can reconnect. The motion watchdog
 expires after 0.5 simulated seconds; it does not advance while physics is
-paused. Dual lossless recording remains unavailable, so no recording-mode
-watchdog policy is provided. Restart Godot for a new session.
+paused. Lossless recording can pause simulation time while its wall-clock deadlines continue. Restart Godot for a new session.
 
 To bound startup, set `simulation.controller_ready_timeout_wall_s` to a positive
 number in the sensor configuration. The monotonic wall-clock countdown starts
@@ -133,8 +131,7 @@ single-robot modes, logging, and sensor tools.
 
 This command occupies both controller ports and starts idle robots; it cannot
 record two independently running match programs. It always marks the result
-**incomplete**, because dual lossless capture and a trusted completion barrier
-are not implemented. Start Godot in dual sensor mode first, then run:
+**incomplete**, because this diagnostic capture does not use the supervisor completion barrier. Start Godot in dual sensor mode first, then run:
 
 ```sh
 python3 sensor_match_session.py capture /tmp/dual-debug --seconds 10
@@ -210,8 +207,7 @@ These are loopback bearer capabilities, not OS isolation: same-user processes
 may inspect environment variables or interfere with sockets. The supervisor
 nonce can also be visible locally. They are not encrypted over the transport.
 Use trusted local programs or separate OS isolation for adversarial code. This
-launcher does not yet record competing controllers or implement a dual lossless
-barrier; recording and slow-consumer policies remain separate unfinished work.
+supervisor supports competing controllers and the restricted recording profiles below.
 
 The shared-camera relay keeps at most one waiting image for the blue stream.
 If that stream falls behind, the newest image replaces the waiting image and
@@ -267,5 +263,37 @@ and produced per-owner event counts. The recorder marks the nonvisual session
 complete only if the match ID, counts and sequences agree and no source drops
 were reported. Reconcile with `python3 sensor_match_session.py validate PATH`.
 Intentional encoder sample drops produce gaps and prevent completion. This
-profile does **not** capture cameras and is not the full five-camera recording
-required for a complete match dataset.
+profile does **not** capture cameras.
+
+
+### Lossless five-camera profile
+
+For graphical dual matches, merge these keys into a supervisor configuration:
+
+```json
+{
+  "headless": false,
+  "sensor_config": "res://examples/configs/dual-camera-lossless.json",
+  "observation_path": "/tmp/new-lossless-camera-session",
+  "lossless_cameras": true
+}
+```
+
+The destination must not exist. This example enables both private cameras per
+robot and a shared central camera, rendered and recorded once as owner `shared`.
+The stored JPEGs preserve the encoded frames produced by Godot; JPEG itself is
+lossy image compression. All simulated sensor delivery latencies must be zero.
+Do not combine `lossless_cameras` and `lossless_nonvisual`. Validate a finished
+session with `python3 sensor_match_session.py validate /tmp/new-lossless-camera-session`.
+
+The simulator pauses while scheduled camera renders complete or the observation
+queue is under pressure. Encoded camera queue data is capped at 96 MiB and
+individual JPEGs at 8 MiB; exceeding a limit fails the match rather than
+claiming completion. It resumes below the queue thresholds and a 30-second wall
+clock stall deadline applies. A camera viewer disconnect does not cancel the
+recording capture; losing the trusted observer ends the match as incomplete.
+These are queue bounds, not a bound on total process memory. Allow enough
+`match_timeout_wall_s` for the rendering and storage workload. The full-match
+test used five 64×64 cameras at 2 Hz; sustained high-resolution throughput and
+nonzero delivery latency have not been established. See
+[recording checks](dual-recording-validation.md).
