@@ -43,6 +43,8 @@ def main():
                 command_port, stream_port = unused_port_pair(1), unused_port_pair(3)
             flags = ['--physics'] if name in LEGACY_PHYSICS else ['--sensor-foundations', '--clean',
                 f'--command-port={command_port}', f'--stream-port={stream_port}']
+            if name == 'dual_idle':
+                flags.append('--dual-idle')
             if name in ('dual_robot_controls', 'dual_dynamics', 'dual_sensor_effects', 'dual_lidar_fidelity', 'dual_lidar_config', 'dual_collisions', 'dual_dynamics_config', 'dual_camera_geometry'):
                 flags.append('--dual-robot')
             if name in ('camera_truth', 'sensor_combined_integration'):

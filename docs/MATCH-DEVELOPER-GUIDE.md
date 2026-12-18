@@ -24,6 +24,12 @@ python3 -m examples.match_starter.main --team yellow
 python3 -m examples.match_starter.main --team blue
 ```
 
+To run one yellow controller against an idle blue robot, start Godot with
+`--sensor-foundations --dual-idle --clean` instead of `--dual-robot`, then
+run only the yellow controller. The blue robot is ready automatically, remains
+physical and collidable, and has no command or camera listener in this mode.
+Restart the simulator to switch modes or reset the match.
+
 The simulator listens on loopback. Yellow uses command port 8766 and camera
 port 8765; blue uses 8767 and 8768. `--command-port=N` and `--stream-port=N`
 on Godot select the yellow ports; blue uses command +1 and stream +3. Pass the

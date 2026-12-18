@@ -15,3 +15,5 @@ An experimental `match_sdk` provides chassis commands, sensor iteration, camera 
 The current graphical camera checks and an unrecorded 100-second headless benchmark are summarized in [dual camera and headless checks](dual-camera-validation.md). They do not establish recording completeness or sustained high-resolution performance.
 
 An experimental `sensor_match_session.py` captures both robot streams into an owner-scoped SQLite format and supports per-owner/sensor replay. It occupies both controller endpoints, starts idle robots, and always marks sessions incomplete because the simulator does not yet expose a trusted dual completion barrier or lossless dual camera backpressure. Its checksums detect corruption but do not provide authentication. Graphical two-second capture and replay included both private camera streams; the 100-second headless capture and replay are described in [dual recording checks](dual-recording-validation.md).
+
+The `--dual-idle` mode starts with a physical idle blue opponent automatically ready; it exposes no blue command or camera endpoint. Restarting Godot remains the reset mechanism.

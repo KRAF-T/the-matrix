@@ -60,6 +60,7 @@ var physics_mode := false
 var stones: Array[RigidBody3D] = []
 var other_robot: Node3D
 var dual_robot := false
+var dual_idle_opponent := false
 var other_gripper: Gripper
 var other_drive := Vector3.ZERO
 var other_deadline := 0.0
@@ -156,7 +157,8 @@ const ENCODER_QUEUE_LIMIT := 512
 
 
 func _ready() -> void:
-	dual_robot = "--dual-robot" in OS.get_cmdline_user_args()
+	dual_idle_opponent = "--dual-idle" in OS.get_cmdline_user_args()
+	dual_robot = dual_idle_opponent or "--dual-robot" in OS.get_cmdline_user_args()
 	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
 	evaluation_enabled = sensor_mode and "--evaluation" in OS.get_cmdline_user_args()
 	camera_evaluation_enabled = evaluation_enabled and "--camera-evaluation" in OS.get_cmdline_user_args()
@@ -465,6 +467,8 @@ func _ready() -> void:
 	physics_mode = "--physics" in OS.get_cmdline_user_args()
 	match_mode = "--match" in OS.get_cmdline_user_args() or sensor_mode
 	dual_robot = dual_robot and match_mode
+	if dual_idle_opponent and dual_robot:
+		controller_ready[1] = true
 	if match_mode:
 		physics_mode = true
 		lidar_enabled = sensor_lidar_enabled if sensor_mode else true
@@ -594,7 +598,7 @@ func _ready() -> void:
 			push_error("Port de commande %d indisponible : " % command_port + error_string(bridge_error))
 			get_tree().quit(1)
 			return
-	if dual_robot and match_mode:
+	if dual_robot and match_mode and not dual_idle_opponent:
 		if command_port >= 65535:
 			push_error("Dual robot requires an available second command port")
 			get_tree().quit(1)
@@ -636,7 +640,7 @@ func _ready() -> void:
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
-		if dual_robot and sensor_mode:
+		if dual_robot and sensor_mode and not dual_idle_opponent:
 			if stream_port > 65532:
 				push_error("Dual robot requires a second camera port")
 				get_tree().quit(1)

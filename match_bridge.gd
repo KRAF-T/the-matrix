@@ -26,7 +26,7 @@ func _process(_delta: float) -> void:
 			arena.other_drive = Vector3.ZERO
 		else:
 			arena.remote_drive = Vector3.ZERO
-		if arena.dual_robot and not arena.match_started:
+		if arena.dual_robot and not arena.match_started and not (second_robot and arena.dual_idle_opponent):
 			arena.controller_ready[1 if second_robot else 0] = false
 		if arena.recording_state == "active":
 			arena.abort_recording("command client disconnected")
@@ -64,11 +64,15 @@ func handle(line: String) -> void:
 	else:
 		var command: Dictionary = parsed
 		var action := str(command.get("action", ""))
+		if second_robot and arena.dual_idle_opponent and action in ["start", "drive", "gripper"]:
+			action = "idle_opponent_read_only"
 		if arena.dual_robot and action in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
 			action = "unsupported_second_sensor"
-		if second_robot and action not in ["start", "drive", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
+		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
 			action = "unsupported_second_sensor"
 		match action:
+			"idle_opponent_read_only":
+				error = "idle opponent does not accept commands"
 			"start":
 				if not arena.match_started and not arena.match_ended and arena.recording_state != "aborted" and arena.recording_state != "finalizing":
 					if arena.dual_robot:
