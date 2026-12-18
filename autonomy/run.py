@@ -24,7 +24,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from sensor_foundations.simulation import SimulationConnection, SimulationSensorSource  # noqa: E402
+from match_sdk import MatchRobot  # noqa: E402
 
 from .acquisition import FaultConfig, FaultInjector  # noqa: E402
 from .controller import AutonomousController, ControllerConfig  # noqa: E402
@@ -106,6 +106,7 @@ def main(argv=None):
     ap.add_argument("--config", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--team", choices=("yellow", "blue"), default="yellow")
     ap.add_argument("--launch-godot", action="store_true", help="start a private simulator instance for this run")
     ap.add_argument("--command-port", type=int, default=9766)
     ap.add_argument("--stream-port", type=int, default=9765)
@@ -130,28 +131,29 @@ def main(argv=None):
     probe = recorder = controller = None
     status = "error"
     try:
-        connection = SimulationConnection(port=args.command_port, timeout=10.0)
+        sdk_robot = MatchRobot(args.team, command_port=args.command_port, camera_port=args.stream_port, timeout=10.0)
+        connection = sdk_robot.connection   # evaluation tooling only (probe); the controller gets the SDK
         try:
-            source = SimulationSensorSource(connection, camera_port=args.stream_port)
-            log("calibrations", t=0.0, session_id=source.session_id,
+            source = sdk_robot.sensor_stream()
+            log("calibrations", t=0.0, session_id=sdk_robot.session_id,
                 calibrations={k: {"id": v.calibration_id, "parent": v.parent_frame, "w": v.width, "h": v.height}
-                              for k, v in source.calibrations.items()})
+                              for k, v in sdk_robot.camera_calibrations.items()})
             if not args.no_record:
-                recorder = AsyncSessionRecorder(out / "session", connection.configuration, source.calibrations,
-                                                {"session_id": source.session_id, "run": out.name, "seed": args.seed},
+                recorder = AsyncSessionRecorder(out / "session", sdk_robot.configuration, sdk_robot.camera_calibrations,
+                                                {"session_id": sdk_robot.session_id, "run": out.name, "seed": args.seed},
                                                 sensors=run_cfg.get("record_sensors"))
             if not args.no_evaluation:
                 from .evaluation import GroundTruthProbe   # evaluation-only; never given to the controller
                 probe = GroundTruthProbe(connection, out / "evaluation" / "ground_truth.jsonl")
-            robot = RobotInterface(connection)
+            robot = RobotInterface(sdk_robot)
             faults = FaultInjector(FaultConfig.from_dict(run_cfg.get("faults"))) if run_cfg.get("faults") else None
             controller = AutonomousController(
-                robot, source, source.calibrations, connection.configuration, log, recorder=recorder,
+                robot, source, sdk_robot.camera_calibrations, sdk_robot.configuration, log, recorder=recorder,
                 strategy_config=_dataclass_from(StrategyConfig, run_cfg.get("strategy")),
                 estimator_config=_dataclass_from(EstimatorConfig, run_cfg.get("estimator")),
                 lidar_config=_dataclass_from(LidarConfig, run_cfg.get("lidar")),
                 controller_config=_dataclass_from(ControllerConfig, run_cfg.get("controller")),
-                faults=faults, imu_mount=connection.imu_mount, gravity=connection.gravity_m_s2 or 9.8)
+                faults=faults, imu_mount=sdk_robot.imu_mount, gravity=sdk_robot.gravity_m_s2 or 9.8)
             if probe:
                 probe.start()
             controller.run(max_wall_s=args.max_wall_s)
@@ -161,7 +163,7 @@ def main(argv=None):
         finally:
             if probe:
                 probe.close()
-            connection.close()
+            sdk_robot.close()
     except KeyboardInterrupt:
         status = "interrupted"
     except Exception as exc:  # recorded, not hidden

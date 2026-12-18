@@ -1,9 +1,42 @@
 """Thin robot-scoped wrapper over the existing sensor-foundations transport."""
+from dataclasses import dataclass
 import math
 import time
 
-from sensor_foundations.contracts import RobotCommand
 from sensor_foundations.simulation import SimulationConnection, SimulationSensorSource
+
+
+@dataclass(frozen=True)
+class GripperState:
+    """Gripper feedback. ``holding`` is a simulated abstraction (no hardware equivalent without a presence sensor)."""
+    height_m: float
+    target_height_m: float
+    status: str
+    holding: bool
+
+
+@dataclass(frozen=True)
+class MatchStatus:
+    """Match clock (simulation seconds), lifecycle and this robot's gripper feedback."""
+    time_s: float
+    started: bool
+    ended: bool
+    lifecycle: str
+    end_reason: str
+    gripper: GripperState
+    raw: dict
+
+
+class SensorStream:
+    """Iterable sensor feed of a robot; closing it does not close the command connection."""
+    def __init__(self, source):
+        self._source = source
+
+    def measurements(self):
+        return self._source.measurements()
+
+    def close(self):
+        self._source.close()
 
 
 class MatchRobot:
@@ -29,6 +62,36 @@ class MatchRobot:
             self.connection.close()
             raise
         self._closed = False
+        self.last_status = None
+
+    def _track(self, result):
+        if not isinstance(result, dict):
+            return None
+        g = result.get('gripper') or {}
+        self.last_status = MatchStatus(
+            float(result.get('time', 0.0)), bool(result.get('started')), bool(result.get('ended')),
+            str(result.get('lifecycle', '')), str(result.get('end_reason', '')),
+            GripperState(float(g.get('height', 0.0)), float(g.get('target_height', 0.0)), str(g.get('status', '')), bool(g.get('holding', False))),
+            result)
+        return self.last_status
+
+    @property
+    def configuration(self):
+        """Copy of the robot's sensor and drivetrain configuration (geometry, rates)."""
+        import copy
+        return copy.deepcopy(self.connection.configuration)
+
+    @property
+    def imu_mount(self):
+        return self.connection.imu_mount
+
+    @property
+    def gravity_m_s2(self):
+        return self.connection.gravity_m_s2
+
+    def sensor_stream(self):
+        """Sensor feed object for background consumers (``measurements()``/``close()``)."""
+        return SensorStream(self.source)
 
     @property
     def session_id(self):
@@ -56,11 +119,11 @@ class MatchRobot:
 
     def ready(self):
         """Signal readiness; both controllers must signal before the clock runs."""
-        return self.connection.request('start')
+        return self._track(self.connection.request('start'))
 
     def status(self):
         """Get shared clock and lifecycle plus this robot's gripper feedback."""
-        return self.connection.request('status')
+        return self._track(self.connection.request('status'))
 
     def wait_started(self, timeout=30.0, poll_interval=0.05):
         """Wait using wall-clock time; raise TimeoutError if the other side is absent."""
@@ -69,9 +132,9 @@ class MatchRobot:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             status = self.status()
-            if status['started']:
+            if status.started:
                 return status
-            if status['ended']:
+            if status.ended:
                 raise RuntimeError('match already ended')
             time.sleep(min(poll_interval, max(0.0, deadline - time.monotonic())))
         raise TimeoutError('other controller did not become ready')
@@ -81,7 +144,7 @@ class MatchRobot:
         values = (forward, right, turn)
         if not all(isinstance(v, (int, float)) and math.isfinite(v) and -1 <= v <= 1 for v in values):
             raise ValueError('motion commands must be finite values in [-1, 1]')
-        self.connection.send(RobotCommand(forward=forward, right=right, turn=turn))
+        return self._track(self.connection.request('drive', forward=forward, right=right, turn=turn))
 
     def set_wheels(self, front_left=0.0, rear_left=0.0, front_right=0.0, rear_right=0.0):
         """Command the four Mecanum motors independently.
@@ -94,15 +157,15 @@ class MatchRobot:
         values = (front_left, rear_left, front_right, rear_right)
         if not all(isinstance(v, (int, float)) and math.isfinite(v) and -1 <= v <= 1 for v in values):
             raise ValueError('wheel commands must be finite values in [-1, 1]')
-        return self.connection.request('wheels', fl=front_left, rl=rear_left, fr=front_right, rr=rear_right)
+        return self._track(self.connection.request('wheels', fl=front_left, rl=rear_left, fr=front_right, rr=rear_right))
 
     def stop(self):
-        return self.connection.request('stop')
+        return self._track(self.connection.request('stop'))
 
     def gripper(self, command):
         if command not in ('open', 'close', 'lift', 'level1', 'level2', 'level3'):
             raise ValueError('unknown gripper command')
-        return self.connection.request('gripper', command=command)
+        return self._track(self.connection.request('gripper', command=command))
 
     def measurements(self):
         """Yield timestamped camera, LiDAR, IMU and encoder contracts once."""

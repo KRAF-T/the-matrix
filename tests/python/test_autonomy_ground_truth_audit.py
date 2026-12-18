@@ -66,7 +66,7 @@ class StaticAuditTest(unittest.TestCase):
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "AutonomousController":
                 for arg in list(node.args) + [k.value for k in node.keywords]:
-                    self.assertFalse(isinstance(arg, ast.Name) and arg.id in {"connection", "conn", "probe_connection"},
+                    self.assertFalse(isinstance(arg, ast.Name) and arg.id in {"connection", "conn", "probe_connection", "sdk_robot"},
                                      "controller must not receive a raw SimulationConnection")
 
 
@@ -81,25 +81,32 @@ class FakeConnection:
                 "gripper": {"height": 0.165, "target_height": 0.165, "status": "ouverte", "holding": False}, **self.extra}
 
 
+def sdk_robot(extra=None):
+    from match_sdk import MatchRobot
+    robot = object.__new__(MatchRobot)
+    robot.connection = FakeConnection(extra)
+    robot.last_status = None
+    return robot
+
+
 class InterfaceTest(unittest.TestCase):
-    def test_forbidden_actions_never_reach_the_simulator(self):
-        from autonomy.interface import GroundTruthAccessError, RobotInterface
-        conn = FakeConnection()
-        robot = RobotInterface(conn)
-        for action in ("evaluation", "camera_truth", "recording_mode", "teleport", "set_pose"):
-            with self.assertRaises(GroundTruthAccessError):
-                robot._request(action)
-        self.assertEqual(conn.calls, [])
+    def test_public_surface_has_no_truth_or_raw_access(self):
+        from autonomy.interface import RobotInterface
+        from match_sdk import MatchRobot
+        for name in ("evaluation", "camera_truth", "recording_mode", "recording_barrier", "set_pose", "teleport", "world_truth"):
+            self.assertFalse(hasattr(MatchRobot, name), name)
+            self.assertFalse(hasattr(RobotInterface, name), name)
+        self.assertFalse(hasattr(RobotInterface(sdk_robot()), "connection"))
 
     def test_leaked_response_keys_are_refused(self):
         from autonomy.interface import GroundTruthAccessError, RobotInterface
         for key in ("odometry", "evaluation", "camera_truth"):
             with self.assertRaises(GroundTruthAccessError):
-                RobotInterface(FakeConnection({key: {}})).stop()
+                RobotInterface(sdk_robot({key: {}})).stop()
 
     def test_feedback_and_clock(self):
         from autonomy.interface import RobotInterface
-        robot = RobotInterface(FakeConnection())
+        robot = RobotInterface(sdk_robot())
         robot.drive(0.1, 0.0, 0.0)
         self.assertEqual(robot.last_clock.time_s, 1.5)
         self.assertEqual(robot.gripper_feedback().status, "ouverte")
