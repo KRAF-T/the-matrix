@@ -28,6 +28,8 @@ func _process(_delta: float) -> void:
 			buffer.clear()
 		return
 	if client.poll() != OK or client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		if authenticated:
+			arena.observe("match", "lifecycle", {"state": "controller_disconnected", "owner": "blue" if second_robot else "yellow"})
 		if second_robot:
 			arena.other_drive = Vector3.ZERO
 		else:
@@ -109,6 +111,8 @@ func handle(line: String) -> void:
 						arena.match_started = arena.controller_ready[0] and arena.controller_ready[1]
 					else:
 						arena.match_started = true
+					if arena.match_started:
+						arena.observe("match", "lifecycle", {"state": "started"})
 					if arena.match_started and arena.evaluation_enabled:
 						arena.evaluation_events.append({"type": "match_started", "time_s": arena.simulation_time})
 				else:
@@ -172,6 +176,17 @@ func handle(line: String) -> void:
 				if not arena.sensor_mode:
 					error = "sensor mode disabled"
 			_: error = "action inconnue"
+	if error.is_empty() and parsed is Dictionary:
+		var recorded_action := str(parsed.get("action", ""))
+		if recorded_action in ["drive", "stop", "gripper"]:
+			var recorded := {"action": recorded_action}
+			if recorded_action == "drive":
+				recorded["forward"] = clampf(float(parsed.forward), -1, 1)
+				recorded["right"] = clampf(float(parsed.right), -1, 1)
+				recorded["turn"] = clampf(float(parsed.turn), -1, 1)
+			elif recorded_action == "gripper":
+				recorded["command"] = str(parsed.command)
+			arena.observe("blue" if second_robot else "yellow", "command", recorded)
 	if second_robot and parsed is Dictionary and str(parsed.get("action", "")) in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
 		error = "second robot sensors not implemented"
 	var actuator: Node = arena.other_gripper if second_robot else arena.gripper

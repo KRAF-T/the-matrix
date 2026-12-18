@@ -220,3 +220,20 @@ indicate missed observations. This real-time fan-out does not provide lossless
 recording or guaranteed delivery, and the counter can include frames acquired
 before the camera client connects. Diagnostic dual capture stores the shared
 image once under `owner="shared"`; it remains explicitly incomplete.
+
+### Observer for running controllers
+
+The supervisor can capture a **best-effort diagnostic** stream without taking
+either controller port. Add `"observation_path": "/tmp/new-observations"` to
+its JSON configuration; the path must not exist. The file contains both
+controllers' accepted motion and gripper commands, periodically sampled gripper
+feedback, lifecycle events, and their IMU, encoder and LiDAR measurements. It
+currently excludes all camera images. Use `sensor_match_session.py replay` or
+`MatchReplaySource` as above. The session is always marked incomplete.
+
+The simulator retains at most 1,024 queued observations, dropping the oldest
+when full. The recorded `source_dropped` value counts queue overwrites observed
+by the supervisor. It does not account for every possible terminal or network
+loss and is not a completion barrier. The observer never grants controllers
+access to the opponent's private data; the supervisor endpoint is intended only
+for a trusted launcher and its nonce does not provide same-user OS isolation.

@@ -16,7 +16,8 @@ import threading
 from .contracts import CameraCalibration, CameraFrame, from_json, to_json
 from .recording import TYPES
 
-FORMAT = 'matrix-match-recording-v1'
+FORMAT = 'matrix-match-recording-v2'
+SUPPORTED_FORMATS = frozenset(('matrix-match-recording-v1', FORMAT))
 EVENT_KINDS = frozenset(('command', 'actuator', 'lifecycle'))
 
 
@@ -111,6 +112,7 @@ class MatchSessionRecorder:
         self.db.commit()
         self.lock = threading.RLock()
         self.counts = {}
+        self.event_counts = {}
         self.last = {}
         self.gaps = []
         self.closed = False
@@ -166,12 +168,15 @@ class MatchSessionRecorder:
             self.db.execute('INSERT INTO events(owner,kind,acquisition,payload,sha256) VALUES (?,?,?,?,?)',
                             (owner, kind, acquisition_time_s, payload, _checksum(identity, payload)))
             self.db.commit()
+            key = (owner, kind)
+            self.event_counts[key] = self.event_counts.get(key, 0) + 1
 
-    def close(self, *, expected=None, barrier_match_session_id=None, source_dropped=0):
+    def close(self, *, expected=None, expected_events=None, barrier_match_session_id=None, source_dropped=0):
         """Close; completion requires external counts and a matching session ID.
 
-        ``expected`` maps (owner, sensor) pairs to scheduled counts. These counts
-        are not produced by this class and must come from a trusted supervisor.
+        ``expected`` maps (owner, sensor) pairs to scheduled counts;
+        ``expected_events`` maps (owner, event kind) pairs to source counts.
+        Both must come from a trusted supervisor, not from this recorder.
         """
         with self.lock:
             if self.closed:
@@ -183,13 +188,24 @@ class MatchSessionRecorder:
                 normalized = _unpairs(_pairs(expected))
                 if any(owner not in self.source_sessions for owner, _ in normalized):
                     raise ValueError('barrier contains unknown owner')
-            self.complete = (normalized is not None and barrier_match_session_id == self.match_session_id
-                             and normalized == self.counts and not self.gaps and source_dropped == 0)
+            normalized_events = None
+            if expected_events is not None:
+                normalized_events = _unpairs(_pairs(expected_events))
+                if any((owner not in self.source_sessions and owner != 'match') or kind not in EVENT_KINDS
+                       or (kind == 'lifecycle' and owner != 'match')
+                       for owner, kind in normalized_events):
+                    raise ValueError('barrier contains invalid event identity')
+            self.complete = (normalized is not None and normalized_events is not None
+                             and barrier_match_session_id == self.match_session_id
+                             and normalized == self.counts and normalized_events == self.event_counts
+                             and not self.gaps and source_dropped == 0)
             self._info('measurement_counts', _pairs(self.counts))
+            self._info('event_counts', _pairs(self.event_counts))
             self._info('sequence_discontinuities', self.gaps)
             self._info('source_dropped', source_dropped)
             self._info('barrier', None if normalized is None else {
-                'match_session_id': barrier_match_session_id, 'expected': _pairs(normalized)})
+                'match_session_id': barrier_match_session_id, 'expected': _pairs(normalized),
+                'expected_events': None if normalized_events is None else _pairs(normalized_events)})
             self._info('status', 'complete' if self.complete else 'incomplete')
             self.db.commit()
             self.db.close()
@@ -212,13 +228,13 @@ class MatchReplaySource:
         self.closed = False
         with sqlite3.connect(f'file:{self.path.resolve()}?mode=ro', uri=True) as db:
             info = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM info')}
-        if info.get('format') != FORMAT:
+        if info.get('format') not in SUPPORTED_FORMATS:
             raise ValueError('unsupported match recording format')
         self.match_session_id = info['match_session_id']
         _validate_sources(info['source_sessions'])
         config_payload = _json({'sources': info['source_sessions'], 'configuration': info['configuration'],
                                 'calibrations': info['calibrations']})
-        if _checksum([FORMAT, self.match_session_id], config_payload) != info.get('configuration_sha256'):
+        if _checksum([info['format'], self.match_session_id], config_payload) != info.get('configuration_sha256'):
             raise ValueError('configuration or calibration checksum mismatch')
         self.calibrations_by_owner = {
             owner: {sensor: from_json(CameraCalibration, _json(value)) for sensor, value in cameras.items()}
@@ -248,7 +264,7 @@ class MatchReplaySource:
     def observations(self):
         with sqlite3.connect(f'file:{self.path.resolve()}?mode=ro', uri=True) as db:
             info = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM info')}
-            if info.get('format') != FORMAT:
+            if info.get('format') not in SUPPORTED_FORMATS:
                 raise ValueError('unsupported match recording format')
             for owner, sensor, sequence, stamp, kind, payload, image, digest in db.execute(
                     'SELECT owner,sensor,sequence,acquisition,kind,payload,image,sha256 FROM measurements ORDER BY acquisition,ordinal'):
@@ -292,7 +308,7 @@ def validate_match_recording(path):
             if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                 errors.append('SQLite integrity check failed')
             info = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM info')}
-            if info.get('format') != FORMAT:
+            if info.get('format') not in SUPPORTED_FORMATS:
                 return errors + ['unsupported match recording format']
             session = info['match_session_id']
             if not isinstance(session, str) or not session:
@@ -301,7 +317,7 @@ def validate_match_recording(path):
             _validate_sources(sources)
             config_payload = _json({'sources': sources, 'configuration': info['configuration'],
                                     'calibrations': info['calibrations']})
-            if _checksum([FORMAT, session], config_payload) != info.get('configuration_sha256'):
+            if _checksum([info['format'], session], config_payload) != info.get('configuration_sha256'):
                 errors.append('configuration or calibration checksum mismatch')
             if info.get('status') != 'complete':
                 errors.append('recording is incomplete')
@@ -340,17 +356,25 @@ def validate_match_recording(path):
                 key = (owner, sensor)
                 last[key] = sequence
                 actual[key] = actual.get(key, 0) + 1
+            actual_events = {}
             for ordinal, owner, kind, stamp, payload, digest in db.execute(
                     'SELECT ordinal,owner,kind,acquisition,payload,sha256 FROM events ORDER BY ordinal'):
                 if (owner not in sources and owner != 'match') or kind not in EVENT_KINDS or (kind == 'lifecycle' and owner != 'match'):
                     errors.append(f'event {ordinal}: invalid owner or kind')
                 elif _checksum([session, owner, kind, stamp], payload) != digest:
                     errors.append(f'event {ordinal}: checksum mismatch')
+                key = (owner, kind)
+                actual_events[key] = actual_events.get(key, 0) + 1
+            if info.get('event_counts') is not None and actual_events != _unpairs(info['event_counts']):
+                errors.append('event counts differ from completion snapshot')
             if actual != _unpairs(info.get('measurement_counts', [])):
                 errors.append('measurement counts differ from completion snapshot')
             barrier = info.get('barrier')
             if barrier is None or barrier.get('match_session_id') != session or _unpairs(barrier['expected']) != actual:
                 errors.append('measurements do not match external completion barrier')
+            if info.get('format') == FORMAT and barrier is not None and (barrier.get('expected_events') is None or
+                                        _unpairs(barrier['expected_events']) != actual_events):
+                errors.append('events do not match external completion barrier')
             if info.get('source_dropped') != 0:
                 errors.append('source reported dropped measurements')
             if info.get('sequence_discontinuities'):

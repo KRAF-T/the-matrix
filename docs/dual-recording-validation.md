@@ -34,3 +34,18 @@ and does not establish end-to-end sensor delivery or recording backpressure.
 CPU/memory and high-resolution sustained recording throughput are not measured
 by this test. The complete dual supervisor, external completion barrier,
 recording backpressure and crash/disconnect handling remain to be implemented.
+
+A separate end-to-end integration starts two authenticated controller
+processes, sends independent forward commands, observes them on the supervisor
+channel for 100 simulated seconds, and replays both owners' commands, actuator
+feedback and nonvisual measurements. It confirms the diagnostic observer does
+not consume either controller's sensor queue. This result is still marked
+incomplete: the observer uses a bounded dropping queue, does not capture
+cameras, and has no terminal barrier or guaranteed delivery.
+
+The match-recording format version 2 additionally records per-owner event
+counts. A trusted external barrier must supply both measurement and event
+counts before the writer can mark a session complete; deleting a trailing
+command or lifecycle event is then detected. This accounting mechanism is
+covered by tests, but the live simulator does not yet supply that trusted
+barrier. Version 1 match recordings remain readable.

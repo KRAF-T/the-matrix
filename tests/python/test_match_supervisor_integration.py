@@ -110,12 +110,22 @@ class SupervisorTest(unittest.TestCase):
             config = {'mode': 'dual', 'yellow': [sys.executable, '-m', 'examples.match_starter.main'],
                       'blue': [sys.executable, '-m', 'examples.match_starter.main'],
                       'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
-                      'startup_timeout_wall_s': 10, 'match_timeout_wall_s': 4}
+                      'startup_timeout_wall_s': 10, 'match_timeout_wall_s': 4,
+                      'observation_path': str(Path(tmp) / 'observations')}
             result = self.run_config(config, Path(tmp) / 'config.json')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('match exceeded wall-clock deadline', result.stderr)
             self.assertIn('"lifecycle": "running"', result.stdout)
             self.assertGreaterEqual(result.stderr.count('state=STOP'), 2)
+            from sensor_foundations.match_recording import MatchReplaySource, validate_match_recording
+            recorded = MatchReplaySource(Path(tmp) / 'observations')
+            events = list(recorded.events())
+            self.assertEqual({event['owner'] for event in events if event['kind'] == 'command'}, {'yellow', 'blue'})
+            self.assertEqual({event['owner'] for event in events if event['kind'] == 'actuator'}, {'yellow', 'blue'})
+            observations = list(recorded.observations())
+            self.assertEqual({item.owner for item in observations}, {'yellow', 'blue'})
+            self.assertTrue({'imu', 'wheel_encoders', 'lidar'} <= {item.measurement.metadata.sensor_id for item in observations})
+            self.assertIn('recording is incomplete', validate_match_recording(Path(tmp) / 'observations'))
 
     def test_foreign_status_endpoint_never_launches_controller(self):
         import threading
@@ -143,3 +153,31 @@ class SupervisorTest(unittest.TestCase):
             thread.join(timeout=10)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(marker.exists())
+
+    def test_two_controllers_observed_through_full_match(self):
+        from sensor_foundations.match_recording import MatchReplaySource, validate_match_recording
+        command, camera, supervisor = allocate()
+        code = ("import os,time;from sensor_foundations.simulation import SimulationConnection;"
+                "c=SimulationConnection(port=int(os.environ['MATRIX_COMMAND_PORT']));c.start();"
+                "s=c.request('status');"
+                "exec(\"while not s['ended']:\\n if s['started']:\\n  c.request('drive',forward=.1,right=0,turn=0)\\n time.sleep(.1)\\n s=c.request('status')\");c.close()")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'observations'
+            config = {'mode': 'dual', 'yellow': [sys.executable, '-c', code], 'blue': [sys.executable, '-c', code],
+                      'fixed_fps': 120, 'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
+                      'startup_timeout_wall_s': 10, 'match_timeout_wall_s': 240, 'observation_path': str(path)}
+            config_path = Path(tmp) / 'config.json'
+            config_path.write_text(json.dumps(config))
+            result = subprocess.run([sys.executable, 'match_supervisor.py', str(config_path)], capture_output=True,
+                                    text=True, timeout=260)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            states = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+            self.assertEqual((states[-1]['lifecycle'], states[-1]['time']), ('ended', 100.0))
+            recorded = MatchReplaySource(path)
+            events = list(recorded.events())
+            commands = [event for event in events if event['kind'] == 'command' and event['value']['action'] == 'drive']
+            self.assertEqual({event['owner'] for event in commands}, {'yellow', 'blue'})
+            observations = list(recorded.observations())
+            self.assertEqual({item.owner for item in observations}, {'yellow', 'blue'})
+            self.assertGreater(max(item.measurement.metadata.acquisition_time_s for item in observations), 99)
+            self.assertIn('recording is incomplete', validate_match_recording(path))

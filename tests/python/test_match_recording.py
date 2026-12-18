@@ -50,7 +50,7 @@ class MatchRecordingTests(unittest.TestCase):
         writer.event('yellow', 'command', 1., {'forward': .2})
         self.assertTrue(writer.close(expected={('yellow', 'robot'): 1, ('blue', 'robot'): 1,
                                                ('shared', 'central'): 1, ('yellow', 'imu'): 3,
-                                               ('blue', 'imu'): 3}, barrier_match_session_id='match-1'))
+                                               ('blue', 'imu'): 3}, expected_events={('match', 'lifecycle'): 1, ('yellow', 'command'): 1}, barrier_match_session_id='match-1'))
         self.assertEqual(validate_match_recording(self.path), [])
         observations = list(MatchReplaySource(self.path).observations())
         self.assertEqual(len(observations), 9)
@@ -96,7 +96,7 @@ class MatchRecordingTests(unittest.TestCase):
         writer = self.writer()
         writer.write('yellow', imu('wire-y', 0))
         writer.event('yellow', 'command', 0, {'forward': .5})
-        writer.close(expected={('yellow', 'imu'): 1}, barrier_match_session_id='match-1')
+        writer.close(expected={('yellow', 'imu'): 1}, expected_events=dict(writer.event_counts), barrier_match_session_id='match-1')
         with sqlite3.connect(self.path / 'match.sqlite3') as db:
             db.execute("UPDATE measurements SET owner='blue'")
             db.execute("UPDATE events SET payload='{}'")
@@ -111,12 +111,53 @@ class MatchRecordingTests(unittest.TestCase):
     def test_configuration_corruption_is_detected_before_replay(self):
         writer = self.writer()
         writer.write('yellow', imu('wire-y', 0))
-        writer.close(expected={('yellow', 'imu'): 1}, barrier_match_session_id='match-1')
+        writer.close(expected={('yellow', 'imu'): 1}, expected_events=dict(writer.event_counts), barrier_match_session_id='match-1')
         with sqlite3.connect(self.path / 'match.sqlite3') as db:
             db.execute("UPDATE info SET value='{}' WHERE key='calibrations'")
         self.assertIn('configuration or calibration checksum mismatch', validate_match_recording(self.path))
         with self.assertRaisesRegex(ValueError, 'configuration or calibration checksum mismatch'):
             MatchReplaySource(self.path)
+
+    def test_version_one_recording_remains_readable(self):
+        import json
+        from sensor_foundations.match_recording import _checksum, _json
+        writer = self.writer()
+        writer.write('yellow', imu('wire-y', 0))
+        writer.close(expected={('yellow', 'imu'): 1}, expected_events={}, barrier_match_session_id='match-1')
+        with sqlite3.connect(self.path / 'match.sqlite3') as db:
+            info = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM info')}
+            old_format = 'matrix-match-recording-v1'
+            payload = _json({'sources': info['source_sessions'], 'configuration': info['configuration'],
+                             'calibrations': info['calibrations']})
+            db.execute('UPDATE info SET value=? WHERE key=?', (json.dumps(old_format), 'format'))
+            db.execute('UPDATE info SET value=? WHERE key=?',
+                       (json.dumps(_checksum([old_format, 'match-1'], payload)), 'configuration_sha256'))
+            barrier = info['barrier']
+            barrier.pop('expected_events')
+            db.execute('UPDATE info SET value=? WHERE key=?', (json.dumps(barrier), 'barrier'))
+            db.execute("DELETE FROM info WHERE key='event_counts'")
+        self.assertEqual(validate_match_recording(self.path), [])
+        sample, = MatchReplaySource(self.path, owners=['yellow']).measurements()
+        self.assertEqual(sample.metadata.sensor_id, 'imu')
+
+    def test_missing_event_counts_or_trailing_event_cannot_be_complete(self):
+        writer = self.writer()
+        writer.write('yellow', imu('wire-y', 0))
+        writer.event('yellow', 'command', 0., {'forward': .5})
+        self.assertFalse(writer.close(expected={('yellow', 'imu'): 1}, barrier_match_session_id='match-1'))
+        self.assertIn('events do not match external completion barrier', validate_match_recording(self.path))
+        second = Path(self.tmp.name) / 'complete'
+        writer = MatchSessionRecorder(second, match_session_id='match-1', source_sessions=self.sources,
+                                      configuration={}, calibrations={})
+        writer.write('yellow', imu('wire-y', 0))
+        writer.event('yellow', 'command', 0., {'forward': .5})
+        self.assertTrue(writer.close(expected={('yellow', 'imu'): 1}, expected_events={('yellow', 'command'): 1},
+                                     barrier_match_session_id='match-1'))
+        with sqlite3.connect(second / 'match.sqlite3') as db:
+            db.execute('DELETE FROM events')
+        errors = validate_match_recording(second)
+        self.assertIn('event counts differ from completion snapshot', errors)
+        self.assertIn('events do not match external completion barrier', errors)
 
     def test_concurrent_sources_are_serialized(self):
         writer = self.writer()
@@ -128,6 +169,6 @@ class MatchRecordingTests(unittest.TestCase):
             thread.start()
         for thread in threads:
             thread.join()
-        self.assertTrue(writer.close(expected={('yellow', 'imu'): 30, ('blue', 'imu'): 30},
+        self.assertTrue(writer.close(expected={('yellow', 'imu'): 30, ('blue', 'imu'): 30}, expected_events={},
                                      barrier_match_session_id='match-1'))
         self.assertEqual(validate_match_recording(self.path), [])

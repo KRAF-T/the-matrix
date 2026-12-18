@@ -96,6 +96,11 @@ var match_mode := false
 var match_bridge: Node
 var other_bridge: Node
 var supervisor_bridge: Node
+var observe_dual := false
+var observation_queue: Array[Dictionary] = []
+var observation_drops := 0
+const OBSERVATION_QUEUE_LIMIT := 1024
+var next_feedback_time := 0.0
 var match_started := false
 var controller_ready := [false, false]
 var match_ended := false
@@ -164,6 +169,7 @@ const ENCODER_QUEUE_LIMIT := 512
 
 
 func _ready() -> void:
+	observe_dual = "--observe-dual" in OS.get_cmdline_user_args()
 	controller_auth = "--controller-auth" in OS.get_cmdline_user_args()
 	if controller_auth:
 		yellow_controller_token = OS.get_environment("MATRIX_YELLOW_TOKEN")
@@ -658,6 +664,10 @@ func _ready() -> void:
 					push_error("Supervisor port unavailable: " + error_string(supervisor_error))
 					get_tree().quit(1)
 					return
+	if observe_dual and (not sensor_mode or not dual_robot or dual_idle_opponent or supervisor_bridge == null):
+		push_error("Dual observation requires sensor mode, two robots and a supervisor endpoint")
+		get_tree().quit(1)
+		return
 	if venue_enabled:
 		build_venue()
 		update_venue(0.0)
@@ -1105,6 +1115,30 @@ func recording_barrier() -> Dictionary:
 		"expected": expected, "match_ended": match_ended}
 
 
+# Best-effort observer is independent of robot queues. Overflow is explicit;
+# it is diagnostic only and never constitutes a lossless completion barrier.
+func observe(owner: String, kind: String, value: Dictionary) -> void:
+	if not observe_dual:
+		return
+	var entry := {"owner": owner, "kind": kind, "time": simulation_time, "value": value.duplicate(true)}
+	if kind == "measurement":
+		entry.value.metadata["match_session_id"] = sensor_session_id
+		entry.value.metadata["owner_id"] = owner
+	if observation_queue.size() >= OBSERVATION_QUEUE_LIMIT:
+		observation_queue.pop_front()
+		observation_drops += 1
+	observation_queue.append(entry)
+
+
+func observe_feedback() -> void:
+	if not observe_dual:
+		return
+	for team in ["yellow", "blue"]:
+		var actuator: Gripper = gripper if team == "yellow" else other_gripper
+		observe(team, "actuator", {"height": actuator.height, "target_height": actuator.target_height,
+			"status": actuator.status, "holding": is_instance_valid(actuator.held)})
+
+
 func update_lidar(time: float) -> void:
 	if not lidar_enabled:
 		return
@@ -1232,6 +1266,7 @@ func acquire_physical_lidar(time: float) -> void:
 		last_lidar_monotonic_us = delivered.metadata.acquisition_monotonic_us
 		if sensor_mode:
 			lidar_samples.append(delivered)
+			observe("yellow", "measurement", delivered)
 			if lidar_samples.size() > LIDAR_QUEUE_LIMIT:
 				lidar_samples.pop_front()
 		if lidar_display:
@@ -1408,6 +1443,7 @@ func finish_match(reason: String) -> void:
 		return
 	match_ended = true
 	match_end_reason = reason
+	observe("match", "lifecycle", {"state": "ended", "reason": reason})
 	remote_drive = Vector3.ZERO
 	other_drive = Vector3.ZERO
 	remote_deadline = 0.0
@@ -1446,6 +1482,9 @@ func _physics_process(delta: float) -> void:
 		other_gripper.advance(delta)
 	else:
 		update_other_robot(simulation_time)
+	if observe_dual and simulation_time >= next_feedback_time:
+		observe_feedback()
+		next_feedback_time = simulation_time + 0.1
 	if evaluation_enabled:
 		evaluation_robot_velocity = (robot.global_position - previous_robot_position) / delta
 		evaluation_opponent_velocity = (other_robot.global_position - previous_opponent_position) / delta
@@ -1520,11 +1559,12 @@ func _physics_process(delta: float) -> void:
 						other_ticks.append(roundi(other_encoder_angles[index] / TAU * encoder_ticks_per_revolution * float(scales[index]) + noise))
 					if other_encoder_rng.randf() >= float(other_encoder_settings.get("drop_probability", 0.0)):
 						other_pending_encoders.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(other_encoder_settings.get("latency_s", 0.0))})
-		for pair in [[pending_encoders, encoder_samples], [pending_imu, imu_samples], [other_pending_encoders, other_encoder_samples], [other_pending_imu, other_imu_samples]]:
+		for pair in [[pending_encoders, encoder_samples, "yellow"], [pending_imu, imu_samples, "yellow"], [other_pending_encoders, other_encoder_samples, "blue"], [other_pending_imu, other_imu_samples, "blue"]]:
 			while not pair[0].is_empty() and pair[0][0]._deliver_at <= simulation_time + 0.000000001:
 				var delivered: Dictionary = pair[0].pop_front()
 				delivered.erase("_deliver_at")
 				pair[1].append(delivered)
+				observe(pair[2], "measurement", delivered)
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
 		if dual_robot and central_camera_owner not in ["yellow", "both"]:
 			camera_samples.erase("central")
@@ -1768,7 +1808,9 @@ func acquire_other_lidar(time: float) -> void:
 		other_rolling_distances = PackedFloat32Array()
 		other_rolling_times = []
 	while not other_pending_lidar.is_empty() and other_pending_lidar[0].due <= time:
-		other_lidar_samples.append(other_pending_lidar.pop_front().scan)
+		var delivered: Dictionary = other_pending_lidar.pop_front().scan
+		other_lidar_samples.append(delivered)
+		observe("blue", "measurement", delivered)
 		if other_lidar_samples.size() > LIDAR_QUEUE_LIMIT: other_lidar_samples.pop_front()
 
 

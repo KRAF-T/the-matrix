@@ -42,9 +42,30 @@ func _process(_delta: float) -> void:
 		var command: Variant = JSON.parse_string(buffer.slice(0, end).get_string_from_utf8())
 		buffer = buffer.slice(end + 1)
 		arena.check_ready_timeout()
-		var valid: bool = command is Dictionary and command.get("action") == "status" and command.get("nonce", "") == nonce
+		var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info"] and command.get("nonce", "") == nonce
 		if not valid:
 			client.put_data((JSON.stringify({"ok": false, "error": "invalid status request"}) + "\n").to_utf8_buffer())
+			continue
+		var action := str(command.get("action"))
+		if action in ["observations", "observation_info"]:
+			if not arena.observe_dual:
+				client.put_data("{\"ok\":false,\"error\":\"observation disabled\"}\n".to_utf8_buffer())
+				continue
+			var reply := {"ok": true, "session_id": arena.sensor_session_id, "drops": arena.observation_drops}
+			if action == "observation_info":
+				reply["source_sessions"] = {"yellow": arena.sensor_session_id, "blue": arena.sensor_session_id + "-blue"}
+				reply["configuration"] = arena.sensor_configuration.duplicate(true)
+				client.put_data((JSON.stringify(reply) + "\n").to_utf8_buffer())
+			else:
+				var count: int = mini(128, arena.observation_queue.size())
+				reply["items"] = arena.observation_queue.slice(0, count)
+				reply["remaining"] = arena.observation_queue.size() - count
+				reply["lifecycle"] = "ended" if arena.match_ended else ("running" if arena.match_started else "waiting")
+				var send_error := client.put_data((JSON.stringify(reply) + "\n").to_utf8_buffer())
+				if send_error == OK:
+					arena.observation_queue = arena.observation_queue.slice(count)
+				else:
+					client.disconnect_from_host()
 			continue
 		var result := {"ok": true, "error": "",
 			"lifecycle": "ended" if arena.match_ended else ("running" if arena.match_started else "waiting"),

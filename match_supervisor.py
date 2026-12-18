@@ -9,6 +9,8 @@ import json
 import math
 import os
 from pathlib import Path
+from sensor_foundations.contracts import ImuSample, LidarScan, WheelEncoderSample, from_json
+from sensor_foundations.match_recording import MatchSessionRecorder
 import signal
 import secrets
 import socket
@@ -70,6 +72,9 @@ def run(config):
     godot = config.get('godot', 'godot')
     if not isinstance(godot, str) or not godot:
         raise ValueError('invalid Godot executable')
+    observation_path = config.get('observation_path')
+    if observation_path is not None and (not isinstance(observation_path, str) or not observation_path or mode != 'dual'):
+        raise ValueError('observation_path requires dual mode and a new directory')
     sensor_config = config.get('sensor_config')
     if sensor_config is not None and (not isinstance(sensor_config, str) or not sensor_config):
         raise ValueError('invalid sensor configuration path')
@@ -91,6 +96,8 @@ def run(config):
                  f'--supervisor-port={supervisor_port}', f'--supervisor-nonce={nonce}'])
     if use_auth:
         args.append('--controller-auth')
+    if observation_path is not None:
+        args.append('--observe-dual')
     if sensor_config:
         args.append('--sensor-config=' + sensor_config)
     if mode == 'dual':
@@ -100,6 +107,8 @@ def run(config):
     processes = []
     sock = None
     stream = None
+    observer = None
+    observer_drops = 0
     try:
         simulator_env = os.environ.copy()
         simulator_env.pop('MATRIX_ROBOT_TOKEN', None)
@@ -123,19 +132,50 @@ def run(config):
                 time.sleep(.05)
         stream = sock.makefile('rb')
 
-        def read_status():
-            sock.sendall((json.dumps({'action': 'status', 'nonce': nonce}) + '\n').encode())
-            line = stream.readline(4097)
-            if not line or len(line) > 4096 or not line.endswith(b'\n'):
+        def request(action):
+            sock.sendall((json.dumps({'action': action, 'nonce': nonce}) + '\n').encode())
+            line = stream.readline(16_000_001)
+            if not line or len(line) > 16_000_000 or not line.endswith(b'\n'):
                 raise ConnectionError('invalid supervisor response')
             state = json.loads(line)
-            if not state.get('ok') or state.get('lifecycle') not in ('waiting', 'running', 'ended'):
+            if not state.get('ok'):
+                raise ValueError('supervisor rejected ' + action)
+            return state
+
+        def read_status():
+            state = request('status')
+            if state.get('lifecycle') not in ('waiting', 'running', 'ended'):
                 raise ValueError('invalid supervisor status')
             return state
 
         # Confirm the listening endpoint belongs to the process just spawned
         # before starting any controller. This nonce is not an OS isolation boundary.
         read_status()
+        if observation_path is not None:
+            info = request('observation_info')
+            observer = MatchSessionRecorder(observation_path, match_session_id=info['session_id'],
+                                            source_sessions=info['source_sessions'],
+                                            configuration=info['configuration'], calibrations={})
+
+        def drain_observations():
+            nonlocal observer_drops
+            if observer is None:
+                return
+            types = {'imu': ImuSample, 'lidar': LidarScan, 'wheel_encoders': WheelEncoderSample}
+            while True:
+                batch = request('observations')
+                observer_drops = max(observer_drops, batch['drops'])
+                for item in batch['items']:
+                    if item['kind'] == 'measurement':
+                        sensor = item['value']['metadata']['sensor_id']
+                        if sensor not in types:
+                            raise ValueError('unsupported observed sensor')
+                        observer.write(item['owner'], from_json(types[sensor], json.dumps(item['value'])))
+                    else:
+                        observer.event(item['owner'], item['kind'], item['time'], item['value'])
+                if not batch['remaining']:
+                    return
+
         controllers = {}
         for team, command in [('yellow', yellow), ('blue', blue)]:
             if command is None:
@@ -160,6 +200,7 @@ def run(config):
                 if code is not None and code != 0:
                     raise RuntimeError(f'{team} controller exited with status {code}')
             state = read_status()
+            drain_observations()
             if state['lifecycle'] != last_state:
                 print(json.dumps({'event': 'lifecycle', **state}), flush=True)
                 last_state = state['lifecycle']
@@ -176,12 +217,17 @@ def run(config):
                 raise TimeoutError('match exceeded wall-clock deadline')
             time.sleep(.05)
     finally:
-        if stream is not None:
-            stream.close()
-        if sock is not None:
-            sock.close()
-        for process in reversed(processes):
-            _stop(process)
+        try:
+            if observer is not None:
+                # No camera data or completion barrier: never mark complete.
+                observer.close(source_dropped=observer_drops)
+        finally:
+            if stream is not None:
+                stream.close()
+            if sock is not None:
+                sock.close()
+            for process in reversed(processes):
+                _stop(process)
 
 
 def main():
