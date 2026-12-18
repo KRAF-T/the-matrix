@@ -1,0 +1,145 @@
+"""Exercise supervisor startup, controller failures, and status isolation."""
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from test_dual_lifecycle_integration import ports
+
+
+def allocate():
+    command, camera, supervisor = ports(1), ports(3), ports(1)
+    while len({command, command + 1, camera, camera + 3, supervisor}) != 5:
+        command, camera, supervisor = ports(1), ports(3), ports(1)
+    return command, camera, supervisor
+
+
+@unittest.skipUnless(os.environ.get('RUN_GODOT_INTEGRATION') == '1', 'requires Godot and local TCP ports')
+class SupervisorTest(unittest.TestCase):
+    def run_config(self, config, path):
+        path.write_text(json.dumps(config))
+        return subprocess.run([sys.executable, 'match_supervisor.py', str(path)], capture_output=True, text=True, timeout=20)
+
+    def test_controller_failure_stops_other_process(self):
+        command, camera, supervisor = allocate()
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / 'pid'
+            code = "import os,time,pathlib;pathlib.Path(os.environ['PID_FILE']).write_text(str(os.getpid()));time.sleep(20)"
+            previous = os.environ.get('PID_FILE')
+            os.environ['PID_FILE'] = str(pidfile)
+            self.addCleanup(lambda: os.environ.pop('PID_FILE', None) if previous is None else os.environ.__setitem__('PID_FILE', previous))
+            blue = "import time,sys;time.sleep(.4);sys.exit(7)"
+            config = {'mode': 'dual', 'yellow': [sys.executable, '-c', code], 'blue': [sys.executable, '-c', blue],
+                      'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
+                      'startup_timeout_wall_s': 5}
+            result = self.run_config(config, Path(tmp) / 'config.json')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('blue controller exited with status 7', result.stderr)
+            self.assertTrue(pidfile.exists())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(pidfile.read_text()), 0)
+            with self.assertRaises(OSError):
+                socket.create_connection(('127.0.0.1', supervisor), timeout=.2)
+
+    def test_ready_timeout_is_wall_clock(self):
+        command, camera, supervisor = allocate()
+        with tempfile.TemporaryDirectory() as tmp:
+            config = {'mode': 'idle', 'yellow': [sys.executable, '-c', 'import time;time.sleep(20)'],
+                      'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
+                      'startup_timeout_wall_s': 1}
+            result = self.run_config(config, Path(tmp) / 'config.json')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('controllers did not become ready', result.stderr)
+
+    def test_readonly_endpoint_does_not_accept_global_commands(self):
+        command, camera, supervisor = allocate()
+        proc = subprocess.Popen(['godot', '--headless', '--path', '.', '--log-file', '/tmp/supervisor-test.log', '--',
+                                 '--sensor-foundations', '--dual-idle', '--clean', f'--command-port={command}',
+                                 f'--stream-port={camera}', f'--supervisor-port={supervisor}', '--supervisor-nonce=test-nonce'],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (proc.terminate(), proc.wait(timeout=10)) if proc.poll() is None else None)
+        for _ in range(100):
+            try:
+                sock = socket.create_connection(('127.0.0.1', supervisor), timeout=1)
+                break
+            except OSError:
+                if proc.poll() is not None:
+                    self.fail('simulator failed to start')
+                time.sleep(.05)
+        else:
+            self.fail('supervisor endpoint unavailable')
+        with sock, sock.makefile('rb') as stream:
+            sock.sendall(b'{"action":"start","nonce":"test-nonce"}\n')
+            self.assertFalse(json.loads(stream.readline())['ok'])
+            sock.sendall(b'{"action":"status","nonce":"wrong"}\n')
+            response = json.loads(stream.readline())
+            self.assertFalse(response['ok'])
+            self.assertNotIn('session_id', response)
+            sock.sendall(b'{"action":"status","nonce":"test-nonce"}\n')
+            status = json.loads(stream.readline())
+            self.assertEqual(status['lifecycle'], 'waiting')
+            self.assertEqual(status['time'], 0)
+
+    def test_idle_match_reaches_100_simulated_seconds(self):
+        command, camera, supervisor = allocate()
+        code = ("import os,time;from sensor_foundations.simulation import SimulationConnection;"
+                "c=SimulationConnection(port=int(os.environ['MATRIX_COMMAND_PORT']));c.start();"
+                "s=c.request('status');"
+                "exec(\"while not s['ended']:\\n time.sleep(.1)\\n s=c.request('status')\");c.close()")
+        with tempfile.TemporaryDirectory() as tmp:
+            config = {'mode': 'idle', 'yellow': [sys.executable, '-c', code], 'fixed_fps': 120,
+                      'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
+                      'startup_timeout_wall_s': 10, 'match_timeout_wall_s': 150}
+            path = Path(tmp) / 'config.json'
+            path.write_text(json.dumps(config))
+            result = subprocess.run([sys.executable, 'match_supervisor.py', str(path)], capture_output=True,
+                                    text=True, timeout=170)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            states = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+            self.assertEqual(states[-1]['lifecycle'], 'ended')
+            self.assertEqual(states[-1]['end_reason'], 'duration_elapsed')
+            self.assertEqual(states[-1]['time'], 100.0)
+
+    def test_two_starter_programs_use_assigned_ports(self):
+        command, camera, supervisor = allocate()
+        with tempfile.TemporaryDirectory() as tmp:
+            config = {'mode': 'dual', 'yellow': [sys.executable, '-m', 'examples.match_starter.main'],
+                      'blue': [sys.executable, '-m', 'examples.match_starter.main'],
+                      'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
+                      'startup_timeout_wall_s': 10, 'match_timeout_wall_s': 4}
+            result = self.run_config(config, Path(tmp) / 'config.json')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('match exceeded wall-clock deadline', result.stderr)
+            self.assertIn('"lifecycle": "running"', result.stdout)
+            self.assertGreaterEqual(result.stderr.count('state=STOP'), 2)
+
+    def test_foreign_status_endpoint_never_launches_controller(self):
+        import threading
+        command, camera, supervisor = allocate()
+        with tempfile.TemporaryDirectory() as tmp, socket.socket() as listener:
+            listener.bind(('127.0.0.1', supervisor))
+            listener.listen(1)
+            listener.settimeout(10)
+            marker = Path(tmp) / 'controller-started'
+            def foreign_endpoint():
+                try:
+                    client, _ = listener.accept()
+                    with client:
+                        client.recv(4096)
+                        client.sendall(b'{"ok":false}\n')
+                except OSError:
+                    pass
+            thread = threading.Thread(target=foreign_endpoint, daemon=True)
+            thread.start()
+            code = f"from pathlib import Path;Path({str(marker)!r}).touch()"
+            config = {'mode': 'idle', 'yellow': [sys.executable, '-c', code],
+                      'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
+                      'startup_timeout_wall_s': 5}
+            result = self.run_config(config, Path(tmp) / 'config.json')
+            thread.join(timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(marker.exists())

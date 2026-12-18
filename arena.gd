@@ -92,6 +92,7 @@ var gripper: Gripper
 var match_mode := false
 var match_bridge: Node
 var other_bridge: Node
+var supervisor_bridge: Node
 var match_started := false
 var controller_ready := [false, false]
 var match_ended := false
@@ -619,6 +620,29 @@ func _ready() -> void:
 			push_error("Second robot command port unavailable: " + error_string(other_error))
 			get_tree().quit(1)
 			return
+	if match_mode:
+		var supervisor_nonce := ""
+		for argument in OS.get_cmdline_user_args():
+			if argument.begins_with("--supervisor-nonce="):
+				supervisor_nonce = argument.trim_prefix("--supervisor-nonce=")
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--supervisor-port="):
+				var port_text := arg.trim_prefix("--supervisor-port=")
+				if not port_text.is_valid_int() or int(port_text) < 1 or int(port_text) > 65535:
+					push_error("Invalid supervisor port")
+					get_tree().quit(1)
+					return
+				if supervisor_nonce.is_empty():
+					push_error("Supervisor nonce required")
+					get_tree().quit(1)
+					return
+				supervisor_bridge = preload("res://supervisor_bridge.gd").new()
+				add_child(supervisor_bridge)
+				var supervisor_error: Error = supervisor_bridge.start(self, int(port_text), supervisor_nonce)
+				if supervisor_error != OK:
+					push_error("Supervisor port unavailable: " + error_string(supervisor_error))
+					get_tree().quit(1)
+					return
 	if venue_enabled:
 		build_venue()
 		update_venue(0.0)

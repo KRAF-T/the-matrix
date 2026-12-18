@@ -166,3 +166,33 @@ before drawing completeness conclusions. The format separates match, owner,
 sensor and sequence identities, maps each owner to its current wire-session
 ID, and stores JPEGs as SQLite blobs. It has no ground-truth recording channel.
 These checksums detect accidental corruption; they do not authenticate a source.
+
+## Experimental process supervisor
+
+Run `python3 match_supervisor.py examples/match_starter/supervisor.json` from
+the repository root. The JSON file supplies each controller as an argument array;
+no shell is used. Change `mode` to `idle` to run yellow against an idle blue
+robot, or `scripted` for the legacy scripted opponent. The same program can be
+listed for both sides. Each controller receives `MATRIX_TEAM`,
+`MATRIX_COMMAND_PORT` and `MATRIX_CAMERA_PORT` in its environment; command-line
+arguments can still be used by programs that do not read them. The starter
+accepts both forms. Its strategy stops after two simulated seconds, while the
+simulator continues to 100 seconds.
+
+The launcher starts a fresh Godot process for every invocation and monitors a
+separate, read-only lifecycle endpoint. It outputs lifecycle transitions as JSON
+lines. `startup_timeout_wall_s` bounds simulator and controller startup;
+`match_timeout_wall_s` starts once the match is running. A nonzero controller
+exit, simulator failure or timeout ends the run and terminates the launched
+process groups. A controller that exits successfully may finish its strategy
+before the clock ends; the other robot can continue. On normal match end the
+launcher terminates remaining child processes. If you interrupt the launcher,
+it also cleans up its children. The optional `fixed_fps` is a Godot test setting,
+not a real-time guarantee.
+
+The local status endpoint has a per-launch nonce to avoid accidentally
+connecting to a different process occupying the port. It has no reset or drive
+command. This is not a security boundary: controller ports remain unauthenticated,
+and the nonce is visible to local processes. Use only trusted programs. This
+launcher does not yet record competing controllers or implement a dual lossless
+barrier; recording and slow-consumer policies remain separate unfinished work.

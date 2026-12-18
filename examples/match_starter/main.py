@@ -1,6 +1,7 @@
 """Minimal finite-state strategy; run one instance per team from the repo root."""
 import argparse
 import logging
+import os
 
 from match_sdk import MatchRobot
 from sensor_foundations.contracts import WheelEncoderSample
@@ -8,9 +9,9 @@ from sensor_foundations.contracts import WheelEncoderSample
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--team', choices=('yellow', 'blue'), required=True)
-    parser.add_argument('--command-port', type=int)
-    parser.add_argument('--camera-port', type=int)
+    parser.add_argument('--team', choices=('yellow', 'blue'), default=os.environ.get('MATRIX_TEAM'), required='MATRIX_TEAM' not in os.environ)
+    parser.add_argument('--command-port', type=int, default=os.environ.get('MATRIX_COMMAND_PORT'))
+    parser.add_argument('--camera-port', type=int, default=os.environ.get('MATRIX_CAMERA_PORT'))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     with MatchRobot(args.team, command_port=args.command_port, camera_port=args.camera_port) as robot:
