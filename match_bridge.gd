@@ -6,11 +6,15 @@ var client: StreamPeerTCP
 var buffer := PackedByteArray()
 var arena: Node
 var second_robot := false
+var auth_token := ""
+var authenticated := false
+var auth_deadline_us := 0
 
 
-func start(scene: Node, port: int, second := false) -> Error:
+func start(scene: Node, port: int, second := false, token := "") -> Error:
 	arena = scene
 	second_robot = second
+	auth_token = token
 	return server.listen(port, "127.0.0.1")
 
 
@@ -19,6 +23,8 @@ func _process(_delta: float) -> void:
 		if server.is_connection_available():
 			client = server.take_connection()
 			client.set_no_delay(true)
+			authenticated = auth_token.is_empty()
+			auth_deadline_us = Time.get_ticks_usec() + 5000000
 			buffer.clear()
 		return
 	if client.poll() != OK or client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
@@ -33,7 +39,17 @@ func _process(_delta: float) -> void:
 		client = null
 		buffer.clear()
 		return
+	if not authenticated and Time.get_ticks_usec() >= auth_deadline_us:
+		client.disconnect_from_host()
+		return
 	var available := client.get_available_bytes()
+	if available > MAX_LINE - buffer.size():
+		client.disconnect_from_host()
+		if second_robot:
+			arena.other_drive = Vector3.ZERO
+		else:
+			arena.remote_drive = Vector3.ZERO
+		return
 	if available > 0:
 		var result := client.get_data(available)
 		if result[0] != OK:
@@ -54,11 +70,21 @@ func _process(_delta: float) -> void:
 			var line := buffer.slice(0, newline).get_string_from_utf8()
 			buffer = buffer.slice(newline + 1)
 			handle(line)
+			if client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+				return
 
 
 func handle(line: String) -> void:
 	arena.check_ready_timeout()
 	var parsed: Variant = JSON.parse_string(line)
+	if not authenticated:
+		if parsed is Dictionary and parsed.get("action") == "authenticate" and parsed.get("token") == auth_token:
+			authenticated = true
+			client.put_data("{\"ok\":true}\n".to_utf8_buffer())
+		else:
+			client.put_data("{\"ok\":false,\"error\":\"authentication failed\"}\n".to_utf8_buffer())
+			client.disconnect_from_host()
+		return
 	var error := ""
 	if not parsed is Dictionary:
 		error = "commande JSON invalide"

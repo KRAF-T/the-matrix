@@ -11,6 +11,10 @@ const READOUT_S := 0.020
 
 var server := TCPServer.new()
 var peer: StreamPeerTCP
+var auth_token := ""
+var authenticated := false
+var auth_buffer := PackedByteArray()
+var auth_deadline_us := 0
 var viewports: Array[SubViewport] = []
 var capture_cameras: Array[Camera3D] = []
 var sources: Array[Camera3D] = []
@@ -62,7 +66,7 @@ var effect_phase := 0
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
-		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}, truth_callback := Callable(), match_session := "", owner := "") -> Error:
+		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}, truth_callback := Callable(), match_session := "", owner := "", token := "") -> Error:
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
@@ -74,6 +78,7 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 	session_id = session
 	match_session_id = match_session
 	owner_id = owner
+	auth_token = token
 	sources = source_cameras
 	seek = set_simulation_time
 	get_lidar = lidar_callback
@@ -220,6 +225,9 @@ func _process(_delta: float) -> void:
 			return
 		peer = server.take_connection()
 		peer.set_no_delay(true)
+		authenticated = auth_token.is_empty()
+		auth_buffer.clear()
+		auth_deadline_us = Time.get_ticks_usec() + 5000000
 		if lossless_recording and recording_cameras_enabled and not recording_terminal and not capturing and pending.is_empty() and latest_sequence <= delivered_sequence:
 			recording_deadline_us = 0
 			get_tree().paused = false
@@ -230,6 +238,32 @@ func _process(_delta: float) -> void:
 
 	if peer.poll() != OK or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		disconnect_client()
+		return
+	if not authenticated:
+		if Time.get_ticks_usec() >= auth_deadline_us:
+			disconnect_client()
+			return
+		var available := peer.get_available_bytes()
+		if available > 4096 - auth_buffer.size():
+			disconnect_client()
+			return
+		if available > 0:
+			var result := peer.get_data(available)
+			if result[0] != OK:
+				disconnect_client()
+				return
+			auth_buffer.append_array(result[1])
+			if auth_buffer.size() > 4096:
+				disconnect_client()
+				return
+			var newline := auth_buffer.find(10)
+			if newline >= 0:
+				var request: Variant = JSON.parse_string(auth_buffer.slice(0, newline).get_string_from_utf8())
+				if newline != auth_buffer.size() - 1 or not request is Dictionary or request.get("action") != "authenticate" or request.get("token") != auth_token:
+					disconnect_client()
+					return
+				authenticated = true
+				auth_buffer.clear()
 		return
 	if not pending.is_empty():
 		send_pending()

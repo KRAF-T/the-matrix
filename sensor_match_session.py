@@ -6,6 +6,7 @@ is a debugging tool, not lossless recording or a match supervisor.
 import argparse
 import json
 import math
+import os
 import threading
 import time
 from pathlib import Path
@@ -27,7 +28,8 @@ def capture(args):
     try:
         for owner, port, camera in [('yellow', args.command_port, args.camera_port),
                                     ('blue', args.command_port + 1, args.camera_port + 3)]:
-            connections[owner] = SimulationConnection(port=port, timeout=5)
+            token = os.environ.get('MATRIX_YELLOW_TOKEN' if owner == 'yellow' else 'MATRIX_BLUE_TOKEN', '')
+            connections[owner] = SimulationConnection(port=port, timeout=5, token=token)
             sources[owner] = SimulationSensorSource(connections[owner], camera_port=camera)
         wire = {owner: source.session_id for owner, source in sources.items()}
         # The current simulator uses the yellow ID and that ID suffixed '-blue'.

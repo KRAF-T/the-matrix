@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import socket
 import math
+import os
 import time
 import threading
 import queue
@@ -14,10 +15,20 @@ from .contracts import (RobotCommand, WheelEncoderSample, CameraCalibration, Cam
 
 
 class SimulationConnection:
-    def __init__(self, host="127.0.0.1", port=8766, timeout=5.0):
+    def __init__(self, host="127.0.0.1", port=8766, timeout=5.0, token=None):
+        self.auth_token = os.environ.get("MATRIX_ROBOT_TOKEN", "") if token is None else token
+        if not isinstance(self.auth_token, str):
+            raise ValueError("controller token must be a string")
         self.socket = socket.create_connection((host, port), timeout)
         self.stream = self.socket.makefile("rb")
         self._lock = threading.Lock()
+        if self.auth_token:
+            try:
+                self.request("authenticate", token=self.auth_token)
+            except BaseException:
+                self.stream.close()
+                self.socket.close()
+                raise
 
     def request(self, action, **values):
         message = json.dumps({"action": action, "sensor_only": True, **values}, allow_nan=False).encode() + b"\n"
@@ -125,7 +136,7 @@ class SimulationSensorSource:
     def _receive(self):
         from camera_stream import frames
         while not self._stop.is_set():
-            source = frames(self.camera_port, timeout=0.5)
+            source = frames(self.camera_port, timeout=0.5, token=getattr(self.connection, "auth_token", ""))
             try:
                 for frame in source:
                     if self._stop.is_set():

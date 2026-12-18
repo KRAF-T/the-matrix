@@ -61,6 +61,9 @@ var stones: Array[RigidBody3D] = []
 var other_robot: Node3D
 var dual_robot := false
 var dual_idle_opponent := false
+var controller_auth := false
+var yellow_controller_token := ""
+var blue_controller_token := ""
 var other_gripper: Gripper
 var other_drive := Vector3.ZERO
 var other_deadline := 0.0
@@ -161,6 +164,14 @@ const ENCODER_QUEUE_LIMIT := 512
 
 
 func _ready() -> void:
+	controller_auth = "--controller-auth" in OS.get_cmdline_user_args()
+	if controller_auth:
+		yellow_controller_token = OS.get_environment("MATRIX_YELLOW_TOKEN")
+		blue_controller_token = OS.get_environment("MATRIX_BLUE_TOKEN")
+		if yellow_controller_token.length() < 32 or yellow_controller_token.length() > 256 or blue_controller_token.length() < 32 or blue_controller_token.length() > 256 or yellow_controller_token == blue_controller_token:
+			push_error("Controller authentication requires two distinct tokens of 32 to 256 characters")
+			get_tree().quit(1)
+			return
 	dual_idle_opponent = "--dual-idle" in OS.get_cmdline_user_args()
 	dual_robot = dual_idle_opponent or "--dual-robot" in OS.get_cmdline_user_args()
 	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
@@ -607,7 +618,7 @@ func _ready() -> void:
 			stream_port = 8765
 		match_bridge = preload("res://match_bridge.gd").new()
 		add_child(match_bridge)
-		var bridge_error: Error = match_bridge.start(self, command_port)
+		var bridge_error: Error = match_bridge.start(self, command_port, false, yellow_controller_token)
 		if bridge_error != OK:
 			push_error("Port de commande %d indisponible : " % command_port + error_string(bridge_error))
 			get_tree().quit(1)
@@ -619,7 +630,7 @@ func _ready() -> void:
 			return
 		other_bridge = preload("res://match_bridge.gd").new()
 		add_child(other_bridge)
-		var other_error: Error = other_bridge.start(self, command_port + 1, true)
+		var other_error: Error = other_bridge.start(self, command_port + 1, true, blue_controller_token)
 		if other_error != OK:
 			push_error("Second robot command port unavailable: " + error_string(other_error))
 			get_tree().quit(1)
@@ -673,7 +684,7 @@ func _ready() -> void:
 			stream_camera_ids.push_front("central")
 		var error := stream.start(stream_port, get_world_3d(), stream_cameras,
 			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled or sensor_mode else Callable(),
-			get_match_time if match_mode else Callable(), sensor_mode, stream_camera_ids, sensor_session_id, camera_resolution, camera_settings_by_id, capture_camera_truth if camera_evaluation_enabled else Callable(), sensor_session_id if dual_robot else "", "yellow" if dual_robot else "")
+			get_match_time if match_mode else Callable(), sensor_mode, stream_camera_ids, sensor_session_id, camera_resolution, camera_settings_by_id, capture_camera_truth if camera_evaluation_enabled else Callable(), sensor_session_id if dual_robot else "", "yellow" if dual_robot else "", yellow_controller_token)
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
@@ -689,7 +700,7 @@ func _ready() -> void:
 			if central_camera_owner == "blue":
 				blue_cameras.push_front(cameras[1])
 				blue_ids.push_front("central")
-			var other_stream_error := other_stream.start(stream_port + 3, get_world_3d(), blue_cameras, set_stream_time, false, Callable(), get_match_time, true, blue_ids, sensor_session_id + "-blue", camera_resolution, other_camera_settings, Callable(), sensor_session_id, "blue")
+			var other_stream_error := other_stream.start(stream_port + 3, get_world_3d(), blue_cameras, set_stream_time, false, Callable(), get_match_time, true, blue_ids, sensor_session_id + "-blue", camera_resolution, other_camera_settings, Callable(), sensor_session_id, "blue", blue_controller_token)
 			if other_stream_error != OK:
 				push_error("Second camera port unavailable: " + error_string(other_stream_error))
 				get_tree().quit(1)

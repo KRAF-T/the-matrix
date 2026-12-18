@@ -38,9 +38,13 @@ class Frame:
         return image
 
 
-def frames(port: int = 8765, timeout: float = 10.0) -> Iterator[Frame]:
+def frames(port: int = 8765, timeout: float = 10.0, token: str = "") -> Iterator[Frame]:
     """Yield one complete group at a time. Close the iterator to disconnect."""
+    if not isinstance(token, str):
+        raise ValueError("camera token must be a string")
     with socket.create_connection(("127.0.0.1", port), timeout) as connection:
+        if token:
+            connection.sendall(json.dumps({"action": "authenticate", "token": token}).encode() + b"\n")
         with connection.makefile("rb") as stream:
             while magic := stream.read(4):
                 if magic == b"EVT5":

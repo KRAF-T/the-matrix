@@ -9,15 +9,16 @@ from sensor_foundations.simulation import SimulationConnection, SimulationSensor
 class MatchRobot:
     """One controller connection; use one instance per robot and process.
 
-    TCP ports are loopback-only but are not authenticated. Only connect trusted
-    controllers until the simulator provides an enforceable ownership boundary.
+    TCP ports are loopback-only. The supervisor enables team tokens by default;
+    direct Godot launches require --controller-auth to enable them. Tokens do
+    not isolate untrusted processes running as the same operating-system user.
     """
     def __init__(self, team, *, host='127.0.0.1', command_port=None,
-                 camera_port=None, timeout=5.0):
+                 camera_port=None, timeout=5.0, token=None):
         if team not in ('yellow', 'blue'):
             raise ValueError('team must be yellow or blue')
         self.team = team
-        self.connection = SimulationConnection(host=host, port=command_port or (8766 if team == 'yellow' else 8767), timeout=timeout)
+        self.connection = SimulationConnection(host=host, port=command_port or (8766 if team == 'yellow' else 8767), timeout=timeout, token=token)
         self.source = None
         try:
             # Current camera receiver is loopback-only, independently of host.

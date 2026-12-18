@@ -2,7 +2,7 @@
 
 Controller commands are JSON arrays of arguments; no shell is used. Each child
 gets MATRIX_TEAM, MATRIX_COMMAND_PORT and MATRIX_CAMERA_PORT in its environment.
-Only trusted local programs are supported: simulator ports are unauthenticated.
+Only trusted local programs are supported; team tokens do not provide OS isolation.
 """
 import argparse
 import json
@@ -74,6 +74,10 @@ def run(config):
     if sensor_config is not None and (not isinstance(sensor_config, str) or not sensor_config):
         raise ValueError('invalid sensor configuration path')
     nonce = secrets.token_hex(16)
+    use_auth = config.get('controller_auth', True)
+    if not isinstance(use_auth, bool):
+        raise ValueError('controller_auth must be true or false')
+    tokens = {team: secrets.token_hex(32) for team in ('yellow', 'blue')} if use_auth else {}
     fixed_fps = config.get('fixed_fps')
     if fixed_fps is not None:
         _port(fixed_fps, 'fixed_fps', 1000)
@@ -85,6 +89,8 @@ def run(config):
     args.extend(['--path', str(ROOT), '--', '--sensor-foundations', '--clean',
                  f'--command-port={command_port}', f'--stream-port={camera_port}',
                  f'--supervisor-port={supervisor_port}', f'--supervisor-nonce={nonce}'])
+    if use_auth:
+        args.append('--controller-auth')
     if sensor_config:
         args.append('--sensor-config=' + sensor_config)
     if mode == 'dual':
@@ -95,7 +101,13 @@ def run(config):
     sock = None
     stream = None
     try:
-        simulator = subprocess.Popen(args, cwd=ROOT, start_new_session=True)
+        simulator_env = os.environ.copy()
+        simulator_env.pop('MATRIX_ROBOT_TOKEN', None)
+        simulator_env.pop('MATRIX_YELLOW_TOKEN', None)
+        simulator_env.pop('MATRIX_BLUE_TOKEN', None)
+        if use_auth:
+            simulator_env.update(MATRIX_YELLOW_TOKEN=tokens['yellow'], MATRIX_BLUE_TOKEN=tokens['blue'])
+        simulator = subprocess.Popen(args, cwd=ROOT, env=simulator_env, start_new_session=True)
         processes.append(simulator)
         deadline = time.monotonic() + startup_timeout
         while True:
@@ -122,13 +134,17 @@ def run(config):
             return state
 
         # Confirm the listening endpoint belongs to the process just spawned
-        # before starting any controller. Ports are otherwise unauthenticated.
+        # before starting any controller. This nonce is not an OS isolation boundary.
         read_status()
         controllers = {}
         for team, command in [('yellow', yellow), ('blue', blue)]:
             if command is None:
                 continue
             env = os.environ.copy()
+            for key in ('MATRIX_YELLOW_TOKEN', 'MATRIX_BLUE_TOKEN', 'MATRIX_ROBOT_TOKEN'):
+                env.pop(key, None)
+            if use_auth:
+                env['MATRIX_ROBOT_TOKEN'] = tokens[team]
             env.update(MATRIX_TEAM=team,
                        MATRIX_COMMAND_PORT=str(command_port + (team == 'blue')),
                        MATRIX_CAMERA_PORT=str(camera_port + (3 if team == 'blue' else 0)))

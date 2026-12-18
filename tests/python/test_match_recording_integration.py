@@ -30,14 +30,20 @@ class MatchRecordingIntegrationTest(unittest.TestCase):
             config_path = Path(temp_config.name) / 'config.json'
             config_path.write_text(json.dumps(config))
             config_args = [f'--sensor-config={config_path}']
+        use_auth = os.environ.get('MATCH_CAPTURE_AUTH') == '1'
+        env = os.environ.copy()
+        env.pop('MATRIX_ROBOT_TOKEN', None)
+        if use_auth:
+            env.update(MATRIX_YELLOW_TOKEN='y' * 64, MATRIX_BLUE_TOKEN='b' * 64)
         proc = subprocess.Popen(['godot', *([] if graphical else ['--headless']), '--path', '.', '--log-file', '/tmp/dual-record-integration.log',
                                  '--', '--sensor-foundations', '--dual-robot', '--clean',
+                                 *(['--controller-auth'] if use_auth else []),
                                  f'--command-port={command}', f'--stream-port={stream}', *config_args],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (proc.terminate(), proc.wait(timeout=10)) if proc.poll() is None else None)
         for _ in range(100):
             try:
-                probe = SimulationConnection(port=command, timeout=1)
+                probe = SimulationConnection(port=command, timeout=1, token=env.get('MATRIX_YELLOW_TOKEN', ''))
                 probe.close()
                 break
             except OSError:
@@ -52,7 +58,7 @@ class MatchRecordingIntegrationTest(unittest.TestCase):
             result = subprocess.run([os.environ.get('TEST_PYTHON', 'python3'), 'sensor_match_session.py',
                                      'capture', str(path), '--command-port', str(command),
                                      '--camera-port', str(stream), '--seconds', '2', '--wall-timeout', '20'],
-                                    capture_output=True, text=True, timeout=30)
+                                    capture_output=True, text=True, timeout=30, env=env)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('"status": "incomplete"', result.stdout)
             self.assertIn('recording is incomplete', validate_match_recording(path))

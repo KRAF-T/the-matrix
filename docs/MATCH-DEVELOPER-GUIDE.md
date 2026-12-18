@@ -1,8 +1,7 @@
 # Match developer guide (experimental, incomplete)
 
 This guide describes the dual-mode interfaces currently implemented on this
-draft branch. The simulator is not competition-ready. Local endpoints are not
-authenticated, dual lossless recording is disabled, each controller receives only its own onboard and lateral cameras, and the complete two-robot recording and replay
+draft branch. The simulator is not competition-ready. Direct Godot launches leave local endpoints unauthenticated unless explicitly configured; team tokens do not isolate untrusted same-user processes. Dual lossless recording is disabled, each controller receives only its own onboard and lateral cameras, and the complete two-robot recording and replay
 workflow is not implemented. See [status and limitations](dual-robot-match-status.md).
 The SDK is not a physical hardware driver; validate hardware calibration,
 actuator feedback and safety separately.
@@ -49,8 +48,8 @@ If nobody signals readiness, no countdown starts. On timeout, the match ends at
 simulation time zero with `end_reason = "controller_ready_timeout"`. A value
 of zero (the default) disables this timeout. `status()` also reports `lifecycle`
 (`waiting`, `running`, or `ended`); normal completion reports
-`end_reason = "duration_elapsed"`. Only use trusted local processes: a process can connect to either
-unoccupied port.
+`end_reason = "duration_elapsed"`. Only use trusted local processes. Without
+controller authentication, a process can connect to either unoccupied port.
 
 ## Sensor and actuator basics
 
@@ -99,7 +98,7 @@ from `match_sdk`; points are metres and yaw is radians.
 
 ## Experimental SDK reference
 
-`MatchRobot(team, *, host='127.0.0.1', command_port=None, camera_port=None, timeout=5.0)`
+`MatchRobot(team, *, host='127.0.0.1', command_port=None, camera_port=None, timeout=5.0, token=None)`
 connects and loads calibration. Team is `yellow` or `blue`; camera transport
 currently accepts only loopback. Socket failures raise `OSError` or
 `ConnectionError`; invalid arguments raise `ValueError` and simulator errors
@@ -195,8 +194,22 @@ not a real-time guarantee.
 
 The local status endpoint has a per-launch nonce to avoid accidentally
 connecting to a different process occupying the port. It has no reset or drive
-command. This is not a security boundary: controller ports remain unauthenticated,
-and the nonce is visible to local processes. Use only trusted programs. This
+command. The supervisor enables per-team controller and camera tokens by default;
+set `controller_auth` to `false` only for older controllers that lack token
+support. Each controller receives only its own `MATRIX_ROBOT_TOKEN`. The SDK and
+`SimulationConnection` use it automatically, or accept `token=` explicitly.
+Direct Godot launches preserve legacy unauthenticated behavior unless started
+with `--controller-auth` and two distinct 32–256 character tokens in
+`MATRIX_YELLOW_TOKEN` and `MATRIX_BLUE_TOKEN`. For diagnostic capture, provide
+both variables to `sensor_match_session.py`. Do not put tokens in configuration
+files or logs. A wrong or missing token is rejected before measurements, status,
+commands or camera data are returned; an unauthenticated connection times out
+after five wall-clock seconds.
+
+These are loopback bearer capabilities, not OS isolation: same-user processes
+may inspect environment variables or interfere with sockets. The supervisor
+nonce can also be visible locally. They are not encrypted over the transport.
+Use trusted local programs or separate OS isolation for adversarial code. This
 launcher does not yet record competing controllers or implement a dual lossless
 barrier; recording and slow-consumer policies remain separate unfinished work.
 
