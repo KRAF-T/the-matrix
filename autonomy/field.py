@@ -134,3 +134,19 @@ def inside_table(x: float, y: float, margin: float = 0.0) -> bool:
 # supports, surveyed once.  (name, world x, world y, half extent along world x,
 # half extent along world y); the boxes are axis-aligned.
 LIDAR_LANDMARKS = (("central_mast", 1.17, -0.11, 0.0215, 0.0225), ("lateral_mast", -0.72, -1.65, 0.020, 0.019))
+
+
+def team_landmarks(team: str):
+    """Fixed LiDAR landmarks expressed in the team frame.
+
+    The team frame is the world frame for yellow and the world frame rotated by
+    pi about +Z for blue (``match_sdk.frames``).  All strategy geometry (start
+    pose, construction zones, quarry names) is written once in the team frame,
+    so only inputs that are fixed in the *world* need converting.
+    """
+    from match_sdk.frames import team_to_world
+    out = []
+    for name, x, y, hx, hy in LIDAR_LANDMARKS:
+        tx, ty, _ = team_to_world((x, y, 0.0), team)   # the rotation by pi is its own inverse
+        out.append((name, tx, ty, hx, hy))              # half extents are unchanged by a pi rotation
+    return tuple(out)

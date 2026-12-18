@@ -72,6 +72,11 @@ class RobotInterface:
     def start(self):
         self._call(self._robot.ready)
 
+    def wait_started(self, timeout=60.0):
+        """Block (wall clock) until both controllers are ready and the clock runs."""
+        status = self._robot.wait_started(timeout=timeout)
+        self._call(lambda: status)
+
     def drive(self, forward, right, turn):
         self._call(self._robot.drive, float(forward), float(right), float(turn))
 

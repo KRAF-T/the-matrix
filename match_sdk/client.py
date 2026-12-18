@@ -6,6 +6,10 @@ import time
 from sensor_foundations.simulation import SimulationConnection, SimulationSensorSource
 
 
+# Simulated identification plates; the real assignment depends on the organiser.
+TEAM_MARKER_IDS = {'yellow': 6, 'blue': 1}
+
+
 @dataclass(frozen=True)
 class GripperState:
     """Gripper feedback. ``holding`` is a simulated abstraction (no hardware equivalent without a presence sensor)."""
@@ -74,6 +78,11 @@ class MatchRobot:
             GripperState(float(g.get('height', 0.0)), float(g.get('target_height', 0.0)), str(g.get('status', '')), bool(g.get('holding', False))),
             result)
         return self.last_status
+
+    @property
+    def marker_id(self):
+        """ArUco ID of this robot's identification plate (simulated assignment: yellow 6, blue 1)."""
+        return TEAM_MARKER_IDS[self.team]
 
     @property
     def configuration(self):

@@ -35,3 +35,15 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(connection.return_value.request.call_args.args[0], 'start')
         source.return_value.close.assert_called_once()
         connection.return_value.close.assert_called_once()
+
+
+class TeamSymmetryTest(unittest.TestCase):
+    def test_landmarks_are_rotated_not_mirrored(self):
+        from autonomy.field import LIDAR_LANDMARKS, team_landmarks
+        self.assertEqual(team_landmarks('yellow'), LIDAR_LANDMARKS)
+        for (n, x, y, hx, hy), (m, bx, by, bhx, bhy) in zip(LIDAR_LANDMARKS, team_landmarks('blue')):
+            self.assertEqual((n, -x, -y, hx, hy), (m, bx, by, bhx, bhy))
+
+    def test_marker_ids(self):
+        from match_sdk.client import TEAM_MARKER_IDS
+        self.assertEqual(TEAM_MARKER_IDS, {'yellow': 6, 'blue': 1})
