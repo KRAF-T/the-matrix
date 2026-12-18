@@ -19,9 +19,20 @@ class MatchRecordingIntegrationTest(unittest.TestCase):
         while {command, command + 1} & {stream, stream + 3}:
             command, stream = ports(1), ports(3)
         graphical = os.environ.get('MATCH_CAPTURE_GRAPHICAL') == '1'
+        shared = os.environ.get('MATCH_CAPTURE_SHARED') == '1'
+        temp_config = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_config.cleanup)
+        config_args = []
+        if shared:
+            import json
+            config = json.loads(Path('sensor_config.json').read_text())
+            config['simulation']['central_camera_owner'] = 'both'
+            config_path = Path(temp_config.name) / 'config.json'
+            config_path.write_text(json.dumps(config))
+            config_args = [f'--sensor-config={config_path}']
         proc = subprocess.Popen(['godot', *([] if graphical else ['--headless']), '--path', '.', '--log-file', '/tmp/dual-record-integration.log',
                                  '--', '--sensor-foundations', '--dual-robot', '--clean',
-                                 f'--command-port={command}', f'--stream-port={stream}'],
+                                 f'--command-port={command}', f'--stream-port={stream}', *config_args],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (proc.terminate(), proc.wait(timeout=10)) if proc.poll() is None else None)
         for _ in range(100):
@@ -56,6 +67,9 @@ class MatchRecordingIntegrationTest(unittest.TestCase):
                                     {item.measurement.metadata.sensor_id for item in observations})
             with sqlite3.connect(path / 'match.sqlite3') as db:
                 self.assertGreater(db.execute("SELECT count(*) FROM events WHERE kind='actuator'").fetchone()[0], 0)
+                if graphical and shared:
+                    self.assertGreater(db.execute("SELECT count(*) FROM measurements WHERE owner='shared' AND sensor='central'").fetchone()[0], 0)
+                    self.assertEqual(db.execute("SELECT count(*) FROM measurements WHERE owner != 'shared' AND sensor='central'").fetchone()[0], 0)
 
     def test_simulator_crash_leaves_recoverable_incomplete_capture(self):
         command, stream = ports(1), ports(3)

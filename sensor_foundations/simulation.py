@@ -165,12 +165,15 @@ class SimulationSensorSource:
                 raise ValueError("camera resolution does not match calibration")
             match_id = getattr(self.connection, "match_session_id", "")
             owner_id = getattr(self.connection, "owner_id", "")
-            if match_id and (info is None or info.get("match_session_id") != match_id or info.get("owner_id") != owner_id):
+            shared_central = (camera_id == "central" and
+                              getattr(self.connection, "configuration", {}).get("simulation", {}).get("central_camera_owner") == "both")
+            expected_owner = "shared" if shared_central else owner_id
+            if match_id and (info is None or info.get("match_session_id") != match_id or info.get("owner_id") != expected_owner):
                 raise ValueError("camera identity does not match assigned robot")
             meta = Metadata(camera_id, frame.camera_sequences[camera_id] if frame.camera_sequences else frame.frame_id, frame.time_s,
                             "camera_" + camera_id, valid=info["valid"] if info else True,
                             session_id=self.session_id, acquisition_monotonic_us=frame.acquisition_monotonic_us,
-                            match_session_id=match_id, owner_id=owner_id)
+                            match_session_id=match_id, owner_id=expected_owner)
             yield CameraFrame(meta, camera_id, "jpeg", calibration.width,
                               calibration.height, calibration.calibration_id, jpeg)
 

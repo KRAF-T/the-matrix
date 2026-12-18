@@ -23,6 +23,7 @@ def capture(args):
     stop = threading.Event()
     errors = []
     writer = None
+    shared_overwrites = 0
     try:
         for owner, port, camera in [('yellow', args.command_port, args.camera_port),
                                     ('blue', args.command_port + 1, args.camera_port + 3)]:
@@ -32,16 +33,29 @@ def capture(args):
         # The current simulator uses the yellow ID and that ID suffixed '-blue'.
         if wire['blue'] != wire['yellow'] + '-blue':
             raise ValueError('controller endpoints do not belong to one dual session')
+        calibrations = {owner: dict(source.calibrations) for owner, source in sources.items()}
+        sharing = connections['yellow'].configuration.get('simulation', {}).get('central_camera_owner') == 'both'
+        if sharing:
+            if 'central' in calibrations['yellow']:
+                if 'central' not in calibrations['blue'] or calibrations['blue']['central'] != calibrations['yellow']['central']:
+                    raise ValueError('shared camera calibration differs between controllers')
+                wire['shared'] = wire['yellow']
+                calibrations['shared'] = {'central': calibrations['yellow'].pop('central')}
+                calibrations['blue'].pop('central')
         writer = MatchSessionRecorder(args.session, match_session_id=wire['yellow'], source_sessions=wire,
                                       configuration={owner: conn.configuration for owner, conn in connections.items()},
-                                      calibrations={owner: source.calibrations for owner, source in sources.items()})
+                                      calibrations=calibrations)
 
         def consume(owner):
             try:
                 for sample in sources[owner].measurements():
                     if stop.is_set():
                         break
-                    writer.write(owner, sample)
+                    actual_owner = sample.metadata.owner_id or owner
+                    if actual_owner == 'shared' and owner == 'blue':
+                        # One physical acquisition is stored only once.
+                        continue
+                    writer.write(actual_owner, sample)
             except Exception as exc:
                 errors.append(f'{owner}: {type(exc).__name__}: {exc}')
                 stop.set()
@@ -57,6 +71,7 @@ def capture(args):
             if time.monotonic() - start > args.wall_timeout:
                 raise TimeoutError('wall-clock capture timeout')
             states = {owner: conn.request('status') for owner, conn in connections.items()}
+            shared_overwrites = states['blue'].get('shared_camera_overwrites', 0)
             if any(state.get('recording_state') == 'aborted' for state in states.values()):
                 raise RuntimeError('simulator recording aborted')
             for owner, state in states.items():
@@ -92,7 +107,8 @@ def capture(args):
         raise RuntimeError('; '.join(errors))
     print(json.dumps({'session': str(args.session), 'status': 'incomplete',
                       'reason': 'dual completion barrier and lossless capture unavailable',
-                      'camera_receiver_drops': {owner: source.dropped_packets for owner, source in sources.items()}}, indent=2))
+                      'camera_receiver_drops': {owner: source.dropped_packets for owner, source in sources.items()},
+                      'blue_shared_camera_overwrites': shared_overwrites}, indent=2))
     return 0
 
 

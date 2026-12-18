@@ -426,7 +426,7 @@ func _ready() -> void:
 			sensor_scheduler.configure("camera_" + camera_id, frequency, bool(entry.get("enabled", true)))
 		other_camera_settings = camera_settings_by_id.duplicate(true)
 		central_camera_owner = str(settings.get("central_camera_owner", "none"))
-		if central_camera_owner not in ["none", "yellow", "blue"]:
+		if central_camera_owner not in ["none", "yellow", "blue", "both"]:
 			push_error("Invalid central camera owner")
 			get_tree().quit(1)
 			return
@@ -478,6 +478,10 @@ func _ready() -> void:
 	match_mode = "--match" in OS.get_cmdline_user_args() or sensor_mode
 	dual_robot = dual_robot and match_mode
 	if dual_idle_opponent and dual_robot:
+		if central_camera_owner == "both":
+			push_error("Shared central camera requires two autonomous robots")
+			get_tree().quit(1)
+			return
 		controller_ready[1] = true
 	if match_mode:
 		physics_mode = true
@@ -664,7 +668,7 @@ func _ready() -> void:
 		add_child(stream)
 		var stream_cameras := cameras.slice(2, 4) if dual_robot else cameras.slice(1, 4)
 		var stream_camera_ids := ["lateral", "robot"] if dual_robot else CAMERA_IDS.slice(1, 4)
-		if dual_robot and central_camera_owner == "yellow":
+		if dual_robot and central_camera_owner in ["yellow", "both"]:
 			stream_cameras.push_front(cameras[1])
 			stream_camera_ids.push_front("central")
 		var error := stream.start(stream_port, get_world_3d(), stream_cameras,
@@ -690,6 +694,8 @@ func _ready() -> void:
 				push_error("Second camera port unavailable: " + error_string(other_stream_error))
 				get_tree().quit(1)
 				return
+			if central_camera_owner == "both":
+				stream.shared_target = other_stream
 
 
 func build_lighting() -> void:
@@ -1509,7 +1515,7 @@ func _physics_process(delta: float) -> void:
 				delivered.erase("_deliver_at")
 				pair[1].append(delivered)
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
-		if dual_robot and central_camera_owner != "yellow":
+		if dual_robot and central_camera_owner not in ["yellow", "both"]:
 			camera_samples.erase("central")
 		if (not camera_samples.is_empty() or send_lidar) and stream != null:
 			stream.acquire_physics(simulation_time, camera_samples)

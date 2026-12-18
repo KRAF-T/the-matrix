@@ -67,8 +67,10 @@ also defines a provisional 4624×3472, 10 Hz Hawkeye reference profile, but
 The blue lateral camera may independently select this profile with
 `simulation.blue_cameras.lateral.profile = "hawkeye_reference"`. The yellow
 lateral camera uses `simulation.cameras.lateral.profile`. The central camera is hidden by default. Set `simulation.central_camera_owner`
-to `yellow` or `blue` to expose it to exactly one team; `none` is the default.
-Simultaneous sharing is not yet supported. In dual mode the optional
+to `yellow` or `blue` to expose it to exactly one team, or `both` to share one
+physical acquisition with both. `none` is the default. Shared observations have
+owner `shared`; each team's stream retains its own wire-session ID. Sharing
+requires dual mode, not `--dual-idle`. In dual mode the optional
 `simulation.blue_lidar` object can set `hz`, `enabled`, `random_seed`, and an
 `overrides` object with the LiDAR parameters; omitted settings inherit the
 yellow configuration. `simulation.blue_dynamics_overrides` can override the
@@ -110,7 +112,8 @@ raise `RuntimeError`. Use it as a context manager for stop and cleanup.
 - `drive(forward=0.0, right=0.0, turn=0.0) -> None`: finite normalized chassis velocity requests in `[-1, 1]`; refresh within 0.5 simulated seconds. This is not direct wheel, motor or PWM control.
 - `stop() -> dict`: clear this robot's drive request.
 - `gripper(command) -> dict`: issue one of the gripper commands above during an active match.
-- `measurements() -> iterator`: a single-consumer stream of `CameraFrame`, `LidarScan`, `ImuSample`, and `WheelEncoderSample` contracts from `sensor_foundations.contracts`. Each has `metadata` with sequence, sensor ID, acquisition time and frame ID. In dual mode, `match_session_id` is shared by the two robots and `owner_id` is `yellow` or `blue`; `(match_session_id, owner_id, sensor_id, sequence)` identifies an observation. A central camera assigned exclusively to one team uses that team's owner ID. The older `session_id` remains the wire-stream ID and differs for blue; older recordings may have empty match and owner fields. These identities are not authentication. Times use the simulation clock; delivery can be delayed or dropped, so check age and sequence gaps. The camera receiver uses a bounded queue and exposes its dropped packet count as `robot.source.dropped_packets`.
+- `measurements() -> iterator`: a single-consumer stream of `CameraFrame`, `LidarScan`, `ImuSample`, and `WheelEncoderSample` contracts from `sensor_foundations.contracts`. Each has `metadata` with sequence, sensor ID, acquisition time and frame ID. In dual mode, `match_session_id` is shared by the two robots and `owner_id` is `yellow` or `blue`; `(match_session_id, owner_id, sensor_id, sequence)` identifies an observation. A central camera assigned exclusively to one team uses that team's owner ID;
+when shared by both, its owner is `shared`. The older `session_id` remains the wire-stream ID and differs for blue; older recordings may have empty match and owner fields. These identities are not authentication. Times use the simulation clock; delivery can be delayed or dropped, so check age and sequence gaps. The camera receiver uses a bounded queue and exposes its dropped packet count as `robot.source.dropped_packets`.
 - `close() -> None`: stop receiving and attempt to stop the robot; also called on context-manager exit.
 
 `examples/match_starter/main.py` is an executable finite-state starting point.
@@ -196,3 +199,11 @@ command. This is not a security boundary: controller ports remain unauthenticate
 and the nonce is visible to local processes. Use only trusted programs. This
 launcher does not yet record competing controllers or implement a dual lossless
 barrier; recording and slow-consumer policies remain separate unfinished work.
+
+The shared-camera relay keeps at most one waiting image for the blue stream.
+If that stream falls behind, the newest image replaces the waiting image and
+blue `status()["shared_camera_overwrites"]` increases. Sequence gaps also
+indicate missed observations. This real-time fan-out does not provide lossless
+recording or guaranteed delivery, and the counter can include frames acquired
+before the camera client connects. Diagnostic dual capture stores the shared
+image once under `owner="shared"`; it remains explicitly incomplete.

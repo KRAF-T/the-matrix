@@ -43,6 +43,11 @@ var stream_camera_ids: Array = []
 var session_id := ""
 var match_session_id := ""
 var owner_id := ""
+# Shared camera fan-out uses one bounded latest-packet slot per subscriber.
+var shared_target: Node
+var shared_pending := PackedByteArray()
+var shared_overwrites := 0
+var prefer_shared := false
 var camera_settings: Dictionary = {}
 var camera_truth_callback := Callable()
 var physical_outputs: Array = []
@@ -230,9 +235,16 @@ func _process(_delta: float) -> void:
 		send_pending()
 		return
 	if physics_capture:
-		if latest_sequence > delivered_sequence and not latest_packet.is_empty():
+		var private_ready := latest_sequence > delivered_sequence and not latest_packet.is_empty()
+		if not shared_pending.is_empty() and (prefer_shared or not private_ready):
+			pending = shared_pending
+			shared_pending = PackedByteArray()
+			prefer_shared = false
+			send_pending()
+		elif private_ready:
 			pending = latest_packet
 			delivered_sequence = latest_sequence
+			prefer_shared = true
 			send_pending()
 		return
 	var now := Time.get_ticks_usec()
@@ -404,7 +416,11 @@ func collect_versioned_frame() -> void:
 	if not match_session_id.is_empty():
 		for descriptor in descriptors:
 			descriptor["match_session_id"] = match_session_id
-			descriptor["owner_id"] = owner_id
+			descriptor["owner_id"] = "shared" if descriptor.sensor_id == "central" and shared_target != null else owner_id
+	if shared_target != null:
+		for i in range(descriptors.size()):
+			if descriptors[i].sensor_id == "central":
+				shared_target.accept_shared_camera(descriptors[i], payloads[i])
 	var scan: Dictionary = captured_lidar
 	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": frame_id,
 		"acquisition_time_s": capture_time, "acquisition_monotonic_us": capture_monotonic_us,
@@ -419,6 +435,26 @@ func collect_versioned_frame() -> void:
 		packet.put_data(jpeg)
 	latest_packet = packet.data_array
 	latest_sequence = frame_id
+
+
+func accept_shared_camera(descriptor: Dictionary, jpeg: PackedByteArray) -> void:
+	# One render and JPEG encoding, independently delivered to the second owner.
+	# A slow subscriber can lose frames; overwrite count exposes that loss.
+	var item := descriptor.duplicate(true)
+	item["session_id"] = session_id
+	var envelope := {"schema_version": 1, "session_id": session_id,
+		"sequence": item.sequence, "acquisition_time_s": item.acquisition_time_s,
+		"acquisition_monotonic_us": item.acquisition_monotonic_us,
+		"cameras": [item], "lidar": {"time_s": 0.0, "monotonic_us": 0, "distances": []}}
+	var bytes := JSON.stringify(envelope).to_utf8_buffer()
+	var packet := StreamPeerBuffer.new()
+	packet.put_data("EVT5".to_ascii_buffer())
+	packet.put_u32(bytes.size())
+	packet.put_data(bytes)
+	packet.put_data(jpeg)
+	if not shared_pending.is_empty():
+		shared_overwrites += 1
+	shared_pending = packet.data_array
 
 
 func send_pending() -> void:

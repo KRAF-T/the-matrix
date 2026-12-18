@@ -160,6 +160,7 @@ func handle(line: String) -> void:
 		"ready": arena.controller_ready[1 if second_robot else 0] if arena.dual_robot else arena.match_started,
 		"recording_state": arena.recording_state,
 		"recording_error": arena.recording_error,
+		"shared_camera_overwrites": arena.other_stream.shared_overwrites if second_robot and arena.other_stream != null else 0,
 		"odometry": {
 			"x": arena.robot.global_position.x,
 			"z": arena.robot.global_position.z,
@@ -200,7 +201,7 @@ func handle(line: String) -> void:
 			var camera_settings: Dictionary = arena.other_camera_settings if second_robot else arena.camera_settings_by_id
 			response["calibrations"] = {}
 			var permitted := ["robot", "lateral"]
-			if arena.central_camera_owner == ("blue" if second_robot else "yellow"):
+			if arena.central_camera_owner == "both" or arena.central_camera_owner == ("blue" if second_robot else "yellow"):
 				permitted.append("central")
 			for id in permitted:
 				if bool(camera_settings[id].get("enabled", true)):

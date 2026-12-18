@@ -8,3 +8,10 @@ These checks cover the current experimental implementation, not the full match a
 - Headless dual idle match: 100 simulated seconds completed in 53.11 wall seconds (1.88 simulated seconds per wall second) on this host. Sampled peak process RSS was 171,984 KiB and mean sampled process CPU was 102.35%. Each controller received 10,000 encoder samples, 10,000 IMU samples and 1,000 LiDAR scans; no internal sequence gaps were observed. See `validation/results/dual-headless-current.json` and reproduce with `PYTHONPATH=. python3 validation/benchmark_dual_headless.py --output /tmp/dual-headless.json`.
 
 Headless rendering produced no camera frames. The match was unrecorded and the controllers were idle. No completion barrier was used, so terminal losses cannot be independently ruled out. CPU and memory figures are sampled process statistics on one run. Complete recording throughput, moving-controller performance, high-resolution sustained delivery, camera loss statistics, and replay remain unvalidated.
+
+Shared-central test: with `central_camera_owner` set to `both`, both graphical
+clients received the same JPEG bytes, sequence number and acquisition timestamp
+for common observations. A bounded-slot regression checks overwrite accounting,
+and a short graphical diagnostic capture stores the shared image only once.
+This validates best-effort fan-out, not lossless delivery or slow-client
+throughput.
