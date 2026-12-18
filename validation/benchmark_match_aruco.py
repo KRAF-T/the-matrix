@@ -25,10 +25,13 @@ from benchmark_aruco_ground_truth import OBJECT, detect
 
 PROFILES = ('legacy', 'development', 'intermediate', 'hawkeye_reference')
 SCENARIOS = {
-    'central_stationary': ('central', False, False, False),
-    'central_occluded': ('central', True, False, False),
-    'robot_moving_ideal': ('robot', False, True, False),
-    'robot_moving_temporal': ('robot', False, True, True),
+    'central_stationary': ('central', False, False, False, False),
+    'central_degraded': ('central', False, False, False, True),
+    'central_occluded': ('central', True, False, False, False),
+    'central_moving_ideal': ('central', False, True, False, False),
+    'central_moving_temporal': ('central', False, True, True, False),
+    'robot_moving_ideal': ('robot', False, True, False, False),
+    'robot_moving_temporal': ('robot', False, True, True, False),
 }
 
 
@@ -66,6 +69,7 @@ def evaluate(image, truth, calibration, dictionary, params):
         if i not in used_i and j not in used_j:
             used_i.add(i); used_j.add(j); matches.append((error, i, j))
     errors, translation, rotation = [], [], []
+    target_pose = {}
     full_matched = 0
     for error, i, j in matches:
         candidate = candidates[j]
@@ -76,10 +80,14 @@ def evaluate(image, truth, calibration, dictionary, params):
         ok, rv, tv = cv2.solvePnP(OBJECT, found[i].astype(np.float64), k, dist, flags=cv2.SOLVEPNP_ITERATIVE)
         if ok:
             marker = candidate['marker']
-            translation.append(float(np.linalg.norm(tv.ravel() - np.asarray(marker['position_optical_m']))))
+            translation_error = float(np.linalg.norm(tv.ravel() - np.asarray(marker['position_optical_m'])))
+            translation.append(translation_error)
             expected = np.asarray(marker['rotation_optical'])
             estimated = cv2.Rodrigues(rv)[0]
-            rotation.append(float(math.degrees(math.acos(np.clip((np.trace(estimated @ expected.T)-1)/2, -1, 1)))))
+            rotation_error = float(math.degrees(math.acos(np.clip((np.trace(estimated @ expected.T)-1)/2, -1, 1))))
+            rotation.append(rotation_error)
+            target_pose[j] = {'translation_error_m': translation_error, 'rotation_error_deg': rotation_error}
+    target_errors = {j: error for error, _, j in matches}
     targets = []
     for j, candidate in enumerate(candidates):
         marker = candidate['marker']
@@ -88,7 +96,8 @@ def evaluate(image, truth, calibration, dictionary, params):
         angle = math.degrees(math.acos(np.clip(abs(float(np.dot(normal, position))) / np.linalg.norm(position), 0, 1)))
         targets.append({'level': marker['level'], 'distance_m': float(np.linalg.norm(position)),
                         'viewing_angle_deg': angle, 'stone_speed_mps': marker['stone_speed_mps'], 'visible_corners': candidate['visible'],
-                        'matched': j in used_j})
+                        'matched': j in used_j, 'corner_rmse_px': target_errors.get(j),
+                        'pose_error': target_pose.get(j)})
     return {'eligible': sum(c['visible'] == 4 for c in candidates), 'detected_eligible': full_matched,
             'targets': targets,
             'partially_occluded': sum(0 < c['visible'] < 4 for c in candidates),
@@ -100,12 +109,16 @@ def evaluate(image, truth, calibration, dictionary, params):
 
 
 def run(profile, scenario, count):
-    camera, occlusion, moving, temporal = SCENARIOS[scenario]
+    camera, occlusion, moving, temporal, degraded = SCENARIOS[scenario]
     config = json.loads((ROOT / 'sensor_config.json').read_text())
     for name in config['simulation']['cameras']:
         config['simulation']['cameras'][name] = {'enabled': name == camera, 'profile': profile}
     if temporal:
         config['simulation']['cameras'][camera]['effects'] = {'enabled': True, 'readout_s': .02, 'exposure_s': .012}
+    if degraded:
+        config['simulation']['cameras'][camera]['effects'] = {
+            'enabled': True, 'exposure_gain': .55, 'noise_std': .025, 'focus_radius_px': 1.0}
+        config['simulation']['cameras'][camera]['jpeg_quality'] = .6
     stream_port, command_port = unused_port(), unused_port()
     while stream_port == command_port:
         command_port = unused_port()
@@ -209,7 +222,29 @@ def summarize(run):
             'mean_detection_ms': sum(r['latency_ms'] for r in rows)/len(rows),
             'max_robot_speed_mps': max(r['robot_speed_mps'] for r in rows),
             'max_visible_stone_speed_mps': max((t['stone_speed_mps'] for r in rows for t in r['targets']), default=0.0),
+            'moving_stone_targets': sum(t['stone_speed_mps'] > .1 for r in rows for t in r['targets']),
+            'moving_stone_matches': sum(t['stone_speed_mps'] > .1 and t['matched'] for r in rows for t in r['targets']),
             'truth_queue_drops': run['truth_queue_drops']}
+
+
+def format_report(value, level=0, key=None):
+    """Keep individual target observations compact while preserving readable frames."""
+    indent = '  ' * level
+    child_indent = '  ' * (level + 1)
+    if isinstance(value, dict):
+        if not value:
+            return '{}'
+        return '{\n' + ',\n'.join(child_indent + json.dumps(k) + ': ' + format_report(v, level + 1, k)
+                                      for k, v in value.items()) + '\n' + indent + '}'
+    if isinstance(value, list):
+        if not value:
+            return '[]'
+        if key == 'targets':
+            return '[\n' + ',\n'.join(child_indent + json.dumps(v, separators=(',', ':')) for v in value) + '\n' + indent + ']'
+        if all(not isinstance(v, (list, dict)) for v in value):
+            return json.dumps(value, separators=(',', ':'))
+        return '[\n' + ',\n'.join(child_indent + format_report(v, level + 1) for v in value) + '\n' + indent + ']'
+    return json.dumps(value)
 
 
 def main():
@@ -230,7 +265,7 @@ def main():
     report = {'opencv_version': cv2.__version__, 'runs': runs, 'summary': [summarize(r) for r in runs],
               'peak_rss_native_units': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
               'limitations': 'Visibility uses four physics rays and ignores alpha, transparent visual occluders and subpixel coverage; unmatched detections are not asserted false. Temporal errors reference the current instantaneous state, not an integrated exposure. Small sample and one host.'}
-    args.output.write_text(json.dumps(report, indent=2)+'\n')
+    args.output.write_text(format_report(report)+'\n')
 
 if __name__ == '__main__':
     main()
