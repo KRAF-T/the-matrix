@@ -107,6 +107,7 @@ var sensor_configuration: Dictionary = {}
 var encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var encoder_samples: Array[Dictionary] = []
 var drivetrain = preload("res://drivetrain.gd").new()
+var other_drivetrain = preload("res://drivetrain.gd").new()
 var dynamics_profile: Dictionary = {}
 var encoder_settings: Dictionary = {}
 var encoder_rng := RandomNumberGenerator.new()
@@ -165,6 +166,7 @@ func _ready() -> void:
 			if not dynamics_profile.has(section): dynamics_profile[section] = {}
 			dynamics_profile[section].merge(overrides, true)
 		drivetrain.configure(dynamics_profile.drivetrain)
+		other_drivetrain.configure(dynamics_profile.drivetrain)
 		encoder_settings = dynamics_profile.encoder
 		encoder_rng.seed = int(encoder_settings.get("random_seed", int(settings.get("random_seed", 0)) + 1))
 		var physical: Dictionary = config.get("physical_provisional", {})
@@ -387,6 +389,7 @@ func _ready() -> void:
 			var imu_pos := configured_camera_vector(imu_mount_config, "position_m", Vector3.ZERO)
 			var imu_rpy := configured_camera_vector(imu_mount_config, "rpy_rad", Vector3.ZERO)
 			other_imu_model.configure(imu_pos, imu_rpy, imu_gravity)
+			other_imu_model.configure_effects(dynamics_profile.imu, int(dynamics_profile.imu.get("random_seed", int(sensor_configuration.simulation.get("random_seed", 0)) + 2)) + 100003)
 			other_imu_model.reset(other_robot.global_transform)
 	if match_mode:
 		robot.position = Vector3(-1.16, 0, 0)
@@ -1328,17 +1331,17 @@ func static_collision(size: Vector3, center: Vector3, layer := 1) -> void:
 
 # Surface rectangles use world X/Z bounds in metres. Later rectangles override
 # earlier ones; each wheel contact samples independently.
-func update_wheel_surfaces() -> void:
+func update_wheel_surfaces(body: Node3D, model) -> void:
 	var offsets := [Vector3(-wheel_half_track, 0, -wheel_half_wheelbase), Vector3(-wheel_half_track, 0, wheel_half_wheelbase), Vector3(wheel_half_track, 0, -wheel_half_wheelbase), Vector3(wheel_half_track, 0, wheel_half_wheelbase)]
 	var zones: Array = dynamics_profile.get("drivetrain", {}).get("surface_zones", [])
 	for i in range(4):
-		var point: Vector3 = robot.global_transform * offsets[i]
+		var point: Vector3 = body.global_transform * offsets[i]
 		var factor := 1.0
 		for zone in zones:
 			var bounds: Array = zone.bounds_xz
 			if point.x >= float(bounds[0]) and point.x <= float(bounds[1]) and point.z >= float(bounds[2]) and point.z <= float(bounds[3]):
 				factor = clampf(float(zone.traction), 0.0, 1.0)
-		drivetrain.surface_traction[i] = factor
+		model.surface_traction[i] = factor
 
 func drive_robot(delta: float) -> void:
 	# Physical key codes use QWERTY positions: W/A/Q correspond to Z/Q/A on AZERTY.
@@ -1355,7 +1358,7 @@ func drive_robot(delta: float) -> void:
 		turn * ROBOT_TURN_RATE, wheel_radius, (wheel_half_track + wheel_half_wheelbase), ROBOT_SPEED)
 	var command := Mecanum.body_velocity(speeds, wheel_radius, (wheel_half_track + wheel_half_wheelbase))
 	if sensor_mode:
-		update_wheel_surfaces()
+		update_wheel_surfaces(robot, drivetrain)
 		command = drivetrain.advance(speeds, delta, wheel_radius, wheel_half_track + wheel_half_wheelbase, is_instance_valid(gripper.held))
 	var body := robot as CharacterBody3D
 	var start_position := body.global_position
@@ -1547,9 +1550,11 @@ func drive_other_robot(delta: float) -> void:
 	var speeds := Mecanum.wheel_speeds(drive.y * ROBOT_SPEED, drive.x * ROBOT_SPEED,
 		drive.z * ROBOT_TURN_RATE, wheel_radius, wheel_half_track + wheel_half_wheelbase, ROBOT_SPEED)
 	var command := Mecanum.body_velocity(speeds, wheel_radius, wheel_half_track + wheel_half_wheelbase)
-	for i in range(4):
-		other_encoder_angles[i] += speeds[i] * delta
+	if sensor_mode:
+		update_wheel_surfaces(other_robot, other_drivetrain)
+		command = other_drivetrain.advance(speeds, delta, wheel_radius, wheel_half_track + wheel_half_wheelbase, is_instance_valid(other_gripper.held))
 	var body := other_robot as CharacterBody3D
+	var start_position := body.global_position
 	# Refuse rotation if any chassis/gripper collision shape would overlap.
 	var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
 	var query := PhysicsShapeQueryParameters3D.new()
@@ -1576,6 +1581,13 @@ func drive_other_robot(delta: float) -> void:
 	var collision := body.move_and_collide(motion, true)
 	body.position += motion if collision == null else collision.get_travel().limit_length(motion.length())
 	body.position.y = 0.0
+	if sensor_mode:
+		var intended_distance := motion.length()
+		var progress := (body.global_position - start_position).dot(motion) / (intended_distance * intended_distance) if intended_distance > 0.000001 else 1.0
+		var obstruction := (intended_distance > 0.000001 and progress < float(other_drivetrain.config.get("collision_blocked_fraction", 0.5))) or (not clear and intended_distance <= 0.000001)
+		other_drivetrain.resolve_obstruction(obstruction, delta)
+	for i in range(4):
+		other_encoder_angles[i] += (other_drivetrain.actual[i] if sensor_mode else speeds[i]) * delta
 
 
 func update_other_robot(time: float) -> void:

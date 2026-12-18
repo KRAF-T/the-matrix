@@ -1,6 +1,6 @@
 # Perception-driven match: experimental validation
 
-This is a research baseline, not a validated competition controller. The live
+This report describes the original research baseline, not a validated competition controller. For subsequent branch changes and outstanding gaps, see [dual-robot match status](dual-robot-match-status.md). The live
 controller uses sensor contracts, known start poses and field configuration; it
 does not call simulator evaluation or camera-truth commands. Evaluation snapshots
 are obtained separately after both controllers have disconnected. The legacy

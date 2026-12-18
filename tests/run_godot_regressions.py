@@ -13,10 +13,21 @@ FIXTURES = {'configuration': 'configuration.json', 'camera_crop': 'camera-crop.j
             'camera_profile_config': 'camera-profile-test.json'}
 
 
-def unused_port():
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
-        return sock.getsockname()[1]
+def unused_port_pair(offset):
+    # Dual mode also binds the adjacent command port and stream port + 3.
+    for _ in range(100):
+        with socket.socket() as first:
+            first.bind(('127.0.0.1', 0))
+            port = first.getsockname()[1]
+            if port + offset > 65535:
+                continue
+            try:
+                with socket.socket() as second:
+                    second.bind(('127.0.0.1', port + offset))
+                    return port
+            except OSError:
+                continue
+    raise RuntimeError('unable to find a free port pair')
 
 
 def main():
@@ -24,15 +35,15 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for script in sorted((ROOT / 'tests').glob('*.gd')):
             name = script.stem
-            command_port = unused_port()
-            stream_port = unused_port()
+            command_port = unused_port_pair(1)
+            stream_port = unused_port_pair(3)
             while (stream_port in (command_port, command_port + 1)
                    or stream_port + 3 in (command_port, command_port + 1)
                    or command_port == 65535 or stream_port > 65532):
-                command_port, stream_port = unused_port(), unused_port()
+                command_port, stream_port = unused_port_pair(1), unused_port_pair(3)
             flags = ['--physics'] if name in LEGACY_PHYSICS else ['--sensor-foundations', '--clean',
                 f'--command-port={command_port}', f'--stream-port={stream_port}']
-            if name == 'dual_robot_controls':
+            if name in ('dual_robot_controls', 'dual_dynamics'):
                 flags.append('--dual-robot')
             if name in ('camera_truth', 'sensor_combined_integration'):
                 flags.append('--evaluation')
