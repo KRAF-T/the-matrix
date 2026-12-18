@@ -90,16 +90,18 @@ class SimulationConnection:
 class SimulationSensorSource:
     """Poll encoders independently of a bounded, reconnecting camera receiver.
 
-    This is a single-consumer iterator. Camera queue overflow drops oldest packets;
-    measurement sequence numbers allow detection. Close it before its connection.
+    This is a single-consumer iterator. By default camera queue overflow drops
+    oldest packets. With lossless=True, the receiver blocks on a full queue so
+    TCP can backpressure a compatible source. Close it before its connection.
     """
-    def __init__(self, connection, camera_port=8765, poll_interval=0.02):
+    def __init__(self, connection, camera_port=8765, poll_interval=0.02, lossless=False):
         if poll_interval <= 0:
             raise ValueError("poll_interval must be positive")
         self.connection = connection
         self.session_id, self.calibrations = connection.calibrations()
         self.camera_port = camera_port
         self.poll_interval = poll_interval
+        self.lossless = lossless
         self._last_scan_time = None
         self._stop = threading.Event()
         self._queue = queue.Queue(maxsize=8)
@@ -114,6 +116,14 @@ class SimulationSensorSource:
                 for frame in source:
                     if self._stop.is_set():
                         return
+                    if self.lossless:
+                        while not self._stop.is_set():
+                            try:
+                                self._queue.put(frame, timeout=0.1)
+                                break
+                            except queue.Full:
+                                continue
+                        continue
                     try:
                         self._queue.put_nowait(frame)
                     except queue.Full:

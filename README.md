@@ -186,3 +186,40 @@ Final integration results and remaining acceptance gaps: [docs/integration-valid
 LiDAR physique : configuration, hypothèses et validation préliminaire dans [docs/lidar-fidelity.md](docs/lidar-fidelity.md).
 
 Sensor session recording, replay and integrity checks are documented in [Sensor recording and replay](docs/sensor-recording.md), with measurements in the [validation report](docs/sensor-recording-validation.md).
+
+## Sensor experiment quick start
+
+From the repository root, install Python dependencies with `python3 -m pip install -r requirements.txt` and import the project once with `godot --headless --path . --editor --import --quit`. Use two terminals for live acquisition and recording. All times and rates below are simulation time; recording can run slower than real time.
+
+```sh
+# Interactive simulation
+godot --path . -- --physics
+# Experimental live sensor server; in another terminal: python3 sensor_demo.py
+godot --path . -- --sensor-foundations --clean
+# Headless experiments (no rendered cameras)
+godot --headless --path . -- --sensor-foundations --clean --sensor-config=examples/configs/headless.json
+# Standard all-sensor recording, after starting the experimental server
+python3 sensor_session.py record /tmp/standard-session --seconds 100
+# Hawkeye: launch the server with this config, then run the recorder with the same config
+godot --path . -- --sensor-foundations --clean --sensor-config=examples/configs/hawkeye-16mp.json
+python3 sensor_session.py record /tmp/hawkeye-session --config examples/configs/hawkeye-16mp.json --seconds 100
+# Offline integrity and replay; Godot is not required
+python3 sensor_session.py validate /tmp/hawkeye-session
+python3 sensor_session.py replay /tmp/hawkeye-session
+python3 -m examples.perception --session /tmp/hawkeye-session
+# Python tests, including local TCP integration
+python3 -m unittest discover -s tests/python -v
+RUN_GODOT_INTEGRATION=1 RUN_RECORDING_INTEGRATION=1 python3 -m unittest discover -s tests/python -v
+# Complete Godot suite (two tests require a graphical display)
+python3 tests/run_godot_regressions.py
+# Graphical Python integration tests also require OpenCV
+RUN_CAMERA_GRAPHICAL=1 RUN_RECORDING_GRAPHICAL=1 python3 -m unittest discover -s tests/python -v
+```
+
+The five complete configuration files in [`examples/configs`](examples/configs) cover fast development, nominal, stress, Hawkeye 16 MP and camera-disabled headless experiments. Supply the same configuration to Godot (`--sensor-config`) and the recorder (`--config`). Use a new session directory for each run. See [recording and replay](docs/sensor-recording.md) and [sensor foundations](docs/sensor-foundations.md) for all options, frames and contracts.
+
+The current simulation assumes 120 Hz physics, 100 Hz IMU and wheel encoders, 10 Hz progressive LiDAR, and three independently scheduled cameras; the Hawkeye reference is a provisional 4624 × 3472 at 10 Hz. Wheel radius, geometry, camera and IMU mounts, encoder resolution, noise, latency, traction and optical parameters are simulation assumptions, not hardware calibration. Measure the actual mounts, intrinsics, distortion, clock offsets, sensor noise and drivetrain response before using these profiles to make hardware performance claims. Profile definitions are in `dynamics_profiles.json`, `lidar_profiles.json` and the configuration files.
+
+Future perception code can consume the `SensorSource` protocol with `SimulationSensorSource` or `ReplaySensorSource`. Measurements include acquisition timestamps, sensor and session identity, frame and calibration identifiers; calibration and frame transforms are described in [sensor foundations](docs/sensor-foundations.md). SQLite sessions contain sensor measurements and calibration; opt-in evaluation ground truth is kept separately and is not yielded by normal replay. The ideal, nominal and stress profiles and per-sensor overrides provide degradation experiments. No localization, fusion or perception algorithm is implied by these interfaces.
+
+See the [finalization validation report](docs/sensor-simulation-finalization.md) for the recorded counts, replay results and remaining limitations.

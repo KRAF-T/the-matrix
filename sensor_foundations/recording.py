@@ -228,11 +228,12 @@ def validate_session(path):
                     calibration = info.get('calibrations', {}).get(sample.camera_id)
                     if calibration is None or sample.calibration_id != calibration.get('calibration_id'):
                         raise ValueError('missing or inconsistent camera calibration')
-                if sensor not in last and sequence != 0 and barrier is not None:
-                    raise ValueError('initial sequence is missing')
-                if sensor in last and sequence != last[sensor] + 1:
-                    raise ValueError('sequence discontinuity')
+                previous = last.get(sensor)
                 last[sensor] = sequence
+                if previous is None and sequence != 0 and barrier is not None:
+                    raise ValueError('initial sequence is missing')
+                if previous is not None and sequence != previous + 1:
+                    raise ValueError('sequence discontinuity')
             except (ValueError, KeyError, TypeError) as exc:
                 errors.append(f'row {ordinal}: {exc}')
     return errors

@@ -25,7 +25,7 @@ def record(args):
     except OSError:
         dirty = None
     robot = SimulationConnection(host=args.host, port=args.command_port, timeout=20)
-    sensors = SimulationSensorSource(robot, camera_port=args.camera_port)
+    sensors = SimulationSensorSource(robot, camera_port=args.camera_port, lossless=True)
     if robot.configuration != config:
         sensors.close()
         robot.close()
@@ -43,6 +43,8 @@ def record(args):
         try:
             while not sensors._stop.wait(.05):
                 status = robot.request('status')
+                if status.get('recording_state') == 'aborted':
+                    raise RuntimeError('simulator aborted recording: ' + status.get('recording_error', 'unknown error'))
                 if status['ended'] or status['time'] >= args.seconds:
                     barrier_requested.set()
                     barrier.append(robot.request('recording_barrier')['barrier'])
@@ -51,6 +53,9 @@ def record(args):
                     while time.monotonic() < deadline and not sensors._stop.is_set():
                         if recorder.counts == expected:
                             break
+                        status = robot.request('status')
+                        if status.get('recording_state') == 'aborted':
+                            raise RuntimeError('simulator aborted recording: ' + status.get('recording_error', 'unknown error'))
                         sensors._stop.wait(.02)
                     sensors._stop.set()
                     return
@@ -60,6 +65,7 @@ def record(args):
     completed = False
     normal_exit = False
     try:
+        robot.request('recording_mode')
         robot.start()
         monitor_thread = threading.Thread(target=monitor, daemon=True)
         monitor_thread.start()
@@ -83,17 +89,31 @@ def record(args):
                 recorder.event('ground_truth', evaluation['time'], evaluation['evaluation'])
                 last_truth = now
         normal_exit = True
+    except BaseException as error:
+        recorder._info('recording_error', f'{type(error).__name__}: {error}')
+        raise
     finally:
-        sensors.close()
-        if 'monitor_thread' in locals():
-            monitor_thread.join(timeout=3)
-        if barrier:
-            recorder._info('completion_barrier', barrier[0])
-            reconciled, accounting = reconcile_barrier(barrier[0], sensors.session_id, recorder.counts, recorder.gaps, sensors.dropped_packets)
-            completed = normal_exit and not monitor_errors and reconciled
-            recorder._info('loss_accounting', accounting)
-        recorder.close(complete=completed)
-        robot.close()
+        source_closed = False
+        try:
+            sensors.close()
+            source_closed = True
+        except BaseException as error:
+            recorder._info('recording_error', f'{type(error).__name__}: {error}')
+            raise
+        finally:
+            try:
+                if 'monitor_thread' in locals():
+                    monitor_thread.join(timeout=3)
+                if monitor_errors:
+                    recorder._info('recording_error', str(monitor_errors[0]))
+                if barrier:
+                    recorder._info('completion_barrier', barrier[0])
+                    reconciled, accounting = reconcile_barrier(barrier[0], sensors.session_id, recorder.counts, recorder.gaps, sensors.dropped_packets)
+                    completed = normal_exit and source_closed and not monitor_errors and reconciled
+                    recorder._info('loss_accounting', accounting)
+                recorder.close(complete=completed)
+            finally:
+                robot.close()
     if monitor_errors:
         raise RuntimeError('recording monitor failed') from monitor_errors[0]
     print(json.dumps(inspect_session(args.session), indent=2))

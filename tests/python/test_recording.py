@@ -151,3 +151,34 @@ class BarrierTests(unittest.TestCase):
             writer.write(ImuSample(Metadata('imu', 3, 1., 'imu'), (0., 0., 0.), (0., 0., 1.)))
             writer.close(complete=True)
             self.assertEqual(inspect_session(Path(tmp) / 'session')['status'], 'incomplete')
+
+class DiscontinuityReportingTests(unittest.TestCase):
+    def test_gap_is_reported_once_and_next_gap_is_independent(self):
+        import tempfile
+        from pathlib import Path
+        from sensor_foundations.contracts import ImuSample, Metadata
+        from sensor_foundations.recording import SessionRecorder, validate_session
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'session'
+            writer = SessionRecorder(path, configuration={}, calibrations={})
+            for seq in (0, 2, 3, 5, 6):
+                writer.write(ImuSample(Metadata('imu', seq, float(seq), 'imu'), (0., 0., 0.), (0., 0., 1.)))
+            writer.close()
+            errors = validate_session(path)
+            self.assertEqual(sum(error.endswith('sequence discontinuity') for error in errors), 2)
+
+    def test_missing_initial_sequence_is_reported_once(self):
+        import tempfile
+        from pathlib import Path
+        from sensor_foundations.contracts import ImuSample, Metadata
+        from sensor_foundations.recording import SessionRecorder, validate_session
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'session'
+            writer = SessionRecorder(path, configuration={}, calibrations={}, metadata={'session_id': 's'})
+            for seq in (3, 4, 5):
+                writer.write(ImuSample(Metadata('imu', seq, float(seq), 'imu', session_id='s'), (0., 0., 0.), (0., 0., 1.)))
+            writer._info('completion_barrier', {'session_id': 's', 'expected': {'imu': 3}})
+            writer.close()
+            errors = validate_session(path)
+            self.assertEqual(sum(error.endswith('initial sequence is missing') for error in errors), 1)
+            self.assertEqual(sum(error.endswith('sequence discontinuity') for error in errors), 0)

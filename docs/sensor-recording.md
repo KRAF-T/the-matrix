@@ -12,7 +12,20 @@ a complete session accidentally. Large generated sessions should stay out of Git
 
 ## Completion and loss accounting
 
-The simulator is a live source with bounded queues and can lose data under load.
+The recorder explicitly enables recording mode before starting the simulator.
+While a camera capture or packet send is pending, the whole physics scene pauses;
+the camera receiver uses a bounded blocking queue, propagating backpressure over
+TCP. This can make simulation slower than wall time. Live perception retains
+its bounded drop-oldest policy. Non-camera source queues remain bounded, and
+any loss or disconnect must still be detected by the completion checks below.
+Recording mode uses a 30-second monotonic wall-clock deadline while waiting for
+the first camera connection or a capture and its delivery. A camera disconnect,
+empty image/failed JPEG or deadline expiry aborts the recording, stops drive and
+leaves physics frozen. Status exposes `recording_state` and `recording_error`;
+the recorder reports the failure and leaves its session incomplete. Loss of the
+command client also aborts an active recording. Restart Godot to reset an
+aborted or finalized session. A synchronous renderer or operating-system call
+that itself never returns cannot be preempted by this in-process watchdog.
 At the requested simulation time, the recorder sends `recording_barrier`. Godot
 freezes physics on its main thread and returns the session identity and final
 scheduled count for each enabled sensor. It flushes acquired LiDAR, IMU and
@@ -26,12 +39,12 @@ counts and contiguous sequence numbers beginning at zero, checks session identit
 and checks the camera receiver's packet-drop counter. The snapshot, received
 counts and discrepancies are stored in the database. A mismatch, queue drop,
 connection error, interruption or timeout leaves the session incomplete and returns
-a nonzero exit code. This detects loss rather than backpressuring the simulator.
+a nonzero exit code. The completion barrier detects losses that backpressure
+cannot prevent, including non-camera queue overflow.
 The barrier freezes the simulator; start a fresh instance for another recording.
 
 The scheduled counts cover the complete match from sequence zero. They do not
-prove that a simulated rendering operation succeeded; a failed rendering or
-transport delivery manifests as a count/sequence mismatch. This is a simulator
+prove that a rendered image has the intended content. This is a simulator
 protocol, not a guarantee for future hardware sources. Clock synchronization and
 sensor-level invalidity remain represented by the underlying contracts.
 

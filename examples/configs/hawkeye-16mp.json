@@ -1,0 +1,182 @@
+{
+  "physical_provisional": {
+    "provenance": "Existing simulator constants and mesh placements; not validated hardware measurements.",
+    "wheel_radius_m": 0.042,
+    "wheel_order": [
+      "front_left",
+      "rear_left",
+      "front_right",
+      "rear_right"
+    ],
+    "lidar_height_m": 0.39,
+    "wheel_half_track_m": 0.1215,
+    "wheel_half_wheelbase_m": 0.092,
+    "camera_mounts_godot_m": {
+      "central": [
+        0.11,
+        1.44,
+        -1.12
+      ],
+      "lateral": [
+        1.59,
+        0.96,
+        0.72
+      ],
+      "robot": [
+        0,
+        0.226,
+        -0.103
+      ]
+    },
+    "camera_targets_godot_m": {
+      "central": [
+        0,
+        0,
+        0.08
+      ],
+      "lateral": [
+        -0.15,
+        0.06,
+        -0.15
+      ],
+      "robot": [
+        0,
+        0.105,
+        -0.95
+      ]
+    },
+    "imu_mount": {
+      "position_robot_base_m": [
+        0,
+        0,
+        0
+      ],
+      "rpy_robot_base_rad": [
+        0,
+        0,
+        0
+      ],
+      "provenance": "Provisional aligned origin; not a measured hardware mount."
+    },
+    "chassis_dimensions_godot_m": [
+      0.28,
+      0.22,
+      0.3
+    ],
+    "gripper": {
+      "jaw_open_m": 0.163,
+      "jaw_contact_m": 0.16,
+      "stone_center_z_m": -0.25,
+      "jaw_dimensions_m": [
+        0.012,
+        0.045,
+        0.14
+      ]
+    }
+  },
+  "simulation": {
+    "physics_hz": 120,
+    "encoder_hz": 100,
+    "encoders_enabled": true,
+    "encoder_ticks_per_revolution": 1024,
+    "lidar_hz": 10,
+    "camera_resolution_px": [
+      640,
+      360
+    ],
+    "random_seed": 0,
+    "cameras": {
+      "central": {
+        "enabled": true,
+        "profile": "hawkeye_reference"
+      },
+      "lateral": {
+        "hz": 30,
+        "enabled": true
+      },
+      "robot": {
+        "hz": 30,
+        "enabled": true
+      }
+    },
+    "lidar_enabled": true,
+    "imu_hz": 100,
+    "imu_enabled": true,
+    "lidar": {
+      "profile": "ideal",
+      "measurement_hz": 4500.0,
+      "min_range_m": 0.02,
+      "max_range_m": 12.0,
+      "mount_rotation_godot_rad": [
+        0,
+        0,
+        0
+      ],
+      "blind_sectors_rad": [],
+      "overrides": {}
+    },
+    "camera_profiles": {
+      "legacy": {
+        "resolution_px": [
+          640,
+          360
+        ],
+        "hz": 30
+      },
+      "development": {
+        "resolution_px": [
+          640,
+          480
+        ],
+        "hz": 30
+      },
+      "intermediate": {
+        "resolution_px": [
+          1920,
+          1440
+        ],
+        "hz": 30
+      },
+      "hawkeye_reference": {
+        "resolution_px": [
+          4624,
+          3472
+        ],
+        "hz": 10
+      }
+    },
+    "mast_camera_id": null,
+    "camera_effect_profiles": {
+      "ideal": {
+        "enabled": false
+      },
+      "low_light": {
+        "enabled": true,
+        "exposure_gain": 0.35,
+        "noise_std": 0.035
+      },
+      "motion": {
+        "enabled": true,
+        "exposure_s": 0.012,
+        "readout_s": 0.02,
+        "vibration_rad": 0.001,
+        "vibration_hz": 35
+      },
+      "defocused": {
+        "enabled": true,
+        "focus_radius_px": 2.0
+      },
+      "autofocus_demo": {
+        "enabled": true,
+        "focus": {
+          "mode": "auto",
+          "distance_m": 1.0,
+          "max_distance_m": 5.0,
+          "response_m_s": 1.0,
+          "blur_px_per_diopter": 2.0,
+          "max_blur_px": 8.0
+        }
+      }
+    }
+  }
+}

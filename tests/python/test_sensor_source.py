@@ -34,3 +34,29 @@ class SourceTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class LosslessQueueTest(unittest.TestCase):
+    def test_full_queue_blocks_and_resumes_without_dropping(self):
+        import threading
+        import time
+        source = SimulationSensorSource(FakeConnection(), lossless=True)
+        frames = [Frame(i, float(i), {}) for i in range(10)]
+        def fake_frames(*args, **kwargs):
+            yield from frames
+        with patch('camera_stream.frames', side_effect=fake_frames):
+            worker = threading.Thread(target=source._receive)
+            worker.start()
+            deadline = time.monotonic() + 2
+            while source._queue.qsize() < 8 and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(source._queue.qsize(), 8)
+            self.assertEqual(source._queue.get(timeout=1).frame_id, 0)
+            self.assertEqual(source._queue.get(timeout=1).frame_id, 1)
+            deadline = time.monotonic() + 2
+            while source._queue.qsize() < 8 and time.monotonic() < deadline:
+                time.sleep(.01)
+            source._stop.set()
+            worker.join(timeout=2)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual([source._queue.get_nowait().frame_id for _ in range(8)], list(range(2, 10)))
+            self.assertEqual(source.dropped_packets, 0)

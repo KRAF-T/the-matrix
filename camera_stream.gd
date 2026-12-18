@@ -27,6 +27,13 @@ var capture_monotonic_us := 0
 var captured_lidar: Dictionary
 var pending := PackedByteArray()
 var sent := 0
+var lossless_recording := false
+var recording_cameras_enabled := false
+const RECORDING_TIMEOUT_US := 30_000_000
+var recording_deadline_us := 0
+var recording_terminal := false
+var recording_failure := ""
+var recording_failure_callback := Callable()
 var physics_capture := false
 var latest_packet := PackedByteArray()
 var latest_sequence := -1
@@ -193,11 +200,20 @@ func render_physical_effects() -> void:
 
 
 func _process(_delta: float) -> void:
+	if lossless_recording and recording_deadline_us > 0 and Time.get_ticks_usec() >= recording_deadline_us:
+		abort_recording("camera capture or delivery timed out")
+	if not recording_failure.is_empty():
+		return
 	if peer == null:
+		if lossless_recording and recording_terminal:
+			return
 		if not server.is_connection_available():
 			return
 		peer = server.take_connection()
 		peer.set_no_delay(true)
+		if lossless_recording and recording_cameras_enabled and not recording_terminal and not capturing and pending.is_empty() and latest_sequence <= delivered_sequence:
+			recording_deadline_us = 0
+			get_tree().paused = false
 		if not physics_capture:
 			frame_id = 0
 		delivered_sequence = -1
@@ -269,6 +285,9 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 			if camera_truth_callback.is_valid():
 				camera_truth_callback.call(stream_camera_ids[camera_index], int(capture_sequences[stream_camera_ids[camera_index]]), capture_cameras[camera_index], time)
 	capturing = true
+	if lossless_recording and recording_cameras_enabled:
+		get_tree().paused = true
+		recording_deadline_us = Time.get_ticks_usec() + RECORDING_TIMEOUT_US
 	effect_phase = 0
 	for index in range(sources.size()):
 		if stream_camera_ids[index] in capture_sequences and physical_outputs[index] != null:
@@ -347,6 +366,16 @@ func collect_frame() -> void:
 
 
 # EVT5: magic, little-endian u32 JSON length, UTF-8 envelope, then JPEG payloads.
+func encode_camera(output: SubViewport, id: String) -> PackedByteArray:
+	var texture := output.get_texture()
+	if texture == null:
+		return PackedByteArray()
+	var image := texture.get_image()
+	if image == null or image.is_empty():
+		return PackedByteArray()
+	return image.save_jpg_to_buffer(float(camera_settings.get(id, {}).get("jpeg_quality", JPEG_QUALITY)))
+
+
 func collect_versioned_frame() -> void:
 	var descriptors: Array[Dictionary] = []
 	var payloads: Array[PackedByteArray] = []
@@ -355,9 +384,11 @@ func collect_versioned_frame() -> void:
 		if not id in capture_sequences:
 			continue
 		var output: SubViewport = physical_outputs[index] if physical_outputs[index] != null else viewports[index]
-		var jpeg := output.get_texture().get_image().save_jpg_to_buffer(float(camera_settings.get(id, {}).get("jpeg_quality", JPEG_QUALITY)))
+		var jpeg := encode_camera(output, id)
 		if jpeg.is_empty():
 			push_error("Échec du rendu d'une caméra.")
+			if lossless_recording:
+				abort_recording("camera JPEG encoding failed")
 			return
 		payloads.append(jpeg)
 		descriptors.append({"sensor_id": id, "sequence": capture_sequences[id],
@@ -391,12 +422,35 @@ func send_pending() -> void:
 	if sent == pending.size():
 		pending.clear()
 		sent = 0
+		finish_recording_delivery()
+
+
+func finish_recording_delivery() -> void:
+	if lossless_recording and recording_cameras_enabled and not capturing and latest_sequence <= delivered_sequence:
+		recording_deadline_us = 0
+		if not recording_terminal:
+			get_tree().paused = false
 
 
 func disconnect_client() -> void:
+	if lossless_recording and recording_cameras_enabled and recording_failure.is_empty() and (not recording_terminal or capturing or not pending.is_empty() or latest_sequence > delivered_sequence):
+		abort_recording("camera client disconnected")
 	if peer != null:
 		peer.disconnect_from_host()
 	peer = null
 	pending.clear()
 	sent = 0
 	capturing = false
+
+
+func abort_recording(reason: String) -> void:
+	if not recording_failure.is_empty():
+		return
+	recording_failure = reason
+	recording_terminal = true
+	recording_deadline_us = 0
+	capturing = false
+	pending.clear()
+	latest_packet.clear()
+	if recording_failure_callback.is_valid():
+		recording_failure_callback.call(reason)

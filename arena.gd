@@ -67,6 +67,8 @@ var match_mode := false
 var match_bridge: Node
 var match_started := false
 var match_ended := false
+var recording_state := "inactive"
+var recording_error := ""
 var remote_drive := Vector3.ZERO
 var remote_deadline := 0.0
 # Optional sensor foundation mode uses an explicit 120 Hz physics timeline.
@@ -782,10 +784,43 @@ func sensor_calibrations() -> Dictionary:
 	return result
 
 
+func enable_lossless_recording() -> void:
+	# Only the network and renderer continue while a recording capture is pending.
+	# The scene tree pause freezes all physics bodies, not just the sensor clock.
+	match_bridge.process_mode = Node.PROCESS_MODE_ALWAYS
+	stream.process_mode = Node.PROCESS_MODE_ALWAYS
+	stream.lossless_recording = true
+	recording_state = "active"
+	stream.recording_failure_callback = abort_recording
+	stream.recording_cameras_enabled = false
+	for camera_id in ["camera_central", "camera_lateral", "camera_robot"]:
+		if sensor_scheduler.sensors[camera_id].enabled:
+			stream.recording_cameras_enabled = true
+	if stream.recording_cameras_enabled and DisplayServer.get_name() != "headless":
+		get_tree().paused = true
+		stream.recording_deadline_us = Time.get_ticks_usec() + stream.RECORDING_TIMEOUT_US
+
+
+func abort_recording(reason: String) -> void:
+	if recording_state == "aborted":
+		return
+	recording_state = "aborted"
+	recording_error = reason
+	push_warning("Recording aborted: " + reason)
+	paused = true
+	remote_drive = Vector3.ZERO
+	get_tree().paused = true
+	if stream != null and stream.recording_failure.is_empty():
+		stream.abort_recording(reason)
+
+
 func recording_barrier() -> Dictionary:
 	# Called from the main thread: freeze physics before reading the counters.
 	# Pending rendered camera packets may still arrive after this snapshot.
 	paused = true
+	recording_state = "finalizing"
+	stream.recording_terminal = true
+	get_tree().paused = true
 	remote_drive = Vector3.ZERO
 	# Drain already acquired samples even when their simulated delivery time is
 	# in the future: simulation time will no longer advance after the freeze.
