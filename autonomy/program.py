@@ -1,0 +1,71 @@
+"""Reference match program: the autonomous strategy run as one independent robot process.
+
+    python3 -m autonomy.program --team yellow
+    python3 -m autonomy.program --team blue
+
+It talks to the simulator exclusively through the public ``match_sdk`` and has no access to
+evaluation or ground-truth channels. The same code plays both teams; only ``--team`` (or
+``MATRIX_TEAM``) and the ports differ. See docs/MATCH-DEVELOPER-GUIDE.md.
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+from match_sdk import MatchRobot  # noqa: E402
+
+from .config import _dataclass_from, load_run_config  # noqa: E402
+from .controller import AutonomousController, ControllerConfig  # noqa: E402
+from .estimator import EstimatorConfig  # noqa: E402
+from .interface import RobotInterface  # noqa: E402
+from .lidar import LidarConfig  # noqa: E402
+from .strategy import StrategyConfig  # noqa: E402
+
+DEFAULT_CONFIG = REPO / "autonomy" / "configs" / "base.json"
+LOG = logging.getLogger("reference_match")
+
+
+def _no_log(_event, **_values):
+    pass
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--team", choices=("yellow", "blue"), default=os.environ.get("MATRIX_TEAM"),
+                    required="MATRIX_TEAM" not in os.environ)
+    ap.add_argument("--command-port", type=int, default=os.environ.get("MATRIX_COMMAND_PORT"))
+    ap.add_argument("--camera-port", type=int, default=os.environ.get("MATRIX_CAMERA_PORT"))
+    ap.add_argument("--config", default=str(DEFAULT_CONFIG), help="strategy/estimator tuning (JSON); same file for both teams")
+    ap.add_argument("--log", help="write the controller decision log (JSONL) to this file")
+    ap.add_argument("--start-timeout", type=float, default=60.0)
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    run_cfg = load_run_config(args.config)
+    log = _no_log
+    if args.log:
+        from .recording import JsonlLog
+        log = JsonlLog(Path(args.log))
+    with MatchRobot(args.team, command_port=args.command_port, camera_port=args.camera_port, timeout=10.0) as robot:
+        LOG.info("team %s marker %s sensors %s", args.team, robot.marker_id, robot.inventory())
+        controller = AutonomousController(
+            RobotInterface(robot), robot.sensor_stream(), robot.camera_calibrations, robot.configuration, log,
+            strategy_config=_dataclass_from(StrategyConfig, run_cfg.get("strategy")),
+            estimator_config=_dataclass_from(EstimatorConfig, run_cfg.get("estimator")),
+            lidar_config=_dataclass_from(LidarConfig, run_cfg.get("lidar")),
+            controller_config=_dataclass_from(ControllerConfig, {**(run_cfg.get("controller") or {}),
+                                                                  "team": args.team, "robot_tag_id": robot.marker_id,
+                                                                  "start_timeout_wall_s": args.start_timeout}),
+            imu_mount=robot.imu_mount, gravity=robot.gravity_m_s2 or 9.8)
+        controller.run(max_wall_s=400.0)
+        LOG.info("finished: state %s result %s", controller.strategy.state, controller.strategy.result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

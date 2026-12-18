@@ -27,35 +27,13 @@ sys.path.insert(0, str(REPO))
 from match_sdk import MatchRobot  # noqa: E402
 
 from .acquisition import FaultConfig, FaultInjector  # noqa: E402
+from .config import _dataclass_from, load_run_config  # noqa: E402
 from .controller import AutonomousController, ControllerConfig  # noqa: E402
 from .estimator import EstimatorConfig  # noqa: E402
 from .interface import RobotInterface  # noqa: E402
 from .lidar import LidarConfig  # noqa: E402
 from .recording import AsyncSessionRecorder, JsonlLog  # noqa: E402
 from .strategy import StrategyConfig  # noqa: E402
-
-
-def _dataclass_from(cls, data):
-    names = {f.name for f in fields(cls)}
-    unknown = set(data or {}) - names
-    if unknown:
-        raise ValueError(f"unknown {cls.__name__} keys: {sorted(unknown)}")
-    return cls(**(data or {}))
-
-
-def load_run_config(path):
-    path = Path(path)
-    cfg = json.loads(path.read_text())
-    base = cfg.pop("extends", None)
-    if base:
-        parent = load_run_config(path.parent / base)
-        for key, value in cfg.items():
-            if isinstance(value, dict) and isinstance(parent.get(key), dict):
-                parent[key] = {**parent[key], **value}
-            else:
-                parent[key] = value
-        return parent
-    return cfg
 
 
 def build_sim_config(run_cfg, seed):
