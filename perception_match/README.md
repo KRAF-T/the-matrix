@@ -40,8 +40,7 @@ perception regression, not validation of a new closed-loop trajectory.
 
 The second robot has independent encoder, IMU, progressive LiDAR and onboard
 camera streams. Its drivetrain, encoder and IMU use the configured effects with
-separate state and random streams. Its LiDAR blind sectors and degradation,
-and its collision behavior, do not yet match the first robot. Its recording completeness and replay
+separate state and random streams. Both LiDARs apply the configured blind sectors and degradation independently, and both robots use a common collision routine. Broader dual collision scenarios remain to be validated. Its recording completeness and replay
 have not been validated. Simulated gripper holding feedback is perfect and is
 not validated hardware behavior.
 

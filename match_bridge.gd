@@ -176,10 +176,14 @@ func handle(line: String) -> void:
 		response["camera_truth_drops"] = arena.camera_truth_drops
 		arena.camera_truth_queue.clear()
 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
-		response["configuration"] = arena.sensor_configuration
+		response["configuration"] = arena.sensor_configuration.duplicate(true)
+		if second_robot:
+			response.configuration.simulation["lidar_enabled"] = arena.other_lidar_enabled
+			response.configuration.simulation["lidar_hz"] = arena.other_lidar_hz
+			response.configuration.simulation["lidar"] = arena.other_lidar_parameters.duplicate(true)
 		response["calibrations"] = {"robot": arena.sensor_calibrations()["robot"]} if arena.dual_robot else arena.sensor_calibrations()
 		response["session_id"] = arena.sensor_session_id + "-blue" if second_robot else arena.sensor_session_id
-		response["lidar_hz"] = arena.lidar_hz
+		response["lidar_hz"] = arena.other_lidar_hz if second_robot else arena.lidar_hz
 		response["imu_mount"] = arena.imu_mount_config
 		response["gravity_m_s2"] = arena.imu_gravity
 	if parsed is Dictionary and parsed.get("action", "") == "sensor_samples" and error.is_empty():

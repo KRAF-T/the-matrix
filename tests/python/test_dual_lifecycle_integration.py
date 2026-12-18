@@ -33,6 +33,7 @@ class DualLifecycleTest(unittest.TestCase):
             command, stream = ports(1), ports(3)
         proc = subprocess.Popen(['godot', '--headless', '--path', '.', '--log-file', '/tmp/dual-lifecycle.log',
                                  '--', '--sensor-foundations', '--dual-robot', '--evaluation',
+                                 '--sensor-config=res://tests/fixtures/dual-lidar.json',
                                  f'--command-port={command}', f'--stream-port={stream}'],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (proc.terminate(), proc.wait(timeout=10)) if proc.poll() is None else None)
@@ -51,6 +52,9 @@ class DualLifecycleTest(unittest.TestCase):
         self.addCleanup(blue.close)
         self.assertEqual(set(yellow.calibrations()[1]), {'robot'})
         self.assertEqual(set(blue.calibrations()[1]), {'robot'})
+        self.assertEqual(yellow.lidar_hz, 10)
+        self.assertEqual(blue.lidar_hz, 5)
+        self.assertEqual(blue.configuration['simulation']['lidar']['distance_noise_m'], .04)
         for connection in (yellow, blue):
             for action in ('evaluation', 'camera_truth', 'recording_mode', 'recording_barrier'):
                 with self.assertRaises(RuntimeError):

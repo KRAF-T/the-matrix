@@ -48,7 +48,11 @@ The IMU reports angular velocity in rad/s and specific force in m/s². Camera
 `robot` defaults to 640×360 at 30 Hz; calibration provides dimensions,
 intrinsic matrix, distortion, and parent-from-optical transform. The repository
 also defines a provisional 4624×3472, 10 Hz Hawkeye reference profile, but
-configurable dual mast cameras are not implemented. The simulator's gripper
+configurable dual mast cameras are not implemented. In dual mode the optional
+`simulation.blue_lidar` object can set `hz`, `enabled`, `random_seed`, and an
+`overrides` object with the LiDAR parameters; omitted settings inherit the
+yellow configuration. Blue controllers receive their effective LiDAR settings.
+The simulator's gripper
 provides `open`, `close`, `lift`, and `level1` through `level3`; `status()`
 returns simulated height, target height, state, and holding indication.
 

@@ -73,6 +73,10 @@ var other_rolling_distances := PackedFloat32Array()
 var other_rolling_times: Array[float] = []
 var other_rolling_start := 0.0
 var other_lidar_sequence := 0
+var other_lidar_rng := RandomNumberGenerator.new()
+var other_rolling_period := 0.1
+var other_rolling_count := Lidar.POINTS
+var other_pending_lidar: Array[Dictionary] = []
 var lidar_obstacles: Array[Node3D] = []
 var lidar_display: Control
 var lidar_scan := PackedFloat32Array()
@@ -124,6 +128,9 @@ var rolling_times: Array[float] = []
 var rolling_start := 0.0
 var rolling_sequence := 0
 var lidar_parameters: Dictionary = {}
+var other_lidar_parameters: Dictionary = {}
+var other_lidar_hz := 10
+var other_lidar_enabled := true
 var lidar_rng := RandomNumberGenerator.new()
 var rolling_period := 0.1
 var rolling_count := Lidar.POINTS
@@ -228,9 +235,21 @@ func _ready() -> void:
 			push_error("Invalid LiDAR configuration")
 			get_tree().quit(1)
 			return
+		var blue_lidar: Dictionary = settings.get("blue_lidar", {})
+		other_lidar_parameters = lidar_parameters.duplicate(true)
+		other_lidar_parameters.merge(blue_lidar.get("overrides", {}), true)
+		other_lidar_hz = int(blue_lidar.get("hz", lidar_hz))
+		other_lidar_enabled = bool(blue_lidar.get("enabled", sensor_lidar_enabled))
+		if not valid_lidar_parameters(other_lidar_parameters) or other_lidar_hz <= 0 or other_lidar_hz > tick_hz or float(other_lidar_parameters.get("measurement_hz", 4500.0)) / (other_lidar_hz * (1.0 - float(other_lidar_parameters.get("rotation_variation", 0.0)))) > 2048.0:
+			push_error("Invalid blue LiDAR configuration")
+			get_tree().quit(1)
+			return
 		lidar_rng.seed = int(settings.get("random_seed", 0))
+		other_lidar_rng.seed = int(blue_lidar.get("random_seed", lidar_rng.seed + 100003))
 		rolling_period = 1.0 / lidar_hz if lidar_hz > 0 else 0.1
 		rolling_count = maxi(1, roundi(float(lidar_parameters.get("measurement_hz", 4500.0)) * rolling_period))
+		other_rolling_period = 1.0 / other_lidar_hz
+		other_rolling_count = maxi(1, roundi(float(other_lidar_parameters.get("measurement_hz", 4500.0)) * other_rolling_period))
 
 		encoder_ticks_per_revolution = int(settings.get("encoder_ticks_per_revolution", 0))
 		if tick_hz <= 0 or imu_hz <= 0 or imu_hz > tick_hz or encoder_hz <= 0 or encoder_hz > tick_hz or encoder_ticks_per_revolution <= 0 or lidar_hz <= 0 or lidar_hz > tick_hz:
@@ -690,6 +709,11 @@ func build_robot() -> void:
 	box(robot, Vector3(0.115, 0.028, 0.079), Vector3(0, 0.226, -0.045), ochre)
 	box(robot, Vector3(0.036, 0.025, 0.018), Vector3(0, 0.226, -0.091), housing)
 	build_mast(robot, false)
+	if dual_robot:
+		var mast_proxy := Node3D.new()
+		robot.add_child(mast_proxy)
+		mast_proxy.position = Vector3(0, 0.3425, 0)
+		lidar_obstacle(mast_proxy, Vector3(0.070, 0.175, 0.070))
 
 	var tire := CylinderMesh.new()
 	tire.top_radius = wheel_radius
@@ -978,6 +1002,34 @@ func update_lidar(time: float) -> void:
 
 # Rays are batched at physics boundaries; every timestamp is the actual world
 # state used for those rays. No interpolation or world rewind is performed.
+func sample_lidar_ray(pose: Transform3D, obstacles: Array[Node3D], angle: float,
+		mount: Vector3, rotation: Vector3, minimum: float, maximum: float,
+		rng: RandomNumberGenerator, parameters: Dictionary) -> float:
+	var blocked := false
+	for sector in parameters.get("blind_sectors_rad", []):
+		if sector is Array and sector.size() == 2:
+			var begin := fposmod(float(sector[0]), TAU)
+			var span := fposmod(float(sector[1]) - float(sector[0]), TAU)
+			if fposmod(angle - begin, TAU) <= span:
+				blocked = true
+	var distance := 0.0
+	if not blocked:
+		var error := rng.randfn(0.0, float(parameters.get("angular_noise_rad", 0.0)))
+		var hit: Dictionary = Lidar.trace(pose, obstacles, angle + error, mount, rotation, maximum)
+		var ideal: float = hit.distance
+		var probability := clampf(float(hit.reflectivity) * (1.0 - float(parameters.get("missing_probability", 0.0))) * (1.0 - float(parameters.get("range_loss", 0.0)) * ideal / maximum), 0.0, 1.0)
+		if ideal >= minimum and rng.randf() < probability:
+			distance = ideal + rng.randfn(0.0, float(parameters.get("distance_noise_m", 0.0)) * (1.0 + ideal / maximum))
+			var quantum := float(parameters.get("quantization_m", 0.0))
+			if quantum > 0.0:
+				distance = snappedf(distance, quantum)
+			if distance < minimum or distance > maximum:
+				distance = 0.0
+		if rng.randf() < float(parameters.get("spurious_probability", 0.0)):
+			distance = rng.randf_range(minimum, maximum)
+	return distance
+
+
 func acquire_physical_lidar(time: float) -> void:
 	if not sensor_mode:
 		lidar_parameters = {"measurement_hz": 4500.0}
@@ -992,30 +1044,13 @@ func acquire_physical_lidar(time: float) -> void:
 	var maximum := float(lidar_parameters.get("max_range_m", Lidar.MAX_RANGE))
 	var mount := configured_camera_vector(lidar_parameters, "mount_position_godot_m", Vector3(0, lidar_height, 0))
 	var rotation := configured_camera_vector(lidar_parameters, "mount_rotation_godot_rad", Vector3.ZERO)
+	var visible_obstacles: Array[Node3D] = []
+	for obstacle in lidar_obstacles:
+		if is_instance_valid(obstacle) and not robot.is_ancestor_of(obstacle):
+			visible_obstacles.append(obstacle)
 	while rolling_distances.size() < completed:
 		var angle := TAU * float(rolling_distances.size()) / rolling_count
-		var blocked := false
-		for sector in lidar_parameters.get("blind_sectors_rad", []):
-			if sector is Array and sector.size() == 2:
-				var begin := fposmod(float(sector[0]), TAU)
-				var span := fposmod(float(sector[1]) - float(sector[0]), TAU)
-				if fposmod(angle - begin, TAU) <= span:
-					blocked = true
-		var distance := 0.0
-		if not blocked:
-			var error := lidar_rng.randfn(0.0, float(lidar_parameters.get("angular_noise_rad", 0.0)))
-			var hit: Dictionary = Lidar.trace(robot.global_transform, lidar_obstacles, angle + error, mount, rotation, maximum)
-			var ideal: float = hit.distance
-			var probability := clampf(float(hit.reflectivity) * (1.0 - float(lidar_parameters.get("missing_probability", 0.0))) * (1.0 - float(lidar_parameters.get("range_loss", 0.0)) * ideal / maximum), 0.0, 1.0)
-			if ideal >= minimum and lidar_rng.randf() < probability:
-				distance = ideal + lidar_rng.randfn(0.0, float(lidar_parameters.get("distance_noise_m", 0.0)) * (1.0 + ideal / maximum))
-				var quantum := float(lidar_parameters.get("quantization_m", 0.0))
-				if quantum > 0.0:
-					distance = snappedf(distance, quantum)
-				if distance < minimum or distance > maximum:
-					distance = 0.0
-			if lidar_rng.randf() < float(lidar_parameters.get("spurious_probability", 0.0)):
-				distance = lidar_rng.randf_range(minimum, maximum)
+		var distance := sample_lidar_ray(robot.global_transform, visible_obstacles, angle, mount, rotation, minimum, maximum, lidar_rng, lidar_parameters)
 		rolling_distances.append(distance)
 		rolling_times.append(time)
 	if rolling_distances.size() >= rolling_count:
@@ -1370,15 +1405,22 @@ func drive_robot(delta: float) -> void:
 	if sensor_mode:
 		update_wheel_surfaces(robot, drivetrain)
 		command = drivetrain.advance(speeds, delta, wheel_radius, wheel_half_track + wheel_half_wheelbase, is_instance_valid(gripper.held))
-	var body := robot as CharacterBody3D
+	move_robot_body(robot as CharacterBody3D, gripper, drivetrain, command, delta)
+	for i in range(wheels.size()):
+		var wheel_speed: float = drivetrain.actual[i] if sensor_mode else speeds[i]
+		encoder_angles[i] += wheel_speed * delta
+		wheels[i].rotation.x = fmod(wheels[i].rotation.x - wheel_speed * delta, TAU)
+
+
+func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: Vector3, delta: float) -> void:
 	var start_position := body.global_position
 	var rotation_blocked := false
 	if command.z != 0.0:
 		var shape_query := PhysicsShapeQueryParameters3D.new()
 		var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
 		shape_query.exclude = [body.get_rid()]
-		if gripper.held:
-			shape_query.exclude.append(gripper.held.get_rid())
+		if actuator.held:
+			shape_query.exclude.append(actuator.held.get_rid())
 		shape_query.collision_mask = body.collision_mask
 		var rotation_clear := true
 		for child in body.get_children():
@@ -1388,17 +1430,17 @@ func drive_robot(delta: float) -> void:
 				if not get_world_3d().direct_space_state.intersect_shape(shape_query, 1).is_empty():
 					rotation_clear = false
 					break
-		if rotation_clear and (not gripper.held or gripper.payload_clear(candidate * gripper.held_relative)):
+		if rotation_clear and (not actuator.held or actuator.payload_clear(candidate * actuator.held_relative)):
 			body.global_transform = candidate
 		else:
 			rotation_blocked = true
 	var motion := (body.global_basis.x * command.x - body.global_basis.z * command.y) * delta
-	if gripper.held and motion.length_squared() > 0.000000001:
-		var payload_target := body.global_transform * gripper.held_relative
+	if actuator.held and motion.length_squared() > 0.000000001:
+		var payload_target := body.global_transform * actuator.held_relative
 		payload_target.origin += motion
-		if not gripper.payload_clear(payload_target):
+		if not actuator.payload_clear(payload_target):
 			motion = Vector3.ZERO
-			gripper.status = "déplacement bloqué"
+			actuator.status = "déplacement bloqué"
 	var collision := body.move_and_collide(motion, true)
 	if collision:
 		var travel := collision.get_travel()
@@ -1427,13 +1469,8 @@ func drive_robot(delta: float) -> void:
 	if sensor_mode:
 		var intended_distance := motion.length()
 		var progress := (body.global_position - start_position).dot(motion) / (intended_distance * intended_distance) if intended_distance > 0.000001 else 1.0
-		var obstruction := (intended_distance > 0.000001 and progress < float(drivetrain.config.get("collision_blocked_fraction", 0.5))) or (rotation_blocked and intended_distance <= 0.000001)
-		drivetrain.resolve_obstruction(obstruction, delta)
-	for i in range(wheels.size()):
-		var wheel_speed: float = drivetrain.actual[i] if sensor_mode else speeds[i]
-		encoder_angles[i] += wheel_speed * delta
-		wheels[i].rotation.x = fmod(wheels[i].rotation.x - wheel_speed * delta, TAU)
-
+		var obstruction := (intended_distance > 0.000001 and progress < float(model.config.get("collision_blocked_fraction", 0.5))) or (rotation_blocked and intended_distance <= 0.000001)
+		model.resolve_obstruction(obstruction, delta)
 
 func get_match_time() -> float:
 	return simulation_time
@@ -1519,25 +1556,23 @@ func update_robot(delta: float) -> void:
 
 
 func acquire_other_lidar(time: float) -> void:
-	# Ideal progressive scan with the same mounting and angular schedule.
-	if not sensor_lidar_enabled or time <= 0.0:
+	# Independent progressive scan with the same configured model and its own RNG.
+	if not other_lidar_enabled or time <= 0.0:
 		return
-	var period := 1.0 / lidar_hz
-	var count := maxi(1, roundi(float(lidar_parameters.get("measurement_hz", 4500.0)) * period))
-	var completed := mini(count, floori((time - other_rolling_start) / period * count + 0.00001))
+	var count := other_rolling_count
+	var completed := mini(count, floori((time - other_rolling_start) / other_rolling_period * count + 0.00001))
 	var obstacles: Array[Node3D] = []
 	for obstacle in lidar_obstacles:
-		if not other_robot.is_ancestor_of(obstacle):
+		if is_instance_valid(obstacle) and not other_robot.is_ancestor_of(obstacle):
 			obstacles.append(obstacle)
-	var minimum := float(lidar_parameters.get("min_range_m", Lidar.MIN_RANGE))
-	var maximum := float(lidar_parameters.get("max_range_m", Lidar.MAX_RANGE))
-	var mount := configured_camera_vector(lidar_parameters, "mount_position_godot_m", Vector3(0, lidar_height, 0))
-	var rotation := configured_camera_vector(lidar_parameters, "mount_rotation_godot_rad", Vector3.ZERO)
+	var minimum := float(other_lidar_parameters.get("min_range_m", Lidar.MIN_RANGE))
+	var maximum := float(other_lidar_parameters.get("max_range_m", Lidar.MAX_RANGE))
+	var mount := configured_camera_vector(other_lidar_parameters, "mount_position_godot_m", Vector3(0, lidar_height, 0))
+	var rotation := configured_camera_vector(other_lidar_parameters, "mount_rotation_godot_rad", Vector3.ZERO)
 	while other_rolling_distances.size() < completed:
 		var angle := TAU * float(other_rolling_distances.size()) / count
-		var hit: Dictionary = Lidar.trace(other_robot.global_transform, obstacles, angle, mount, rotation, maximum)
-		var distance: float = hit.distance
-		other_rolling_distances.append(distance if distance >= minimum and distance <= maximum else 0.0)
+		var distance := sample_lidar_ray(other_robot.global_transform, obstacles, angle, mount, rotation, minimum, maximum, other_lidar_rng, other_lidar_parameters)
+		other_rolling_distances.append(distance)
 		other_rolling_times.append(time)
 	if other_rolling_distances.size() >= count:
 		var offsets: Array[float] = []
@@ -1546,12 +1581,18 @@ func acquire_other_lidar(time: float) -> void:
 		for i in range(count):
 			offsets.append(other_rolling_times[i] - first_time)
 			valid.append(other_rolling_distances[i] > 0.0)
-		other_lidar_samples.append({"metadata": {"sensor_id": "lidar", "sequence": other_lidar_sequence, "acquisition_time_s": time, "frame_id": "lidar", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "scan_id": other_lidar_sequence, "start_time_s": first_time, "end_time_s": time, "distances_m": Array(other_rolling_distances), "angle_min_rad": 0.0, "angle_increment_rad": -TAU / count, "point_time_offsets_s": offsets, "min_range_m": minimum, "max_range_m": maximum, "valid_points": valid, "intensity": null})
-		if other_lidar_samples.size() > LIDAR_QUEUE_LIMIT: other_lidar_samples.pop_front()
+		var scan := {"metadata": {"sensor_id": "lidar", "sequence": other_lidar_sequence, "acquisition_time_s": time, "frame_id": "lidar", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "scan_id": other_lidar_sequence, "start_time_s": first_time, "end_time_s": time, "distances_m": Array(other_rolling_distances), "angle_min_rad": 0.0, "angle_increment_rad": -TAU / count, "point_time_offsets_s": offsets, "min_range_m": minimum, "max_range_m": maximum, "valid_points": valid, "intensity": null}
+		other_pending_lidar.append({"due": time + float(other_lidar_parameters.get("latency_s", 0.0)), "scan": scan})
 		other_lidar_sequence += 1
-		other_rolling_start += period
+		other_rolling_start += other_rolling_period
+		var variation := float(other_lidar_parameters.get("rotation_variation", 0.0))
+		other_rolling_period = (1.0 / other_lidar_hz) / maxf(0.1, 1.0 + other_lidar_rng.randf_range(-variation, variation))
+		other_rolling_count = maxi(1, roundi(float(other_lidar_parameters.get("measurement_hz", 4500.0)) * other_rolling_period))
 		other_rolling_distances = PackedFloat32Array()
 		other_rolling_times = []
+	while not other_pending_lidar.is_empty() and other_pending_lidar[0].due <= time:
+		other_lidar_samples.append(other_pending_lidar.pop_front().scan)
+		if other_lidar_samples.size() > LIDAR_QUEUE_LIMIT: other_lidar_samples.pop_front()
 
 
 func drive_other_robot(delta: float) -> void:
@@ -1563,39 +1604,7 @@ func drive_other_robot(delta: float) -> void:
 	if sensor_mode:
 		update_wheel_surfaces(other_robot, other_drivetrain)
 		command = other_drivetrain.advance(speeds, delta, wheel_radius, wheel_half_track + wheel_half_wheelbase, is_instance_valid(other_gripper.held))
-	var body := other_robot as CharacterBody3D
-	var start_position := body.global_position
-	# Refuse rotation if any chassis/gripper collision shape would overlap.
-	var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.exclude = [body.get_rid()]
-	if other_gripper.held:
-		query.exclude.append(other_gripper.held.get_rid())
-	query.collision_mask = body.collision_mask
-	var clear := true
-	for child in body.get_children():
-		if child is CollisionShape3D and not child.disabled:
-			query.shape = child.shape
-			query.transform = candidate * child.transform
-			if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
-				clear = false
-				break
-	if clear and (not other_gripper.held or other_gripper.payload_clear(candidate * other_gripper.held_relative)):
-		body.global_transform = candidate
-	var motion := (body.global_basis.x * command.x - body.global_basis.z * command.y) * delta
-	if other_gripper.held:
-		var payload_target := body.global_transform * other_gripper.held_relative
-		payload_target.origin += motion
-		if not other_gripper.payload_clear(payload_target):
-			motion = Vector3.ZERO
-	var collision := body.move_and_collide(motion, true)
-	body.position += motion if collision == null else collision.get_travel().limit_length(motion.length())
-	body.position.y = 0.0
-	if sensor_mode:
-		var intended_distance := motion.length()
-		var progress := (body.global_position - start_position).dot(motion) / (intended_distance * intended_distance) if intended_distance > 0.000001 else 1.0
-		var obstruction := (intended_distance > 0.000001 and progress < float(other_drivetrain.config.get("collision_blocked_fraction", 0.5))) or (not clear and intended_distance <= 0.000001)
-		other_drivetrain.resolve_obstruction(obstruction, delta)
+	move_robot_body(other_robot as CharacterBody3D, other_gripper, other_drivetrain, command, delta)
 	for i in range(4):
 		other_encoder_angles[i] += (other_drivetrain.actual[i] if sensor_mode else speeds[i]) * delta
 
