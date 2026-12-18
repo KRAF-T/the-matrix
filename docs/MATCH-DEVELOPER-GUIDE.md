@@ -1,0 +1,97 @@
+# Match developer guide (experimental, incomplete)
+
+This guide describes the dual-mode interfaces currently implemented on this
+draft branch. The simulator is not competition-ready. Local endpoints are not
+authenticated, dual lossless recording is disabled, only the onboard camera is
+exposed to each controller, and the complete two-robot recording and replay
+workflow is not implemented. See [status and limitations](dual-robot-match-status.md).
+The SDK is not a physical hardware driver; validate hardware calibration,
+actuator feedback and safety separately.
+
+## Start a match
+
+Install Godot 4 and Python 3.10 or later. The starter and SDK use Python's
+standard library; other existing perception examples need NumPy and OpenCV
+with ArUco support. From the repository root, start the simulator:
+
+```sh
+godot --path . -- --sensor-foundations --dual-robot --clean
+```
+
+In two more terminals, run the same program for each side:
+
+```sh
+python3 -m examples.match_starter.main --team yellow
+python3 -m examples.match_starter.main --team blue
+```
+
+The simulator listens on loopback. Yellow uses command port 8766 and camera
+port 8765; blue uses 8767 and 8768. `--command-port=N` and `--stream-port=N`
+on Godot select the yellow ports; blue uses command +1 and stream +3. Pass the
+matching ports to each starter. An unavailable port causes Godot to exit.
+Both controllers must call `ready()`; the clock is frozen until both do. If a
+controller disconnects before the start, its readiness is cleared. A running
+controller disconnect clears its own drive request. There is currently no
+reconnection supervisor or wall-clock match timeout. Restart Godot for a new
+session. Only use trusted local processes: a process can connect to either
+unoccupied port.
+
+## Sensor and actuator basics
+
+Defaults in `sensor_config.json` are simulator assumptions, not validated
+hardware measurements: wheel radius 0.042 m, half-track 0.1215 m, half-wheelbase
+0.092 m, 1024 encoder ticks per revolution, 100 Hz encoders and IMU, and 10 Hz
+progressive LiDAR with 4500 points/s, 0.02–12 m configured range, mounted at
+0.39 m. Default encoder order is front-left, rear-left, front-right, rear-right;
+use each sample's `wheel_ids`, since configuration can change the order.
+The IMU reports angular velocity in rad/s and specific force in m/s². Camera
+`robot` defaults to 640×360 at 30 Hz; calibration provides dimensions,
+intrinsic matrix, distortion, and parent-from-optical transform. The repository
+also defines a provisional 4624×3472, 10 Hz Hawkeye reference profile, but
+configurable dual mast cameras are not implemented. The simulator's gripper
+provides `open`, `close`, `lift`, and `level1` through `level3`; `status()`
+returns simulated height, target height, state, and holding indication.
+
+## Coordinates
+
+World uses a right-handed frame with +X along Godot −Z, +Y along Godot −X,
+and +Z up. Robot base uses +X forward, +Y left, +Z up. Positive yaw rotates
+counterclockwise about +Z. Camera optical coordinates are +X right, +Y down,
++Z forward; use the camera calibration for its full mounting transform. The
+team frame for yellow equals world; blue rotates 180° about +Z. It is not a
+reflection. For example blue team point `(0.5, 0.2, 0)` maps to world
+`(-0.5, -0.2, 0)`, and team heading zero maps to world heading π. Use
+`team_to_world`, `world_to_team`, `team_yaw_to_world`, and `world_yaw_to_team`
+from `match_sdk`; points are metres and yaw is radians.
+
+## Experimental SDK reference
+
+`MatchRobot(team, *, host='127.0.0.1', command_port=None, camera_port=None, timeout=5.0)`
+connects and loads calibration. Team is `yellow` or `blue`; camera transport
+currently accepts only loopback. Socket failures raise `OSError` or
+`ConnectionError`; invalid arguments raise `ValueError` and simulator errors
+raise `RuntimeError`. Use it as a context manager for stop and cleanup.
+
+- `inventory() -> dict`: configured camera IDs and enabled LiDAR, IMU and encoder flags.
+- `camera_calibrations` and `session_id`: camera calibration dictionary and current source session string.
+- `ready() -> dict`: signal readiness. `wait_started(timeout=30.0, poll_interval=0.05) -> dict` uses wall-clock seconds and raises `TimeoutError` if the other side does not become ready.
+- `status() -> dict`: simulation `time` in seconds, `started`, `ended`, own `ready`, and own `gripper` feedback.
+- `drive(forward=0.0, right=0.0, turn=0.0) -> None`: finite normalized chassis velocity requests in `[-1, 1]`; refresh within 0.5 simulated seconds. This is not direct wheel, motor or PWM control.
+- `stop() -> dict`: clear this robot's drive request.
+- `gripper(command) -> dict`: issue one of the gripper commands above during an active match.
+- `measurements() -> iterator`: a single-consumer stream of `CameraFrame`, `LidarScan`, `ImuSample`, and `WheelEncoderSample` contracts from `sensor_foundations.contracts`. Each has `metadata` with sequence, sensor ID, acquisition time and frame ID. Times use the simulation clock; delivery can be delayed or dropped, so check age and sequence gaps. The camera receiver uses a bounded queue and exposes its dropped packet count as `robot.source.dropped_packets`.
+- `close() -> None`: stop receiving and attempt to stop the robot; also called on context-manager exit.
+
+`examples/match_starter/main.py` is an executable finite-state starting point.
+The SDK does not yet provide every required calibration, a complete inventory,
+independently configured sensors, full measurement ownership identities, or a
+complete suite of perception tutorials. Camera and LiDAR acquisition can be
+unavailable in headless mode; stop safely if the measurements needed by your
+strategy are stale. Ground truth is for evaluation and must not be used by a
+match controller.
+
+Existing single-robot session recordings can be inspected with
+`python3 sensor_session.py inspect SESSION` and replayed with
+`ReplaySensorSource` from `sensor_foundations.recording`. This is not a complete
+or lossless dual-match recorder. Follow the existing `README.md` for legacy
+single-robot modes, logging, and sensor tools.
