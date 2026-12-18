@@ -2,6 +2,8 @@ extends Node3D
 
 const MAT_TEXTURE = preload("res://assets/tapis-eurobot-2027.png")
 const STONE_TAG = preload("res://assets/tag-pierre.png")
+const ROBOT_TAG_BLUE = preload("res://assets/tag-robot-1.png")
+const ROBOT_TAG_YELLOW = preload("res://assets/tag-robot-6.png")
 const CameraStream = preload("res://camera_stream.gd")
 const Lidar = preload("res://lidar.gd")
 const LidarView = preload("res://lidar_view.gd")
@@ -651,6 +653,20 @@ func build_mast(parent: Node3D, register_obstacle: bool) -> void:
 	lidar_visual.height = 0.0126
 	box(parent, Vector3(0.03859, 0.0207, 0.03859), Vector3(0, 0.37465, 0), material(Color("#373f48")))
 	mesh_at(parent, lidar_visual, Vector3(0, 0.3913, 0), material(Color("#de5b46")))
+	# Organizer identification plate: 100 mm square, 20 mm thick, with a
+	# 70 mm ArUco and a 10 mm white margin inside the 5 mm team border.
+	var team_color := Color("#3688ca") if register_obstacle else Color("#ffb832")
+	var plate := box(parent, Vector3(0.100, 0.020, 0.100), Vector3(0, 0.440, 0), material(team_color))
+	plate.name = "RobotIdentificationPlate"
+	box(parent, Vector3(0.090, 0.0002, 0.090), Vector3(0, 0.4501, 0), material(Color.WHITE))
+	var tag_material := material(Color.WHITE)
+	tag_material.albedo_texture = ROBOT_TAG_BLUE if register_obstacle else ROBOT_TAG_YELLOW
+	tag_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	var tag_mesh := QuadMesh.new()
+	tag_mesh.size = Vector2(0.070, 0.070)
+	var tag := mesh_at(parent, tag_mesh, Vector3(0, 0.4503, 0), tag_material)
+	tag.name = "RobotAruco"
+	tag.rotation.x = -PI / 2.0
 
 
 func build_other_robot() -> void:

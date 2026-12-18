@@ -8,6 +8,8 @@ Ouvrir `project.godot` dans Godot 4 et appuyer sur **F6 depuis main.tscn** ou **
 
 Le robot est un assemblage de boîtes et de roues. Son enveloppe fait **280 × 300 mm au sol**, soit **1 160 mm de périmètre**, et **240 mm de haut**, caméra comprise. Le règlement général Senior indique **1 200 mm au départ** et **350 mm de hauteur** pour le gabarit usuel. La trajectoire et la rotation des roues sont pilotées par script. Le trajet automatique reste un déplacement scripté.
 
+Chaque robot porte sur son mât un marqueur d'identification : plaque de 100 × 100 × 20 mm, tag ArUco 4×4 de 70 mm, marge blanche de 10 mm et bord aux couleurs de l'équipe de 5 mm. Les identifiants simulés sont 6 pour le robot jaune et 1 pour le robot bleu ; leur attribution réelle dépend de l'organisateur. La plaque est visuelle et ne modifie pas les collisions.
+
 La surface utile de la table mesure **3 × 2 m**. Les bordures extérieures mesurent **70 × 22 mm**. Les 30 pierres sont des boîtes de **320 × 110 × 110 mm** regroupées en dix piles. Les centres des piles sont estimés à partir de la grille de la figure 8. Les positions des caméras sont des poses de démonstration.
 
 ## Collisions physiques
