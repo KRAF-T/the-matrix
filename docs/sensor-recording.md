@@ -18,6 +18,14 @@ the camera receiver uses a bounded blocking queue, propagating backpressure over
 TCP. This can make simulation slower than wall time. Live perception retains
 its bounded drop-oldest policy. Non-camera source queues remain bounded, and
 any loss or disconnect must still be detected by the completion checks below.
+Recording mode uses a 30-second monotonic wall-clock deadline while waiting for
+the first camera connection or a capture and its delivery. A camera disconnect,
+empty image/failed JPEG or deadline expiry aborts the recording, stops drive and
+leaves physics frozen. Status exposes `recording_state` and `recording_error`;
+the recorder reports the failure and leaves its session incomplete. Loss of the
+command client also aborts an active recording. Restart Godot to reset an
+aborted or finalized session. A synchronous renderer or operating-system call
+that itself never returns cannot be preempted by this in-process watchdog.
 At the requested simulation time, the recorder sends `recording_barrier`. Godot
 freezes physics on its main thread and returns the session identity and final
 scheduled count for each enabled sensor. It flushes acquired LiDAR, IMU and
@@ -36,8 +44,7 @@ cannot prevent, including non-camera queue overflow.
 The barrier freezes the simulator; start a fresh instance for another recording.
 
 The scheduled counts cover the complete match from sequence zero. They do not
-prove that a simulated rendering operation succeeded; a failed rendering or
-transport delivery manifests as a count/sequence mismatch. This is a simulator
+prove that a rendered image has the intended content. This is a simulator
 protocol, not a guarantee for future hardware sources. Clock synchronization and
 sensor-level invalidity remain represented by the underlying contracts.
 

@@ -21,6 +21,8 @@ func _process(_delta: float) -> void:
 		return
 	if client.poll() != OK or client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		arena.remote_drive = Vector3.ZERO
+		if arena.recording_state == "active":
+			arena.abort_recording("command client disconnected")
 		client = null
 		buffer.clear()
 		return
@@ -53,7 +55,7 @@ func handle(line: String) -> void:
 		var command: Dictionary = parsed
 		match str(command.get("action", "")):
 			"start":
-				if not arena.match_started and not arena.match_ended:
+				if not arena.match_started and not arena.match_ended and arena.recording_state != "aborted" and arena.recording_state != "finalizing":
 					arena.match_started = true
 					if arena.evaluation_enabled:
 						arena.evaluation_events.append({"type": "match_started", "time_s": arena.simulation_time})
@@ -65,14 +67,14 @@ func handle(line: String) -> void:
 				var turn: Variant = command.get("turn")
 				if not is_number(forward) or not is_number(right) or not is_number(turn):
 					error = "vitesses invalides"
-				elif not arena.match_started or arena.match_ended:
+				elif not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
 					error = "match inactif"
 				else:
 					arena.remote_drive = Vector3(clampf(float(right), -1, 1),
 						clampf(float(forward), -1, 1), clampf(float(turn), -1, 1))
 					arena.remote_deadline = (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
 			"gripper":
-				if not arena.match_started or arena.match_ended:
+				if not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
 					error = "match inactif"
 				else:
 					match str(command.get("command", "")):
@@ -87,12 +89,12 @@ func handle(line: String) -> void:
 				arena.remote_drive = Vector3.ZERO
 				arena.remote_deadline = 0.0
 			"recording_mode":
-				if not arena.sensor_mode or arena.match_started:
+				if not arena.sensor_mode or arena.stream == null or arena.stream.peer != null or arena.match_started or arena.recording_state != "inactive":
 					error = "recording mode unavailable"
 				else:
 					arena.enable_lossless_recording()
 			"recording_barrier":
-				if not arena.sensor_mode or not arena.match_started:
+				if not arena.sensor_mode or not arena.match_started or arena.recording_state != "active":
 					error = "recording barrier unavailable"
 			"status", "clock_sync":
 				pass
@@ -115,6 +117,8 @@ func handle(line: String) -> void:
 		"time": arena.simulation_time,
 		"started": arena.match_started,
 		"ended": arena.match_ended,
+		"recording_state": arena.recording_state,
+		"recording_error": arena.recording_error,
 		"odometry": {
 			"x": arena.robot.global_position.x,
 			"z": arena.robot.global_position.z,
