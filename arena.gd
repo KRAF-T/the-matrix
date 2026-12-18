@@ -230,13 +230,13 @@ func _ready() -> void:
 			return
 		for camera_id in ["central", "lateral", "robot"]:
 			var overrides: Dictionary = camera_settings.get(camera_id, {})
-			var profiles: Dictionary = settings.get("camera_profiles", {})
-			var profile_name := str(overrides.get("profile", "hawkeye_reference" if camera_id == mast_id else ""))
-			if not profile_name.is_empty() and not profiles.has(profile_name):
+			var camera_profiles: Dictionary = settings.get("camera_profiles", {})
+			var camera_profile_name := str(overrides.get("profile", "hawkeye_reference" if camera_id == mast_id else ""))
+			if not camera_profile_name.is_empty() and not camera_profiles.has(camera_profile_name):
 				push_error("Unknown camera profile for " + camera_id)
 				get_tree().quit(1)
 				return
-			var entry: Dictionary = profiles.get(profile_name, {}).duplicate(true)
+			var entry: Dictionary = camera_profiles.get(camera_profile_name, {}).duplicate(true)
 			entry.merge(overrides, true)
 			var dimensions: Variant = entry.get("resolution_px", [camera_resolution.x, camera_resolution.y])
 			var default_fov: float = [76.0, 73.0, 66.0][["central", "lateral", "robot"].find(camera_id)]
