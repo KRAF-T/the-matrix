@@ -5,18 +5,29 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LEGACY_PHYSICS = {'collisions', 'gripper', 'gripper_border', 'gripper_collision',
+LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_border', 'gripper_collision',
                   'gripper_geometry', 'match_controls', 'match_zone', 'mecanum', 'opponent_collision'}
-GRAPHICAL = {'camera_effects_render', 'camera_scene_motion'}
-FIXTURES = {'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',
+GRAPHICAL = {'camera_effects_render', 'camera_scene_motion', 'lossless_camera_smoke'}
+FIXTURES = {'lossless_camera_smoke': 'lossless-cameras.json', 'dual_camera_geometry': 'dual-dynamics.json', 'dual_dynamics_config': 'dual-dynamics.json', 'dual_lidar_config': 'dual-lidar.json', 'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',
             'camera_degradation': 'camera-degradation.json', 'camera_effects_config': 'camera-effects.json',
             'camera_profile_config': 'camera-profile-test.json'}
 
 
-def unused_port():
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
-        return sock.getsockname()[1]
+def unused_port_pair(offset):
+    # Dual mode also binds the adjacent command port and stream port + 3.
+    for _ in range(100):
+        with socket.socket() as first:
+            first.bind(('127.0.0.1', 0))
+            port = first.getsockname()[1]
+            if port + offset > 65535:
+                continue
+            try:
+                with socket.socket() as second:
+                    second.bind(('127.0.0.1', port + offset))
+                    return port
+            except OSError:
+                continue
+    raise RuntimeError('unable to find a free port pair')
 
 
 def main():
@@ -24,8 +35,24 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for script in sorted((ROOT / 'tests').glob('*.gd')):
             name = script.stem
+            command_port = unused_port_pair(1)
+            stream_port = unused_port_pair(3)
+            while (stream_port in (command_port, command_port + 1)
+                   or stream_port + 3 in (command_port, command_port + 1)
+                   or command_port == 65535 or stream_port > 65532):
+                command_port, stream_port = unused_port_pair(1), unused_port_pair(3)
             flags = ['--physics'] if name in LEGACY_PHYSICS else ['--sensor-foundations', '--clean',
-                f'--command-port={unused_port()}', f'--stream-port={unused_port()}']
+                f'--command-port={command_port}', f'--stream-port={stream_port}']
+            if name == 'dual_idle':
+                flags.append('--dual-idle')
+            if name == 'lossless_camera_smoke':
+                supervisor_port = unused_port_pair(1)
+                while supervisor_port in (command_port, command_port + 1, stream_port, stream_port + 3):
+                    supervisor_port = unused_port_pair(1)
+                flags.extend(['--dual-robot', '--lossless-cameras',
+                              f'--supervisor-port={supervisor_port}', '--supervisor-nonce=regression'])
+            if name in ('dual_robot_controls', 'dual_dynamics', 'dual_sensor_effects', 'dual_lidar_fidelity', 'dual_lidar_config', 'dual_collisions', 'dual_dynamics_config', 'dual_camera_geometry'):
+                flags.append('--dual-robot')
             if name in ('camera_truth', 'sensor_combined_integration'):
                 flags.append('--evaluation')
             if name == 'camera_truth':

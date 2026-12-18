@@ -11,6 +11,10 @@ const READOUT_S := 0.020
 
 var server := TCPServer.new()
 var peer: StreamPeerTCP
+var auth_token := ""
+var authenticated := false
+var auth_buffer := PackedByteArray()
+var auth_deadline_us := 0
 var viewports: Array[SubViewport] = []
 var capture_cameras: Array[Camera3D] = []
 var sources: Array[Camera3D] = []
@@ -41,8 +45,18 @@ var delivered_sequence := -1
 var capture_sequences := {}
 var stream_camera_ids: Array = []
 var session_id := ""
+var match_session_id := ""
+var owner_id := ""
+# Shared camera fan-out uses one bounded latest-packet slot per subscriber.
+var shared_target: Node
+var shared_pending := PackedByteArray()
+var shared_overwrites := 0
+var prefer_shared := false
 var camera_settings: Dictionary = {}
 var camera_truth_callback := Callable()
+var observation_camera_callback := Callable()
+var observation_camera_finished := Callable()
+var observation_camera_failure := Callable()
 var physical_outputs: Array = []
 var physical_materials: Array = []
 var history_textures: Array = []
@@ -55,7 +69,7 @@ var effect_phase := 0
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
-		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}, truth_callback := Callable()) -> Error:
+		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}, truth_callback := Callable(), match_session := "", owner := "", token := "") -> Error:
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
@@ -65,6 +79,9 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 	physics_capture = scheduled_capture
 	stream_camera_ids = camera_ids if not camera_ids.is_empty() else ["central", "lateral", "robot"]
 	session_id = session
+	match_session_id = match_session
+	owner_id = owner
+	auth_token = token
 	sources = source_cameras
 	seek = set_simulation_time
 	get_lidar = lidar_callback
@@ -211,6 +228,9 @@ func _process(_delta: float) -> void:
 			return
 		peer = server.take_connection()
 		peer.set_no_delay(true)
+		authenticated = auth_token.is_empty()
+		auth_buffer.clear()
+		auth_deadline_us = Time.get_ticks_usec() + 5000000
 		if lossless_recording and recording_cameras_enabled and not recording_terminal and not capturing and pending.is_empty() and latest_sequence <= delivered_sequence:
 			recording_deadline_us = 0
 			get_tree().paused = false
@@ -222,13 +242,46 @@ func _process(_delta: float) -> void:
 	if peer.poll() != OK or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		disconnect_client()
 		return
+	if not authenticated:
+		if Time.get_ticks_usec() >= auth_deadline_us:
+			disconnect_client()
+			return
+		var available := peer.get_available_bytes()
+		if available > 4096 - auth_buffer.size():
+			disconnect_client()
+			return
+		if available > 0:
+			var result := peer.get_data(available)
+			if result[0] != OK:
+				disconnect_client()
+				return
+			auth_buffer.append_array(result[1])
+			if auth_buffer.size() > 4096:
+				disconnect_client()
+				return
+			var newline := auth_buffer.find(10)
+			if newline >= 0:
+				var request: Variant = JSON.parse_string(auth_buffer.slice(0, newline).get_string_from_utf8())
+				if newline != auth_buffer.size() - 1 or not request is Dictionary or request.get("action") != "authenticate" or request.get("token") != auth_token:
+					disconnect_client()
+					return
+				authenticated = true
+				auth_buffer.clear()
+		return
 	if not pending.is_empty():
 		send_pending()
 		return
 	if physics_capture:
-		if latest_sequence > delivered_sequence and not latest_packet.is_empty():
+		var private_ready := latest_sequence > delivered_sequence and not latest_packet.is_empty()
+		if not shared_pending.is_empty() and (prefer_shared or not private_ready):
+			pending = shared_pending
+			shared_pending = PackedByteArray()
+			prefer_shared = false
+			send_pending()
+		elif private_ready:
 			pending = latest_packet
 			delivered_sequence = latest_sequence
+			prefer_shared = true
 			send_pending()
 		return
 	var now := Time.get_ticks_usec()
@@ -387,6 +440,8 @@ func collect_versioned_frame() -> void:
 		var jpeg := encode_camera(output, id)
 		if jpeg.is_empty():
 			push_error("Échec du rendu d'une caméra.")
+			if observation_camera_failure.is_valid():
+				observation_camera_failure.call("camera JPEG encoding failed")
 			if lossless_recording:
 				abort_recording("camera JPEG encoding failed")
 			return
@@ -397,6 +452,17 @@ func collect_versioned_frame() -> void:
 			"schema_version": 1, "session_id": session_id,
 			"calibration_id": "sim_%s_%dx%d_v1%s" % [id, output.size.x, output.size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
 			"width": output.size.x, "height": output.size.y, "payload_size": jpeg.size()})
+	if not match_session_id.is_empty():
+		for descriptor in descriptors:
+			descriptor["match_session_id"] = match_session_id
+			descriptor["owner_id"] = "shared" if descriptor.sensor_id == "central" and shared_target != null else owner_id
+	if observation_camera_callback.is_valid():
+		for i in range(descriptors.size()):
+			observation_camera_callback.call(descriptors[i], payloads[i])
+	if shared_target != null:
+		for i in range(descriptors.size()):
+			if descriptors[i].sensor_id == "central":
+				shared_target.accept_shared_camera(descriptors[i], payloads[i])
 	var scan: Dictionary = captured_lidar
 	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": frame_id,
 		"acquisition_time_s": capture_time, "acquisition_monotonic_us": capture_monotonic_us,
@@ -411,6 +477,28 @@ func collect_versioned_frame() -> void:
 		packet.put_data(jpeg)
 	latest_packet = packet.data_array
 	latest_sequence = frame_id
+	if observation_camera_finished.is_valid():
+		observation_camera_finished.call()
+
+
+func accept_shared_camera(descriptor: Dictionary, jpeg: PackedByteArray) -> void:
+	# One render and JPEG encoding, independently delivered to the second owner.
+	# A slow subscriber can lose frames; overwrite count exposes that loss.
+	var item := descriptor.duplicate(true)
+	item["session_id"] = session_id
+	var envelope := {"schema_version": 1, "session_id": session_id,
+		"sequence": item.sequence, "acquisition_time_s": item.acquisition_time_s,
+		"acquisition_monotonic_us": item.acquisition_monotonic_us,
+		"cameras": [item], "lidar": {"time_s": 0.0, "monotonic_us": 0, "distances": []}}
+	var bytes := JSON.stringify(envelope).to_utf8_buffer()
+	var packet := StreamPeerBuffer.new()
+	packet.put_data("EVT5".to_ascii_buffer())
+	packet.put_u32(bytes.size())
+	packet.put_data(bytes)
+	packet.put_data(jpeg)
+	if not shared_pending.is_empty():
+		shared_overwrites += 1
+	shared_pending = packet.data_array
 
 
 func send_pending() -> void:
@@ -440,7 +528,10 @@ func disconnect_client() -> void:
 	peer = null
 	pending.clear()
 	sent = 0
-	capturing = false
+	# The controller's viewing socket is independent of the authoritative
+	# recording capture; preserve any in-flight rendering on disconnect.
+	if not observation_camera_callback.is_valid():
+		capturing = false
 
 
 func abort_recording(reason: String) -> void:

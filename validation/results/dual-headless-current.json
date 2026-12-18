@@ -1,0 +1,34 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.12.13",
+  "mode": "headless, dual, unrecorded, fixed-fps 120, idle controllers",
+  "simulated_s": 100.0,
+  "wall_s": 53.110747417085804,
+  "simulated_seconds_per_wall_second": 1.8828580817115343,
+  "peak_sampled_rss_kib": 171984,
+  "mean_sampled_cpu_percent": 102.35023474178404,
+  "sensors": {
+    "yellow": {
+      "counts": {
+        "wheel_encoders": 10000,
+        "imu": 10000,
+        "lidar": 1000
+      },
+      "missing_sequences_observed": {}
+    },
+    "blue": {
+      "counts": {
+        "wheel_encoders": 10000,
+        "imu": 10000,
+        "lidar": 1000
+      },
+      "missing_sequences_observed": {}
+    }
+  },
+  "limitations": [
+    "No camera frames in headless mode",
+    "No recording",
+    "CPU and RSS are sampled process statistics, not system totals",
+    "Final unobserved gaps are not detectable without a completion barrier"
+  ]
+}

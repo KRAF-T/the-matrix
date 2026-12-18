@@ -1,0 +1,17 @@
+{
+  "mode": "graphical dual lossless",
+  "profile": "five cameras, 1920x1440, 2 Hz each",
+  "simulated_s": 100,
+  "wall_s": 98.72458083298989,
+  "database_bytes": 263258112,
+  "camera_frames": 1000,
+  "jpeg_bytes": 209881662,
+  "measurement_count": 43000,
+  "validation_errors": [],
+  "limitations": [
+    "single run",
+    "reduced camera resolution and rate",
+    "CPU and peak memory not measured",
+    "sensor latency up to 0.9 s"
+  ]
+}

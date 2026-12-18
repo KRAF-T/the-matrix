@@ -1,0 +1,11 @@
+{
+  "mode": "dual",
+  "yellow": ["python3", "-m", "examples.match_starter.main"],
+  "blue": ["python3", "-m", "examples.match_starter.main"],
+  "command_port": 8766,
+  "camera_port": 8765,
+  "supervisor_port": 8770,
+  "headless": false,
+  "startup_timeout_wall_s": 30,
+  "match_timeout_wall_s": 300
+}

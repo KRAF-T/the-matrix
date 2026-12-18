@@ -1,0 +1,269 @@
+"""Launch and monitor one isolated simulator process and its controllers.
+
+Controller commands are JSON arrays of arguments; no shell is used. Each child
+gets MATRIX_TEAM, MATRIX_COMMAND_PORT and MATRIX_CAMERA_PORT in its environment.
+Only trusted local programs are supported; team tokens do not provide OS isolation.
+"""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+from sensor_foundations.contracts import CameraCalibration, CameraFrame, ImuSample, LidarScan, WheelEncoderSample, from_json
+from sensor_foundations.match_recording import MatchSessionRecorder
+import signal
+import secrets
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+
+
+def _command(value):
+    if not isinstance(value, list) or not value or any(not isinstance(item, str) or not item for item in value):
+        raise ValueError('controller command must be a nonempty JSON array of nonempty strings')
+    return value
+
+
+def _positive(value, name):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise ValueError(name + ' must be a positive finite number')
+    return float(value)
+
+
+def _port(value, name, maximum):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
+        raise ValueError(name + ' is invalid')
+    return value
+
+
+def _stop(process):
+    if process is None or process.poll() is not None:
+        return
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=3)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=3)
+
+
+def run(config):
+    mode = config.get('mode', 'dual')
+    if mode not in ('dual', 'idle', 'scripted'):
+        raise ValueError('mode must be dual, idle or scripted')
+    yellow = _command(config.get('yellow'))
+    blue = _command(config.get('blue')) if mode == 'dual' else None
+    command_port = _port(config.get('command_port', 8766), 'command_port', 65534)
+    camera_port = _port(config.get('camera_port', 8765), 'camera_port', 65532)
+    supervisor_port = _port(config.get('supervisor_port', 8770), 'supervisor_port', 65535)
+    used = [command_port, camera_port, supervisor_port]
+    if mode == 'dual':
+        used += [command_port + 1, camera_port + 3]
+    if len(used) != len(set(used)):
+        raise ValueError('configured endpoints overlap')
+    startup_timeout = _positive(config.get('startup_timeout_wall_s', 30), 'startup timeout')
+    match_timeout = _positive(config.get('match_timeout_wall_s', 300), 'match timeout')
+    godot = config.get('godot', 'godot')
+    if not isinstance(godot, str) or not godot:
+        raise ValueError('invalid Godot executable')
+    observation_path = config.get('observation_path')
+    lossless_nonvisual = config.get('lossless_nonvisual', False)
+    if not isinstance(lossless_nonvisual, bool) or (lossless_nonvisual and observation_path is None):
+        raise ValueError('lossless_nonvisual requires an observation path')
+    lossless_cameras = config.get('lossless_cameras', False)
+    if not isinstance(lossless_cameras, bool) or (lossless_cameras and (observation_path is None or lossless_nonvisual)):
+        raise ValueError('lossless_cameras requires an observation path and excludes lossless_nonvisual')
+    if observation_path is not None and (not isinstance(observation_path, str) or not observation_path or mode != 'dual'):
+        raise ValueError('observation_path requires dual mode and a new directory')
+    sensor_config = config.get('sensor_config')
+    if sensor_config is not None and (not isinstance(sensor_config, str) or not sensor_config):
+        raise ValueError('invalid sensor configuration path')
+    nonce = secrets.token_hex(16)
+    use_auth = config.get('controller_auth', True)
+    if not isinstance(use_auth, bool):
+        raise ValueError('controller_auth must be true or false')
+    tokens = {team: secrets.token_hex(32) for team in ('yellow', 'blue')} if use_auth else {}
+    fixed_fps = config.get('fixed_fps')
+    if fixed_fps is not None:
+        _port(fixed_fps, 'fixed_fps', 1000)
+    args = [godot]
+    if fixed_fps is not None:
+        args.extend(['--fixed-fps', str(fixed_fps)])
+    if config.get('headless', True):
+        args.append('--headless')
+    args.extend(['--path', str(ROOT), '--', '--sensor-foundations', '--clean',
+                 f'--command-port={command_port}', f'--stream-port={camera_port}',
+                 f'--supervisor-port={supervisor_port}', f'--supervisor-nonce={nonce}'])
+    if use_auth:
+        args.append('--controller-auth')
+    if observation_path is not None:
+        args.append('--lossless-cameras' if lossless_cameras else ('--lossless-observe' if lossless_nonvisual else '--observe-dual'))
+    if sensor_config:
+        args.append('--sensor-config=' + sensor_config)
+    if mode == 'dual':
+        args.append('--dual-robot')
+    elif mode == 'idle':
+        args.append('--dual-idle')
+    processes = []
+    sock = None
+    stream = None
+    observer = None
+    observer_drops = 0
+    try:
+        simulator_env = os.environ.copy()
+        simulator_env.pop('MATRIX_ROBOT_TOKEN', None)
+        simulator_env.pop('MATRIX_YELLOW_TOKEN', None)
+        simulator_env.pop('MATRIX_BLUE_TOKEN', None)
+        if use_auth:
+            simulator_env.update(MATRIX_YELLOW_TOKEN=tokens['yellow'], MATRIX_BLUE_TOKEN=tokens['blue'])
+        simulator = subprocess.Popen(args, cwd=ROOT, env=simulator_env, start_new_session=True)
+        processes.append(simulator)
+        deadline = time.monotonic() + startup_timeout
+        while True:
+            if simulator.poll() is not None:
+                raise RuntimeError(f'simulator exited during startup ({simulator.returncode})')
+            try:
+                sock = socket.create_connection(('127.0.0.1', supervisor_port), timeout=.5)
+                sock.settimeout(35 if lossless_nonvisual or lossless_cameras else 2)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('simulator did not open supervisor endpoint')
+                time.sleep(.05)
+        stream = sock.makefile('rb')
+
+        def request(action):
+            sock.sendall((json.dumps({'action': action, 'nonce': nonce}) + '\n').encode())
+            line = stream.readline(16_000_001)
+            if not line or len(line) > 16_000_000 or not line.endswith(b'\n'):
+                raise ConnectionError('invalid supervisor response')
+            state = json.loads(line)
+            if not state.get('ok'):
+                raise ValueError('supervisor rejected ' + action)
+            return state
+
+        def read_status():
+            state = request('status')
+            if state.get('lifecycle') not in ('waiting', 'running', 'ended'):
+                raise ValueError('invalid supervisor status')
+            return state
+
+        # Confirm the listening endpoint belongs to the process just spawned
+        # before starting any controller. This nonce is not an OS isolation boundary.
+        read_status()
+        if observation_path is not None:
+            info = request('observation_info')
+            calibrations = {owner: {sensor: from_json(CameraCalibration, json.dumps(calibration))
+                                    for sensor, calibration in cameras.items()}
+                            for owner, cameras in info.get('calibrations', {}).items()}
+            observer = MatchSessionRecorder(observation_path, match_session_id=info['session_id'],
+                                            source_sessions=info['source_sessions'],
+                                            configuration=info['configuration'], calibrations=calibrations)
+
+        def drain_observations(*, drain_all=False):
+            nonlocal observer_drops
+            if observer is None:
+                return
+            types = {'imu': ImuSample, 'lidar': LidarScan, 'wheel_encoders': WheelEncoderSample}
+            batches = 0
+            while True:
+                batch = request('observations')
+                batches += 1
+                observer_drops = max(observer_drops, batch['drops'])
+                if batch.get('observation_error'):
+                    raise RuntimeError('observation failed: ' + batch['observation_error'])
+                for item in batch['items']:
+                    if item['kind'] == 'measurement':
+                        sensor = item['value']['metadata']['sensor_id']
+                        kind = CameraFrame if 'camera_id' in item['value'] else types.get(sensor)
+                        if kind is None:
+                            raise ValueError('unsupported observed sensor')
+                        observer.write(item['owner'], from_json(kind, json.dumps(item['value'])))
+                    else:
+                        observer.event(item['owner'], item['kind'], item['time'], item['value'])
+                if not batch['remaining'] or (not drain_all and batches >= 4):
+                    return
+
+        controllers = {}
+        for team, command in [('yellow', yellow), ('blue', blue)]:
+            if command is None:
+                continue
+            env = os.environ.copy()
+            for key in ('MATRIX_YELLOW_TOKEN', 'MATRIX_BLUE_TOKEN', 'MATRIX_ROBOT_TOKEN'):
+                env.pop(key, None)
+            if use_auth:
+                env['MATRIX_ROBOT_TOKEN'] = tokens[team]
+            env.update(MATRIX_TEAM=team,
+                       MATRIX_COMMAND_PORT=str(command_port + (team == 'blue')),
+                       MATRIX_CAMERA_PORT=str(camera_port + (3 if team == 'blue' else 0)))
+            controllers[team] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
+            processes.append(controllers[team])
+        started_at = None
+        last_state = None
+        while True:
+            if simulator.poll() is not None:
+                raise RuntimeError(f'simulator exited unexpectedly ({simulator.returncode})')
+            for team, process in controllers.items():
+                code = process.poll()
+                if code is not None and code != 0:
+                    raise RuntimeError(f'{team} controller exited with status {code}')
+            state = read_status()
+            drain_observations(drain_all=state['lifecycle'] == 'ended')
+            if state['lifecycle'] != last_state:
+                print(json.dumps({'event': 'lifecycle', **state}), flush=True)
+                last_state = state['lifecycle']
+            now = time.monotonic()
+            if state['lifecycle'] == 'ended':
+                if state['end_reason'] != 'duration_elapsed':
+                    raise RuntimeError('match ended: ' + state['end_reason'])
+                if lossless_nonvisual or lossless_cameras:
+                    barrier = request('observation_barrier')['barrier']
+                    expected = {(row['owner'], row['sensor']): row['count'] for row in barrier['expected']}
+                    expected_events = {(row['owner'], row['sensor']): row['count'] for row in barrier['expected_events']}
+                    complete = observer.close(expected=expected, expected_events=expected_events,
+                                              barrier_match_session_id=barrier['match_session_id'],
+                                              source_dropped=max(observer_drops, barrier['drops']))
+                    if not complete:
+                        raise RuntimeError('recording failed completion accounting')
+                return state
+            if state['lifecycle'] == 'running' and started_at is None:
+                started_at = now
+            if started_at is None and now >= deadline:
+                raise TimeoutError('controllers did not become ready before startup deadline')
+            if started_at is not None and now - started_at >= match_timeout:
+                raise TimeoutError('match exceeded wall-clock deadline')
+            time.sleep(.05)
+    finally:
+        try:
+            if observer is not None:
+                # No camera data or completion barrier: never mark complete.
+                observer.close(source_dropped=observer_drops)
+        finally:
+            if stream is not None:
+                stream.close()
+            if sock is not None:
+                sock.close()
+            for process in reversed(processes):
+                _stop(process)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('config', type=Path, help='JSON launch configuration')
+    args = parser.parse_args()
+    try:
+        run(json.loads(args.config.read_text()))
+    except (ValueError, OSError, RuntimeError, TimeoutError, json.JSONDecodeError) as exc:
+        print(f'supervisor: {type(exc).__name__}: {exc}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

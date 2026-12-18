@@ -1,0 +1,110 @@
+"""Thin robot-scoped wrapper over the existing sensor-foundations transport."""
+import math
+import time
+
+from sensor_foundations.contracts import RobotCommand
+from sensor_foundations.simulation import SimulationConnection, SimulationSensorSource
+
+
+class MatchRobot:
+    """One controller connection; use one instance per robot and process.
+
+    TCP ports are loopback-only. The supervisor enables team tokens by default;
+    direct Godot launches require --controller-auth to enable them. Tokens do
+    not isolate untrusted processes running as the same operating-system user.
+    """
+    def __init__(self, team, *, host='127.0.0.1', command_port=None,
+                 camera_port=None, timeout=5.0, token=None):
+        if team not in ('yellow', 'blue'):
+            raise ValueError('team must be yellow or blue')
+        self.team = team
+        self.connection = SimulationConnection(host=host, port=command_port or (8766 if team == 'yellow' else 8767), timeout=timeout, token=token)
+        self.source = None
+        try:
+            # Current camera receiver is loopback-only, independently of host.
+            if host != '127.0.0.1':
+                raise ValueError('camera transport currently supports loopback only')
+            self.source = SimulationSensorSource(self.connection, camera_port=camera_port or (8765 if team == 'yellow' else 8768))
+        except Exception:
+            self.connection.close()
+            raise
+        self._closed = False
+
+    @property
+    def session_id(self):
+        return self.source.session_id
+
+    @property
+    def match_session_id(self):
+        return self.connection.match_session_id
+
+    @property
+    def owner_id(self):
+        return self.connection.owner_id
+
+    @property
+    def camera_calibrations(self):
+        return dict(self.source.calibrations)
+
+    def inventory(self):
+        """Return enabled sensors and camera IDs from the active configuration."""
+        settings = self.connection.configuration['simulation']
+        return {'cameras': tuple(self.source.calibrations),
+                'lidar': bool(settings.get('lidar_enabled', True)),
+                'imu': bool(settings.get('imu_enabled', True)),
+                'wheel_encoders': bool(settings.get('encoders_enabled', True))}
+
+    def ready(self):
+        """Signal readiness; both controllers must signal before the clock runs."""
+        return self.connection.request('start')
+
+    def status(self):
+        """Get shared clock and lifecycle plus this robot's gripper feedback."""
+        return self.connection.request('status')
+
+    def wait_started(self, timeout=30.0, poll_interval=0.05):
+        """Wait using wall-clock time; raise TimeoutError if the other side is absent."""
+        if timeout <= 0 or poll_interval <= 0:
+            raise ValueError('timeouts must be positive')
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            status = self.status()
+            if status['started']:
+                return status
+            if status['ended']:
+                raise RuntimeError('match already ended')
+            time.sleep(min(poll_interval, max(0.0, deadline - time.monotonic())))
+        raise TimeoutError('other controller did not become ready')
+
+    def drive(self, forward=0.0, right=0.0, turn=0.0):
+        """Request normalized chassis motion; renew before 0.5 simulation seconds."""
+        values = (forward, right, turn)
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) and -1 <= v <= 1 for v in values):
+            raise ValueError('motion commands must be finite values in [-1, 1]')
+        self.connection.send(RobotCommand(forward=forward, right=right, turn=turn))
+
+    def stop(self):
+        return self.connection.request('stop')
+
+    def gripper(self, command):
+        if command not in ('open', 'close', 'lift', 'level1', 'level2', 'level3'):
+            raise ValueError('unknown gripper command')
+        return self.connection.request('gripper', command=command)
+
+    def measurements(self):
+        """Yield timestamped camera, LiDAR, IMU and encoder contracts once."""
+        return self.source.measurements()
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            try:
+                self.source.close()
+            finally:
+                self.connection.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

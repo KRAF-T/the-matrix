@@ -19,6 +19,22 @@ class SimulationTest(unittest.TestCase):
             source.request("status")
         self.assertIn(b'"sensor_only": true', source.socket.last)
 
+    def test_rejects_opponent_and_cross_session_samples(self):
+        from sensor_foundations.contracts import ImuSample
+        source = SimulationConnection.__new__(SimulationConnection)
+        source.match_session_id, source.owner_id, source.session_id = 'match', 'blue', 'wire-blue'
+        item = {'metadata': {'sensor_id': 'imu', 'sequence': 0, 'acquisition_time_s': 0.,
+                             'frame_id': 'imu', 'session_id': 'wire-blue',
+                             'match_session_id': 'match', 'owner_id': 'yellow'},
+                'angular_velocity_rad_s': [0, 0, 0], 'specific_force_m_s2': [0, 0, 9.8]}
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            source._decode_sample(ImuSample, item)
+        item['metadata']['owner_id'] = 'blue'
+        self.assertEqual(source._decode_sample(ImuSample, item).metadata.owner_id, 'blue')
+        item['metadata']['match_session_id'] = 'other'
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            source._decode_sample(ImuSample, item)
+
     def test_encoder_sample_decoding(self):
         source = SimulationConnection.__new__(SimulationConnection)
         source.socket = FakeSocket()

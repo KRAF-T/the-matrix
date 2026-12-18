@@ -1,0 +1,37 @@
+import math
+import unittest
+from unittest.mock import patch
+
+from match_sdk import MatchRobot, team_to_world, world_to_team, team_yaw_to_world, world_yaw_to_team
+
+
+class FramesTest(unittest.TestCase):
+    def test_roundtrip_and_handedness(self):
+        for team in ('yellow', 'blue'):
+            self.assertEqual(world_to_team(team_to_world((1, 2, 3), team), team), (1, 2, 3))
+            self.assertAlmostEqual(world_yaw_to_team(team_yaw_to_world(.7, team), team), .7)
+        x = team_to_world((1, 0, 0), 'blue')
+        y = team_to_world((0, 1, 0), 'blue')
+        self.assertEqual(x[0] * y[1] - x[1] * y[0], 1)
+        self.assertAlmostEqual(abs(team_yaw_to_world(0, 'blue')), math.pi)
+        with self.assertRaises(ValueError):
+            team_to_world((0, 0, 0), 'red')
+
+
+class ClientTest(unittest.TestCase):
+    @patch('match_sdk.client.SimulationSensorSource')
+    @patch('match_sdk.client.SimulationConnection')
+    def test_commands_and_inventory(self, connection, source):
+        connection.return_value.configuration = {'simulation': {'lidar_enabled': False}}
+        source.return_value.calibrations = {'robot': object()}
+        with MatchRobot('blue') as robot:
+            self.assertEqual(robot.inventory(), {'cameras': ('robot',), 'lidar': False, 'imu': True, 'wheel_encoders': True})
+            robot.drive(.5, -.2, .1)
+            with self.assertRaises(ValueError):
+                robot.drive(float('nan'))
+            with self.assertRaises(ValueError):
+                robot.gripper('invalid')
+            robot.ready()
+            self.assertEqual(connection.return_value.request.call_args.args[0], 'start')
+        source.return_value.close.assert_called_once()
+        connection.return_value.close.assert_called_once()
