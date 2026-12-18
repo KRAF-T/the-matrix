@@ -54,6 +54,9 @@ class DualLifecycleTest(unittest.TestCase):
         self.assertEqual(set(blue.calibrations()[1]), {'robot', 'lateral'})
         self.assertEqual(yellow.lidar_hz, 10)
         self.assertEqual(blue.lidar_hz, 5)
+        self.assertEqual(yellow.match_session_id, blue.match_session_id)
+        self.assertTrue(yellow.match_session_id)
+        self.assertEqual((yellow.owner_id, blue.owner_id), ('yellow', 'blue'))
         self.assertEqual(blue.configuration['simulation']['lidar']['distance_noise_m'], .04)
         for connection in (yellow, blue):
             for action in ('evaluation', 'camera_truth', 'recording_mode', 'recording_barrier'):

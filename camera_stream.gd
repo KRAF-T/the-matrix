@@ -41,6 +41,8 @@ var delivered_sequence := -1
 var capture_sequences := {}
 var stream_camera_ids: Array = []
 var session_id := ""
+var match_session_id := ""
+var owner_id := ""
 var camera_settings: Dictionary = {}
 var camera_truth_callback := Callable()
 var physical_outputs: Array = []
@@ -55,7 +57,7 @@ var effect_phase := 0
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 		set_simulation_time: Callable, sensor_effects: bool, lidar_callback := Callable(),
-		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}, truth_callback := Callable()) -> Error:
+		live_clock := Callable(), scheduled_capture := false, camera_ids: Array = [], session := "", resolution := Vector2i(640, 360), per_camera := {}, truth_callback := Callable(), match_session := "", owner := "") -> Error:
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
@@ -65,6 +67,8 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 	physics_capture = scheduled_capture
 	stream_camera_ids = camera_ids if not camera_ids.is_empty() else ["central", "lateral", "robot"]
 	session_id = session
+	match_session_id = match_session
+	owner_id = owner
 	sources = source_cameras
 	seek = set_simulation_time
 	get_lidar = lidar_callback
@@ -397,6 +401,10 @@ func collect_versioned_frame() -> void:
 			"schema_version": 1, "session_id": session_id,
 			"calibration_id": "sim_%s_%dx%d_v1%s" % [id, output.size.x, output.size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
 			"width": output.size.x, "height": output.size.y, "payload_size": jpeg.size()})
+	if not match_session_id.is_empty():
+		for descriptor in descriptors:
+			descriptor["match_session_id"] = match_session_id
+			descriptor["owner_id"] = owner_id
 	var scan: Dictionary = captured_lidar
 	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": frame_id,
 		"acquisition_time_s": capture_time, "acquisition_monotonic_us": capture_monotonic_us,

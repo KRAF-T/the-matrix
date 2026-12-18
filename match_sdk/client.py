@@ -34,6 +34,14 @@ class MatchRobot:
         return self.source.session_id
 
     @property
+    def match_session_id(self):
+        return self.connection.match_session_id
+
+    @property
+    def owner_id(self):
+        return self.connection.owner_id
+
+    @property
     def camera_calibrations(self):
         return dict(self.source.calibrations)
 

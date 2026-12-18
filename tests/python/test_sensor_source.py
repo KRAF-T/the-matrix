@@ -24,6 +24,24 @@ class SourceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'calibration changed'):
             list(source._decode_frame(wrong_calibration))
 
+    def test_rejects_wrong_camera_owner_and_match(self):
+        connection = FakeConnection()
+        connection.match_session_id = 'match'
+        connection.owner_id = 'blue'
+        source = SimulationSensorSource(connection)
+        camera = {'width': 640, 'height': 360, 'valid': True,
+                  'match_session_id': 'match', 'owner_id': 'yellow'}
+        frame = Frame(0, .1, {'robot': b'jpeg'}, session_id='session',
+                      calibration_ids={'robot': 'c'}, camera_metadata={'robot': camera})
+        with self.assertRaisesRegex(ValueError, 'camera identity'):
+            list(source._decode_frame(frame))
+        camera['owner_id'] = 'blue'
+        sample, = source._decode_frame(frame)
+        self.assertEqual((sample.metadata.match_session_id, sample.metadata.owner_id), ('match', 'blue'))
+        camera['match_session_id'] = 'other'
+        with self.assertRaisesRegex(ValueError, 'camera identity'):
+            list(source._decode_frame(frame))
+
     def test_embedded_legacy_lidar_not_redelivered(self):
         images = {name: b'jpeg' for name in ('central', 'lateral', 'robot')}
         frames = [Frame(0, .1, images, (1., 0.), .1), Frame(1, .133, images, (1., 0.), .1)]

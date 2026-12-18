@@ -12,7 +12,7 @@ from sensor_foundations.simulation import SimulationConnection
 from test_dual_lifecycle_integration import ports
 
 
-def collect(port, session, calibrations, expected):
+def collect(port, session, calibrations, expected, match_id, owner):
     seen = set()
     source = frames(port, timeout=15)
     try:
@@ -22,6 +22,8 @@ def collect(port, session, calibrations, expected):
             for name, jpeg in frame.jpeg.items():
                 if name not in calibrations or frame.calibration_ids[name] != calibrations[name].calibration_id:
                     raise AssertionError('unowned camera or wrong calibration')
+                if (frame.camera_metadata[name].get('match_session_id'), frame.camera_metadata[name].get('owner_id')) != (match_id, owner):
+                    raise AssertionError('camera identity mismatch')
                 if (frame.camera_metadata[name]['width'], frame.camera_metadata[name]['height']) != (calibrations[name].width, calibrations[name].height):
                     raise AssertionError('camera dimensions do not match calibration')
                 if not jpeg.startswith(b'\xff\xd8') or not jpeg.endswith(b'\xff\xd9'):
@@ -80,8 +82,8 @@ class DualCameraTest(unittest.TestCase):
         self.assertEqual(set(yc), expected_yellow)
         self.assertEqual(set(bc), expected_blue)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            yf = pool.submit(collect, stream, ys, yc, expected_yellow)
-            bf = pool.submit(collect, stream + 3, bs, bc, expected_blue)
+            yf = pool.submit(collect, stream, ys, yc, expected_yellow, yellow.match_session_id, 'yellow')
+            bf = pool.submit(collect, stream + 3, bs, bc, expected_blue, blue.match_session_id, 'blue')
             yellow.start()
             blue.start()
             self.assertEqual(yf.result(timeout=25), expected_yellow)

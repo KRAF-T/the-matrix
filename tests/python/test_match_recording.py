@@ -83,6 +83,10 @@ class MatchRecordingTests(unittest.TestCase):
         writer.write('yellow', imu('wire-y', 0))
         with self.assertRaises(ValueError):
             writer.write('yellow', imu('wire-y', 0))
+        bad = ImuSample(Metadata('imu', 1, 1., 'imu', session_id='wire-y',
+                                 match_session_id='match-1', owner_id='blue'), (0., 0., 0.), (0., 0., 1.))
+        with self.assertRaisesRegex(ValueError, 'identity mismatch'):
+            writer.write('yellow', bad)
         with self.assertRaises(ValueError):
             writer.event('yellow', 'ground_truth', 0, {})
         self.assertFalse(writer.close())

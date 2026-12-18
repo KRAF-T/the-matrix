@@ -104,13 +104,13 @@ currently accepts only loopback. Socket failures raise `OSError` or
 raise `RuntimeError`. Use it as a context manager for stop and cleanup.
 
 - `inventory() -> dict`: configured camera IDs and enabled LiDAR, IMU and encoder flags.
-- `camera_calibrations` and `session_id`: camera calibration dictionary and current source session string.
+- `camera_calibrations`, `session_id`, `match_session_id` and `owner_id`: camera calibrations, wire-stream session, shared match session and assigned owner. The last two are empty for legacy single-robot mode.
 - `ready() -> dict`: signal readiness. `wait_started(timeout=30.0, poll_interval=0.05) -> dict` uses wall-clock seconds and raises `TimeoutError` if the other side does not become ready.
 - `status() -> dict`: simulation `time` in seconds, `started`, `ended`, own `ready`, and own `gripper` feedback.
 - `drive(forward=0.0, right=0.0, turn=0.0) -> None`: finite normalized chassis velocity requests in `[-1, 1]`; refresh within 0.5 simulated seconds. This is not direct wheel, motor or PWM control.
 - `stop() -> dict`: clear this robot's drive request.
 - `gripper(command) -> dict`: issue one of the gripper commands above during an active match.
-- `measurements() -> iterator`: a single-consumer stream of `CameraFrame`, `LidarScan`, `ImuSample`, and `WheelEncoderSample` contracts from `sensor_foundations.contracts`. Each has `metadata` with sequence, sensor ID, acquisition time and frame ID. Times use the simulation clock; delivery can be delayed or dropped, so check age and sequence gaps. The camera receiver uses a bounded queue and exposes its dropped packet count as `robot.source.dropped_packets`.
+- `measurements() -> iterator`: a single-consumer stream of `CameraFrame`, `LidarScan`, `ImuSample`, and `WheelEncoderSample` contracts from `sensor_foundations.contracts`. Each has `metadata` with sequence, sensor ID, acquisition time and frame ID. In dual mode, `match_session_id` is shared by the two robots and `owner_id` is `yellow` or `blue`; `(match_session_id, owner_id, sensor_id, sequence)` identifies an observation. A central camera assigned exclusively to one team uses that team's owner ID. The older `session_id` remains the wire-stream ID and differs for blue; older recordings may have empty match and owner fields. These identities are not authentication. Times use the simulation clock; delivery can be delayed or dropped, so check age and sequence gaps. The camera receiver uses a bounded queue and exposes its dropped packet count as `robot.source.dropped_packets`.
 - `close() -> None`: stop receiving and attempt to stop the robot; also called on context-manager exit.
 
 `examples/match_starter/main.py` is an executable finite-state starting point.

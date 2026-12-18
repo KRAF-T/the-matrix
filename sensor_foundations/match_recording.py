@@ -128,6 +128,8 @@ class MatchSessionRecorder:
             meta = measurement.metadata
             if owner not in self.source_sessions or meta.session_id != self.source_sessions[owner]:
                 raise ValueError('measurement source session does not match owner')
+            if meta.match_session_id and (meta.match_session_id != self.match_session_id or meta.owner_id != owner):
+                raise ValueError('measurement match or owner identity mismatch')
             if isinstance(measurement, CameraFrame):
                 cal = self.calibrations.get(owner, {}).get(measurement.camera_id)
                 if (meta.sensor_id != measurement.camera_id or not isinstance(cal, CameraCalibration)
@@ -264,7 +266,8 @@ class MatchReplaySource:
                 sample = from_json(TYPES[kind], payload)
                 meta = sample.metadata
                 if ((meta.sensor_id, meta.sequence, meta.acquisition_time_s) != (sensor, sequence, stamp)
-                        or owner not in info['source_sessions'] or meta.session_id != info['source_sessions'][owner]):
+                        or owner not in info['source_sessions'] or meta.session_id != info['source_sessions'][owner]
+                        or (meta.match_session_id and (meta.match_session_id != info['match_session_id'] or meta.owner_id != owner))):
                     raise ValueError('measurement identity mismatch')
                 if isinstance(sample, CameraFrame):
                     cal = self.calibrations_by_owner.get(owner, {}).get(sample.camera_id)
@@ -318,6 +321,8 @@ def validate_match_recording(path):
                         raise ValueError('index differs from payload')
                     if owner not in sources or meta.session_id != sources[owner]:
                         raise ValueError('source session does not match owner')
+                    if meta.match_session_id and (meta.match_session_id != session or meta.owner_id != owner):
+                        raise ValueError('measurement match or owner identity mismatch')
                     if isinstance(sample, CameraFrame):
                         cal = info.get('calibrations', {}).get(owner, {}).get(sample.camera_id)
                         if (image is None or sample.image or meta.sensor_id != sample.camera_id

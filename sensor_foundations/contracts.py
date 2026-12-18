@@ -23,12 +23,17 @@ class Metadata:
     schema_version: int = SCHEMA_VERSION
     session_id: str = ""
     acquisition_monotonic_us: int | None = None
+    # Empty for legacy recordings; together these scope sensor_id and sequence.
+    match_session_id: str = ""
+    owner_id: str = ""
 
     def __post_init__(self):
         if self.schema_version != SCHEMA_VERSION:
             raise ValueError("unsupported schema version")
         if not self.sensor_id or not self.frame_id or self.sequence < 0 or self.acquisition_time_s < 0:
             raise ValueError("invalid measurement metadata")
+        if not isinstance(self.match_session_id, str) or not isinstance(self.owner_id, str) or bool(self.match_session_id) != bool(self.owner_id):
+            raise ValueError("match and owner identity must be supplied together")
 
 
 @dataclass(frozen=True)

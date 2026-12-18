@@ -58,18 +58,32 @@ class SimulationConnection:
         self.lidar_hz = data.get("lidar_hz", 10)
         self.imu_mount = data.get("imu_mount")
         self.gravity_m_s2 = data.get("gravity_m_s2")
+        self.session_id = data["session_id"]
+        self.match_session_id = data.get("match_session_id", "")
+        self.owner_id = data.get("owner_id", "")
+        if bool(self.match_session_id) != bool(self.owner_id):
+            raise ValueError("incomplete simulator identity")
         return data["session_id"], {name: from_json(CameraCalibration, json.dumps(value))
                                     for name, value in data["calibrations"].items()}
 
+    def _decode_sample(self, cls, item):
+        sample = from_json(cls, json.dumps(item))
+        expected_match = getattr(self, "match_session_id", "")
+        if expected_match and (sample.metadata.match_session_id != expected_match
+                               or sample.metadata.owner_id != self.owner_id
+                               or sample.metadata.session_id != self.session_id):
+            raise ValueError("measurement identity does not match assigned robot")
+        return sample
+
     def encoder_samples(self):
         response = self.request("encoder_samples")
-        return [from_json(WheelEncoderSample, json.dumps(item)) for item in response["encoder_samples"]]
+        return [self._decode_sample(WheelEncoderSample, item) for item in response["encoder_samples"]]
 
     def sensor_samples(self):
         response = self.request("sensor_samples")
-        return ([from_json(WheelEncoderSample, json.dumps(item)) for item in response["encoder_samples"]]
-                + [from_json(ImuSample, json.dumps(item)) for item in response["imu_samples"]]
-                + [from_json(LidarScan, json.dumps(item)) for item in response["lidar_samples"]])
+        return ([self._decode_sample(WheelEncoderSample, item) for item in response["encoder_samples"]]
+                + [self._decode_sample(ImuSample, item) for item in response["imu_samples"]]
+                + [self._decode_sample(LidarScan, item) for item in response["lidar_samples"]])
 
     def close(self):
         try:
@@ -149,9 +163,14 @@ class SimulationSensorSource:
             info = frame.camera_metadata[camera_id] if frame.camera_metadata else None
             if info is not None and (info["width"], info["height"]) != (calibration.width, calibration.height):
                 raise ValueError("camera resolution does not match calibration")
+            match_id = getattr(self.connection, "match_session_id", "")
+            owner_id = getattr(self.connection, "owner_id", "")
+            if match_id and (info is None or info.get("match_session_id") != match_id or info.get("owner_id") != owner_id):
+                raise ValueError("camera identity does not match assigned robot")
             meta = Metadata(camera_id, frame.camera_sequences[camera_id] if frame.camera_sequences else frame.frame_id, frame.time_s,
                             "camera_" + camera_id, valid=info["valid"] if info else True,
-                            session_id=self.session_id, acquisition_monotonic_us=frame.acquisition_monotonic_us)
+                            session_id=self.session_id, acquisition_monotonic_us=frame.acquisition_monotonic_us,
+                            match_session_id=match_id, owner_id=owner_id)
             yield CameraFrame(meta, camera_id, "jpeg", calibration.width,
                               calibration.height, calibration.calibration_id, jpeg)
 

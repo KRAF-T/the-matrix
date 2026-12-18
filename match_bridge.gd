@@ -208,6 +208,9 @@ func handle(line: String) -> void:
 		else:
 			response["calibrations"] = arena.sensor_calibrations()
 		response["session_id"] = arena.sensor_session_id + "-blue" if second_robot else arena.sensor_session_id
+		if arena.dual_robot:
+			response["match_session_id"] = arena.sensor_session_id
+			response["owner_id"] = "blue" if second_robot else "yellow"
 		response["lidar_hz"] = arena.other_lidar_hz if second_robot else arena.lidar_hz
 		response["imu_mount"] = arena.imu_mount_config
 		response["gravity_m_s2"] = arena.imu_gravity
@@ -234,6 +237,11 @@ func handle(line: String) -> void:
 		else:
 			response["encoder_samples"] = arena.encoder_samples.duplicate(true)
 			arena.encoder_samples.clear()
+	if arena.dual_robot:
+		for key in ["lidar_samples", "imu_samples", "encoder_samples"]:
+			for sample in response.get(key, []):
+				sample.metadata["match_session_id"] = arena.sensor_session_id
+				sample.metadata["owner_id"] = "blue" if second_robot else "yellow"
 	client.put_data((JSON.stringify(response) + "\n").to_utf8_buffer())
 
 
