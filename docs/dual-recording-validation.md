@@ -85,7 +85,28 @@ RUN_GODOT_INTEGRATION=1 LOSSLESS_CAMERAS=1 \
 A separate graphical test checks that a camera viewer disconnect does not stop
 recording and that observer disconnection fails the match. A short render check
 used one 4624×3472 lateral camera at 10 Hz; it is not a sustained benchmark.
-The full-match measurement is a single reduced-resolution run; CPU and peak
-memory were not measured. Sustained high-resolution throughput, nonzero sensor
-latency, hostile-controller isolation and the full competition validation remain
-open. Queue byte limits are not whole-process memory limits.
+The earlier full-match measurement used a reduced resolution and rate; CPU and peak memory were not measured. Queue byte limits are not whole-process memory limits.
+
+
+### 1920×1440 and delayed sensors
+
+One 100-second simulated graphical match recorded five 1920×1440 cameras at
+2 Hz each with both controllers running and shared central ownership. IMU,
+encoder and LiDAR latencies were respectively 0.9, 0.8 and 0.7 simulated
+seconds for yellow, and 0.6, 0.5 and 0.4 seconds for blue. Offline validation found no errors in 43,000
+measurements, including 1,000 JPEGs. Recording took 98.72 wall seconds and
+produced a 263,258,112-byte database containing 209,881,662 JPEG bytes. See
+`validation/results/dual-camera-high-resolution-current.json`.
+
+```sh
+RUN_GODOT_INTEGRATION=1 LOSSLESS_CAMERAS=1 LOSSLESS_LATENCY=1 \
+  CAMERA_RESOLUTION=1920x1440 MATCH_WALL_TIMEOUT=900 \
+  CAMERA_BENCHMARK_OUTPUT=/tmp/camera-high-res.json PYTHONPATH=tests/python \
+  python3 -m unittest -v test_match_supervisor_integration.SupervisorTest.test_two_controllers_observed_through_full_match
+```
+
+The terminal drain was also exercised with a saturated observation queue.
+The high-resolution measurement is a single run at 2 Hz, not a reference
+4624×3472/10 Hz benchmark. CPU and peak memory were not measured. Latencies
+over one simulated second, hostile-controller isolation and full competition
+validation remain open.

@@ -165,12 +165,17 @@ class SupervisorTest(unittest.TestCase):
             path = Path(tmp) / 'observations'
             config = {'mode': 'dual', 'yellow': [sys.executable, '-c', code], 'blue': [sys.executable, '-c', code],
                       'fixed_fps': 120, 'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
-                      'startup_timeout_wall_s': 10, 'match_timeout_wall_s': 240, 'observation_path': str(path)}
+                      'startup_timeout_wall_s': 10, 'match_timeout_wall_s': int(os.environ.get('MATCH_WALL_TIMEOUT', '240')), 'observation_path': str(path)}
             lossless = os.environ.get('LOSSLESS_NONVISUAL') == '1'
             if lossless:
                 sensor_config = json.loads(Path('sensor_config.json').read_text())
                 for camera_settings in sensor_config['simulation']['cameras'].values():
                     camera_settings['enabled'] = False
+                if os.environ.get('LOSSLESS_LATENCY') == '1':
+                    sensor_config['simulation']['dynamics_overrides'] = {'imu': {'latency_s': .9}, 'encoder': {'latency_s': .8}}
+                    sensor_config['simulation']['lidar']['overrides']['latency_s'] = .7
+                    sensor_config['simulation']['blue_dynamics_overrides'] = {'imu': {'latency_s': .6}, 'encoder': {'latency_s': .5}}
+                    sensor_config['simulation']['blue_lidar'] = {'overrides': {'latency_s': .4}}
                 sensor_path = Path(tmp) / 'sensors.json'
                 sensor_path.write_text(json.dumps(sensor_config))
                 config.update(lossless_nonvisual=True, sensor_config=str(sensor_path))
@@ -179,6 +184,13 @@ class SupervisorTest(unittest.TestCase):
                 sensor_config = json.loads(Path('tests/fixtures/lossless-cameras.json').read_text())
                 for camera_settings in sensor_config['simulation']['cameras'].values():
                     camera_settings['hz'] = 2
+                    if os.environ.get('CAMERA_RESOLUTION'):
+                        camera_settings['resolution_px'] = [int(x) for x in os.environ['CAMERA_RESOLUTION'].split('x')]
+                if os.environ.get('LOSSLESS_LATENCY') == '1':
+                    sensor_config['simulation']['dynamics_overrides'] = {'imu': {'latency_s': .9}, 'encoder': {'latency_s': .8}}
+                    sensor_config['simulation']['lidar']['overrides']['latency_s'] = .7
+                    sensor_config['simulation']['blue_dynamics_overrides'] = {'imu': {'latency_s': .6}, 'encoder': {'latency_s': .5}}
+                    sensor_config['simulation']['blue_lidar'] = {'overrides': {'latency_s': .4}}
                 sensor_path = Path(tmp) / 'cameras.json'
                 sensor_path.write_text(json.dumps(sensor_config))
                 config.update(lossless_cameras=True, headless=False, sensor_config=str(sensor_path))
@@ -186,7 +198,7 @@ class SupervisorTest(unittest.TestCase):
             config_path.write_text(json.dumps(config))
             started_wall = time.monotonic()
             result = subprocess.run([sys.executable, 'match_supervisor.py', str(config_path)], capture_output=True,
-                                    text=True, timeout=260)
+                                    text=True, timeout=int(os.environ.get('MATCH_WALL_TIMEOUT', '240')) + 30)
             capture_wall = time.monotonic() - started_wall
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             states = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
@@ -200,9 +212,17 @@ class SupervisorTest(unittest.TestCase):
             self.assertGreater(max(item.measurement.metadata.acquisition_time_s for item in observations), 99)
             if camera_lossless:
                 self.assertEqual(validate_match_recording(path), [])
+                if os.environ.get('LOSSLESS_LATENCY') == '1':
+                    for owner in ('yellow', 'blue'):
+                        for sensor, expected_count in [('imu', 10000), ('wheel_encoders', 10000), ('lidar', 1000)]:
+                            samples = [item.measurement for item in observations if item.owner == owner and item.measurement.metadata.sensor_id == sensor]
+                            self.assertEqual(len(samples), expected_count)
+                            self.assertGreater(samples[-1].metadata.acquisition_time_s, 99.9)
                 for owner, sensor in [('yellow', 'lateral'), ('yellow', 'robot'), ('blue', 'lateral'), ('blue', 'robot'), ('shared', 'central')]:
                     images = [item.measurement for item in observations if item.owner == owner and item.measurement.metadata.sensor_id == sensor]
                     self.assertEqual(len(images), 200)
+                    if os.environ.get('CAMERA_RESOLUTION'):
+                        self.assertTrue(all([image.width, image.height] == [int(x) for x in os.environ['CAMERA_RESOLUTION'].split('x')] for image in images))
                     self.assertTrue(all(image.image.startswith(b'\xff\xd8') and image.image.endswith(b'\xff\xd9') for image in images))
                     self.assertEqual([image.metadata.sequence for image in images], list(range(200)))
                 output = os.environ.get('CAMERA_BENCHMARK_OUTPUT')
@@ -211,12 +231,12 @@ class SupervisorTest(unittest.TestCase):
                     database = path / 'match.sqlite3'
                     with sqlite3.connect(database) as db:
                         camera_count, jpeg_bytes = db.execute('SELECT count(*),sum(length(image)) FROM measurements WHERE image IS NOT NULL').fetchone()
-                    report = {'mode': 'graphical dual lossless', 'profile': 'five cameras, 64x64, 2 Hz each',
+                    report = {'mode': 'graphical dual lossless', 'profile': 'five cameras, ' + os.environ.get('CAMERA_RESOLUTION', '64x64') + ', 2 Hz each',
                               'simulated_s': 100, 'wall_s': capture_wall, 'database_bytes': database.stat().st_size,
                               'camera_frames': camera_count, 'jpeg_bytes': jpeg_bytes,
                               'measurement_count': len(observations), 'validation_errors': [],
                               'limitations': ['single run', 'reduced camera resolution and rate',
-                                              'CPU and peak memory not measured', 'zero sensor delivery latency']}
+                                              'CPU and peak memory not measured', 'sensor latency up to 0.9 s' if os.environ.get('LOSSLESS_LATENCY') == '1' else 'zero sensor delivery latency']}
                     Path(output).write_text(json.dumps(report, indent=2) + '\n')
             elif lossless:
                 self.assertEqual(validate_match_recording(path), [])

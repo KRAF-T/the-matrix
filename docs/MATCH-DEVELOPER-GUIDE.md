@@ -237,8 +237,7 @@ for a trusted launcher and its nonce does not provide same-user OS isolation.
 ### Lossless nonvisual profile
 
 The supervisor also has a limited completion-barrier profile for dual headless
-matches **with every camera disabled and all sensor delivery latencies set to
-zero**. For example, copy `examples/match_starter/supervisor.json`, set
+matches **with every camera disabled**. For example, copy `examples/match_starter/supervisor.json`, set
 `headless` to `true`, and add:
 
 ```json
@@ -282,7 +281,7 @@ For graphical dual matches, merge these keys into a supervisor configuration:
 The destination must not exist. This example enables both private cameras per
 robot and a shared central camera, rendered and recorded once as owner `shared`.
 The stored JPEGs preserve the encoded frames produced by Godot; JPEG itself is
-lossy image compression. All simulated sensor delivery latencies must be zero.
+lossy image compression. IMU, encoder and LiDAR delivery latencies must each be between 0 and 1 simulated second inclusive.
 Do not combine `lossless_cameras` and `lossless_nonvisual`. Validate a finished
 session with `python3 sensor_match_session.py validate /tmp/new-lossless-camera-session`.
 
@@ -294,6 +293,27 @@ clock stall deadline applies. A camera viewer disconnect does not cancel the
 recording capture; losing the trusted observer ends the match as incomplete.
 These are queue bounds, not a bound on total process memory. Allow enough
 `match_timeout_wall_s` for the rendering and storage workload. The full-match
-test used five 64×64 cameras at 2 Hz; sustained high-resolution throughput and
-nonzero delivery latency have not been established. See
+test used five 1920×1440 cameras at 2 Hz and latencies up to 0.9 seconds. Higher rates, reference 4624×3472 resolution and peak memory remain unmeasured. See
 [recording checks](dual-recording-validation.md).
+
+
+Set latencies in the sensor configuration, for example:
+
+```json
+{
+  "simulation": {
+    "dynamics_overrides": {"imu": {"latency_s": 0.9}, "encoder": {"latency_s": 0.8}},
+    "lidar": {"profile": "ideal", "overrides": {"latency_s": 0.7}},
+    "blue_dynamics_overrides": {"imu": {"latency_s": 0.6}, "encoder": {"latency_s": 0.5}},
+    "blue_lidar": {"overrides": {"latency_s": 0.4}}
+  }
+}
+```
+
+Merge these fields into a complete sensor configuration; blue inherits yellow
+settings unless overridden. For either lossless profile, measurements acquired before match end but due for
+delivery afterwards are drained to the recorder after physics stops, before
+the completion barrier. Controllers do not receive those samples early. Their
+original acquisition times are retained; this terminal drain does not simulate
+additional match time. The 1-second latency limit keeps pending acquisitions
+bounded. Larger or invalid latencies are rejected at startup.

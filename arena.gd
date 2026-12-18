@@ -104,6 +104,7 @@ var observation_camera_bytes := 0
 const OBSERVATION_CAMERA_RESUME_BYTES := 16 * 1024 * 1024
 const OBSERVATION_CAMERA_LIMIT_BYTES := 96 * 1024 * 1024
 var observation_terminal := false
+var observation_finalizing := false
 var observation_error := ""
 var observation_paused := false
 var observation_deadline_us := 0
@@ -704,8 +705,8 @@ func _ready() -> void:
 					get_tree().quit(1)
 					return
 		for settings in [dynamics_profile.imu, other_dynamics_profile.imu, encoder_settings, other_encoder_settings, lidar_parameters, other_lidar_parameters]:
-			if float(settings.get("latency_s", 0.0)) != 0.0:
-				push_error("Lossless observation does not yet support sensor latency")
+			if not is_finite(float(settings.get("latency_s", 0.0))) or float(settings.get("latency_s", 0.0)) < 0.0 or float(settings.get("latency_s", 0.0)) > 1.0:
+				push_error("Lossless observation requires sensor latency between 0 and 1 second")
 				get_tree().quit(1)
 				return
 		supervisor_bridge.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -1205,10 +1206,33 @@ func remove_observations(count: int) -> void:
 			observation_camera_bytes -= str(item.value.image.base64).length()
 	observation_queue = observation_queue.slice(count)
 	assert(observation_camera_bytes >= 0)
+	if count > 0 and observation_paused and match_ended:
+		observation_deadline_us = Time.get_ticks_usec() + OBSERVATION_STALL_TIMEOUT_US
+	if observation_finalizing:
+		flush_final_observations()
+
+
+func flush_final_observations() -> void:
+	# Only the recorder receives acquisitions whose simulated delivery falls after
+	# match end. Never advance physics or deliver these early to controllers.
+	for pair in [[pending_encoders, "yellow", false], [pending_imu, "yellow", false], [pending_lidar, "yellow", true], [other_pending_encoders, "blue", false], [other_pending_imu, "blue", false], [other_pending_lidar, "blue", true]]:
+		while not pair[0].is_empty() and observation_queue.size() < OBSERVATION_PAUSE_AT and observation_error.is_empty():
+			var sample: Dictionary = pair[0].pop_front()
+			if pair[2]:
+				sample = sample.scan
+			else:
+				sample.erase("_deliver_at")
+			observe(pair[1], "measurement", sample)
+		if not pair[0].is_empty():
+			if observation_paused:
+				observation_deadline_us = Time.get_ticks_usec() + OBSERVATION_STALL_TIMEOUT_US
+			return
+	observation_finalizing = false
+	observation_terminal = true
 
 
 func resume_observation() -> void:
-	if observe_lossless and observation_paused and observation_error.is_empty() and not observation_terminal and observation_queue.size() < OBSERVATION_PAUSE_AT / 2 and observation_camera_pending == 0 and observation_camera_bytes < OBSERVATION_CAMERA_RESUME_BYTES:
+	if observe_lossless and observation_paused and observation_error.is_empty() and not observation_terminal and not observation_finalizing and observation_queue.size() < OBSERVATION_PAUSE_AT / 2 and observation_camera_pending == 0 and observation_camera_bytes < OBSERVATION_CAMERA_RESUME_BYTES:
 		observation_paused = false
 		observation_deadline_us = 0
 		get_tree().paused = false
@@ -1600,7 +1624,11 @@ func finish_match(reason: String) -> void:
 	match_end_reason = reason
 	observe("match", "lifecycle", {"state": "ended", "reason": reason})
 	if observe_lossless:
-		observation_terminal = true
+		if reason == "duration_elapsed":
+			observation_finalizing = true
+			flush_final_observations()
+		else:
+			observation_terminal = true
 	remote_drive = Vector3.ZERO
 	other_drive = Vector3.ZERO
 	remote_deadline = 0.0

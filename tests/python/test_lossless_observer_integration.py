@@ -118,7 +118,7 @@ class LosslessObserverTest(unittest.TestCase):
                 if invalid == 'camera':
                     config['simulation']['cameras']['robot']['enabled'] = True
                 else:
-                    config['simulation']['dynamics_overrides'] = {'imu': {'latency_s': .1}}
+                    config['simulation']['dynamics_overrides'] = {'imu': {'latency_s': 1.1}}
                 path = Path(tmp) / 'sensors.json'
                 path.write_text(json.dumps(config))
                 command, camera, supervisor = allocate()
@@ -128,5 +128,5 @@ class LosslessObserverTest(unittest.TestCase):
                                        f'--supervisor-port={supervisor}', '--supervisor-nonce=observer-test',
                                        f'--sensor-config={path}'], capture_output=True, text=True, timeout=15)
                 self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-                self.assertIn('requires all cameras disabled' if invalid == 'camera' else 'does not yet support sensor latency',
+                self.assertIn('requires all cameras disabled' if invalid == 'camera' else 'requires sensor latency between 0 and 1 second',
                               proc.stdout + proc.stderr)
