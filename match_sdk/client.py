@@ -6,6 +6,8 @@ import time
 from sensor_foundations.simulation import SimulationConnection, SimulationSensorSource
 
 
+MATCH_DURATION_S = 100.0
+
 # Simulated identification plates; the real assignment depends on the organiser.
 TEAM_MARKER_IDS = {'yellow': 6, 'blue': 1}
 
@@ -29,6 +31,11 @@ class MatchStatus:
     end_reason: str
     gripper: GripperState
     raw: dict
+
+    @property
+    def remaining_s(self):
+        """Simulation seconds left in the official 100 s match (0 once ended)."""
+        return 0.0 if self.ended else max(0.0, MATCH_DURATION_S - self.time_s)
 
 
 class SensorStream:
@@ -97,6 +104,13 @@ class MatchRobot:
     @property
     def gravity_m_s2(self):
         return self.connection.gravity_m_s2
+
+    def start_sensors(self):
+        """Start (once) and return a ``SensorCache``; do not combine with direct ``measurements()`` use."""
+        if getattr(self, '_cache', None) is None:
+            from .sensors import SensorCache
+            self._cache = SensorCache(self)
+        return self._cache
 
     def sensor_stream(self):
         """Sensor feed object for background consumers (``measurements()``/``close()``)."""
@@ -184,7 +198,10 @@ class MatchRobot:
         if not self._closed:
             self._closed = True
             try:
-                self.source.close()
+                if getattr(self, '_cache', None) is not None:
+                    self._cache.close()
+                else:
+                    self.source.close()
             finally:
                 self.connection.close()
 

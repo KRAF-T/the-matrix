@@ -95,11 +95,18 @@ def run(config):
     args = [godot]
     if fixed_fps is not None:
         args.extend(['--fixed-fps', str(fixed_fps)])
+    dashboard = config.get('dashboard', False)
+    if not isinstance(dashboard, bool) or (dashboard and config.get('headless', True)):
+        raise ValueError('dashboard must be a boolean and requires headless=false')
     if config.get('headless', True):
         args.append('--headless')
     args.extend(['--path', str(ROOT), '--', '--sensor-foundations', '--clean',
                  f'--command-port={command_port}', f'--stream-port={camera_port}',
                  f'--supervisor-port={supervisor_port}', f'--supervisor-nonce={nonce}'])
+    if dashboard:
+        args.append('--dashboard')
+        if config.get('dashboard_capture'):
+            args.append('--dashboard-capture=' + str(config['dashboard_capture']))
     if use_auth:
         args.append('--controller-auth')
     if observation_path is not None:
