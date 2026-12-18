@@ -24,8 +24,16 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for script in sorted((ROOT / 'tests').glob('*.gd')):
             name = script.stem
+            command_port = unused_port()
+            stream_port = unused_port()
+            while (stream_port in (command_port, command_port + 1)
+                   or stream_port + 3 in (command_port, command_port + 1)
+                   or command_port == 65535 or stream_port > 65532):
+                command_port, stream_port = unused_port(), unused_port()
             flags = ['--physics'] if name in LEGACY_PHYSICS else ['--sensor-foundations', '--clean',
-                f'--command-port={unused_port()}', f'--stream-port={unused_port()}']
+                f'--command-port={command_port}', f'--stream-port={stream_port}']
+            if name == 'dual_robot_controls':
+                flags.append('--dual-robot')
             if name in ('camera_truth', 'sensor_combined_integration'):
                 flags.append('--evaluation')
             if name == 'camera_truth':

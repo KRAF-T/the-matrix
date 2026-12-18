@@ -1,0 +1,1 @@
+{"kind": "failure", "side": "blue", "wall_monotonic": 831797.294027166, "error": "ConnectionRefusedError: [Errno 61] Connection refused"}
