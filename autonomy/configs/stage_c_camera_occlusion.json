@@ -1,0 +1,5 @@
+{
+  "extends": "base.json",
+  "description": "Stage C - nominal profiles with the onboard camera occluded (central rectangle) from 6 s to 22 s, covering target selection.",
+  "faults": {"seed": 1, "windows": [{"sensor": "robot", "start_s": 6.0, "end_s": 22.0, "mode": "occlude"}]}
+}

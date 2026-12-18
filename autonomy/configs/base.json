@@ -1,0 +1,10 @@
+{
+  "description": "Common defaults for all stages. Values are provisional simulation assumptions.",
+  "simulator": {"base_sensor_config": "examples/configs/nominal.json", "overrides": {}, "extra_args": []},
+  "strategy": {},
+  "estimator": {},
+  "lidar": {},
+  "controller": {},
+  "faults": null,
+  "record_sensors": null
+}

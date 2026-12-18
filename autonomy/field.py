@@ -1,0 +1,136 @@
+"""Static Eurobot 2027 field map, expressed in the repository ``world`` frame.
+
+``world`` is the right-handed standard frame defined in docs/sensor-foundations.md:
+Godot (x, y, z) maps to world (-z, -x, y).  On the table this means:
+
+* world +X points away from the public (Godot -Z), world +Y towards the yellow side
+  (Godot -X), +Z up; yaw is measured about +Z, counter-clockwise.
+* The official SVG plan (3000 x 2000 mm, origin top-left, y downwards, audience view)
+  maps to world as ``x = 1.0 - svg_y/1000``, ``y = 1.5 - svg_x/1000``.
+
+Everything here is a legitimate a-priori input: official dimensions, zone layout
+read from ``docs/official/Eurobot-2027/playmat/table.svg`` (layer ``dépose`` for
+construction zones, ``Zone_jaune`` for the throne room), the nominal quarry layout
+from rules figure 8 (as approximated by the simulator scene), and the known
+initial robot pose.  Nothing here is read from the simulator at runtime.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from .geometry import Pose2D, circle_polygon, polygon_inside, polygons_overlap, rect_polygon
+
+TABLE_X = (-1.0, 1.0)      # world x extent of the playing surface (2 m)
+TABLE_Y = (-1.5, 1.5)      # world y extent (3 m)
+STONE_LENGTH, STONE_WIDTH, STONE_HEIGHT = 0.320, 0.110, 0.110
+STONE_LEVEL_CENTER_Z = (0.055, 0.165, 0.275)
+
+
+def svg_to_world(sx_mm: float, sy_mm: float) -> tuple[float, float]:
+    return 1.0 - sy_mm / 1000.0, 1.5 - sx_mm / 1000.0
+
+
+def godot_to_world_xy(gx: float, gz: float) -> tuple[float, float]:
+    return -gz, -gx
+
+
+@dataclass(frozen=True)
+class Zone:
+    name: str
+    kind: str            # "wall", "tower", "throne"
+    polygon: tuple
+    center: tuple
+
+    def overlaps(self, footprint) -> bool:
+        return polygons_overlap(footprint, self.polygon)
+
+    def contains(self, footprint) -> bool:
+        return polygon_inside(footprint, self.polygon)
+
+
+def _wall(name, cx, cy, yaw):
+    return Zone(name, "wall", tuple(rect_polygon(cx, cy, 0.400, 0.200, yaw)), (cx, cy))
+
+
+def _tower(name, cx, cy):
+    return Zone(name, "tower", tuple(circle_polygon(cx, cy, 0.100)), (cx, cy))
+
+
+# Yellow construction zones (world y > 0).  Official zones are 200 x 400 mm walls and
+# 200 mm diameter towers; the boundary line belongs to the zone.
+YELLOW_CONSTRUCTION_ZONES = (
+    _wall("wall_centre", 0.0, 0.65, 0.0),
+    _wall("wall_back", 0.60, 1.25, math.pi / 2),
+    _wall("wall_front", -0.60, 1.25, math.pi / 2),
+    _wall("wall_diag_back", 0.4292, 0.8207, math.pi / 4),
+    _wall("wall_diag_front", -0.4293, 0.8207, -math.pi / 4),
+    _tower("tower_back_outer", 0.60, 1.00),
+    _tower("tower_back_inner", 0.25, 0.65),
+    _tower("tower_front_outer", -0.60, 1.00),
+    _tower("tower_front_inner", -0.25, 0.65),
+)
+
+# Throne room (start and arrival area): 500 x 500 mm against the yellow short side.
+# SVG Zone_jaune: x 4..495 mm, y 756..1244 mm.  The coloured line and the table
+# border are included in the zone.
+YELLOW_THRONE_ROOM = Zone("throne_yellow", "throne",
+                          tuple(rect_polygon(0.0, 1.25, 0.500, 0.500, 0.0)), (0.0, 1.25))
+
+# Known initial pose (simulator match placement, Godot (-1.16, 0, 0), yaw pi/2).
+YELLOW_START_POSE = Pose2D(0.0, 1.16, math.pi / 2)
+
+
+@dataclass(frozen=True)
+class Quarry:
+    name: str
+    center: tuple        # nominal world (x, y)
+    long_axis_yaw: float  # world yaw of the stones' 320 mm axis
+
+
+def _quarry(name, gx, gz, godot_heading):
+    x, y = godot_to_world_xy(gx, gz)
+    # Godot local +X (stone long axis) rotated by heading about +Y, mapped to world.
+    lx, lz = math.cos(godot_heading), -math.sin(godot_heading)
+    return Quarry(name, (x, y), math.atan2(-lx, -lz))
+
+
+# Nominal quarry layout (rules figure 8 grid, as placed in the simulated scene).
+QUARRIES = tuple([_quarry(f"q_center_{'front' if s > 0 else 'back'}", 0.0, s * 0.50, math.pi / 2) for s in (1.0, -1.0)]
+                 + [_quarry(f"q_{x:+.3f}_{'front' if s > 0 else 'back'}", x, s * 0.92, 0.0)
+                    for s in (1.0, -1.0) for x in (-1.08, -0.465, 0.465, 1.08)])
+
+
+def quarry(name: str) -> Quarry:
+    for q in QUARRIES:
+        if q.name == name:
+            return q
+    raise KeyError(name)
+
+
+# Robot footprint in robot_base (x forward, y left), including the open gripper
+# jaws: chassis 300 x 280 mm, jaws reaching 0.29 m forward and +/-0.178 m laterally.
+ROBOT_FOOTPRINT_LOCAL = ((0.29, 0.178), (-0.15, 0.178), (-0.15, -0.178), (0.29, -0.178))
+ROBOT_CHASSIS_HALF = (0.15, 0.14)
+GRIPPER_REACH_M = 0.25     # nominal stone centre ahead of robot_base when grasped
+
+
+def robot_footprint(pose: Pose2D):
+    return [pose.compose(x, y) for x, y in ROBOT_FOOTPRINT_LOCAL]
+
+
+def stone_footprint(cx, cy, long_axis_yaw):
+    return rect_polygon(cx, cy, STONE_LENGTH, STONE_WIDTH, long_axis_yaw)
+
+
+def inside_table(x: float, y: float, margin: float = 0.0) -> bool:
+    return TABLE_X[0] + margin <= x <= TABLE_X[1] - margin and TABLE_Y[0] + margin <= y <= TABLE_Y[1] - margin
+
+
+# Fixed vertical supports outside the playing area that intersect the LiDAR plane.
+# In the simulated venue these are the camera beacon stands (``arena.gd``
+# build_cameras: Godot box 45 x 43 mm at (0.11, -1.17) and 38 x 40 mm at
+# (1.65, 0.72)).  On a real table they would be the organiser's fixed beacon
+# supports, surveyed once.  (name, world x, world y, half extent along world x,
+# half extent along world y); the boxes are axis-aligned.
+LIDAR_LANDMARKS = (("central_mast", 1.17, -0.11, 0.0215, 0.0225), ("lateral_mast", -0.72, -1.65, 0.020, 0.019))

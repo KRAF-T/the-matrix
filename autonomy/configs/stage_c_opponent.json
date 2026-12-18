@@ -1,0 +1,5 @@
+{
+  "extends": "base.json",
+  "description": "Stage C - nominal profiles, target first the contested central quarry on the opponent's scripted path (world x 0.57..0.73); the uncontested central quarry is the fallback.",
+  "strategy": {"quarries": ["q_center_back", "q_center_front"]}
+}

@@ -1,0 +1,200 @@
+"""Run one autonomous match against the integrated simulator.
+
+    python -m autonomy.run --config autonomy/configs/stage_a.json --out runs/stage_a_s0 --launch-godot --seed 0
+
+The runner is the only place where the raw simulator connection exists.  It
+hands the controller a restricted ``RobotInterface`` and gives the evaluation
+probe (if ``--evaluation``) its own thread and output directory.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from dataclasses import fields
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+from sensor_foundations.simulation import SimulationConnection, SimulationSensorSource  # noqa: E402
+
+from .acquisition import FaultConfig, FaultInjector  # noqa: E402
+from .controller import AutonomousController, ControllerConfig  # noqa: E402
+from .estimator import EstimatorConfig  # noqa: E402
+from .interface import RobotInterface  # noqa: E402
+from .lidar import LidarConfig  # noqa: E402
+from .recording import AsyncSessionRecorder, JsonlLog  # noqa: E402
+from .strategy import StrategyConfig  # noqa: E402
+
+
+def _dataclass_from(cls, data):
+    names = {f.name for f in fields(cls)}
+    unknown = set(data or {}) - names
+    if unknown:
+        raise ValueError(f"unknown {cls.__name__} keys: {sorted(unknown)}")
+    return cls(**(data or {}))
+
+
+def load_run_config(path):
+    path = Path(path)
+    cfg = json.loads(path.read_text())
+    base = cfg.pop("extends", None)
+    if base:
+        parent = load_run_config(path.parent / base)
+        for key, value in cfg.items():
+            if isinstance(value, dict) and isinstance(parent.get(key), dict):
+                parent[key] = {**parent[key], **value}
+            else:
+                parent[key] = value
+        return parent
+    return cfg
+
+
+def build_sim_config(run_cfg, seed):
+    sim = run_cfg["simulator"]
+    base = json.loads((REPO / sim["base_sensor_config"]).read_text())
+    cfg = copy.deepcopy(base)
+    for section, values in sim.get("overrides", {}).items():
+        target = cfg.setdefault(section, {})
+        for k, v in values.items():
+            if isinstance(v, dict) and isinstance(target.get(k), dict):
+                target[k] = {**target[k], **v}
+            else:
+                target[k] = v
+    cfg["simulation"]["random_seed"] = int(seed)
+    return cfg
+
+
+def wait_port(port, timeout=60.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                return True
+        except OSError:
+            time.sleep(0.3)
+    return False
+
+
+def launch_godot(sim_config_path, command_port, stream_port, log_path, evaluation=True, headless=False, extra=()):
+    godot = shutil.which("godot") or "godot"
+    args = [godot] + (["--headless"] if headless else []) + ["--path", str(REPO), "--", "--sensor-foundations", "--clean",
+            f"--sensor-config={sim_config_path}", f"--command-port={command_port}", f"--stream-port={stream_port}"]
+    if evaluation:
+        args.append("--evaluation")
+    args.extend(extra)
+    log = open(log_path, "w")
+    proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    # Probe the command port (a short connection before the match is harmless).
+    if not wait_port(command_port):
+        proc.kill()
+        raise RuntimeError(f"simulator did not open port {command_port}; see {log_path}")
+    time.sleep(0.5)
+    return proc, log
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--launch-godot", action="store_true", help="start a private simulator instance for this run")
+    ap.add_argument("--command-port", type=int, default=9766)
+    ap.add_argument("--stream-port", type=int, default=9765)
+    ap.add_argument("--no-evaluation", action="store_true", help="do not collect ground truth")
+    ap.add_argument("--no-record", action="store_true", help="do not record the sensor session")
+    ap.add_argument("--max-wall-s", type=float, default=240.0)
+    args = ap.parse_args(argv)
+
+    run_cfg = load_run_config(args.config)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=False)
+    sim_cfg = build_sim_config(run_cfg, args.seed)
+    sim_cfg_path = out / "sim_config.json"
+    sim_cfg_path.write_text(json.dumps(sim_cfg, indent=2))
+    (out / "run_config.json").write_text(json.dumps({**run_cfg, "seed": args.seed}, indent=2))
+
+    proc = log_file = None
+    if args.launch_godot:
+        proc, log_file = launch_godot(sim_cfg_path.resolve(), args.command_port, args.stream_port, out / "godot.log",
+                                      evaluation=not args.no_evaluation, extra=run_cfg["simulator"].get("extra_args", []))
+    log = JsonlLog(out / "controller.jsonl")
+    probe = recorder = controller = None
+    status = "error"
+    try:
+        connection = SimulationConnection(port=args.command_port, timeout=10.0)
+        try:
+            source = SimulationSensorSource(connection, camera_port=args.stream_port)
+            log("calibrations", t=0.0, session_id=source.session_id,
+                calibrations={k: {"id": v.calibration_id, "parent": v.parent_frame, "w": v.width, "h": v.height}
+                              for k, v in source.calibrations.items()})
+            if not args.no_record:
+                recorder = AsyncSessionRecorder(out / "session", connection.configuration, source.calibrations,
+                                                {"session_id": source.session_id, "run": out.name, "seed": args.seed},
+                                                sensors=run_cfg.get("record_sensors"))
+            if not args.no_evaluation:
+                from .evaluation import GroundTruthProbe   # evaluation-only; never given to the controller
+                probe = GroundTruthProbe(connection, out / "evaluation" / "ground_truth.jsonl")
+            robot = RobotInterface(connection)
+            faults = FaultInjector(FaultConfig.from_dict(run_cfg.get("faults"))) if run_cfg.get("faults") else None
+            controller = AutonomousController(
+                robot, source, source.calibrations, connection.configuration, log, recorder=recorder,
+                strategy_config=_dataclass_from(StrategyConfig, run_cfg.get("strategy")),
+                estimator_config=_dataclass_from(EstimatorConfig, run_cfg.get("estimator")),
+                lidar_config=_dataclass_from(LidarConfig, run_cfg.get("lidar")),
+                controller_config=_dataclass_from(ControllerConfig, run_cfg.get("controller")),
+                faults=faults, imu_mount=connection.imu_mount, gravity=connection.gravity_m_s2 or 9.8)
+            if probe:
+                probe.start()
+            controller.run(max_wall_s=args.max_wall_s)
+            status = "completed"
+            if probe:
+                time.sleep(0.2)
+        finally:
+            if probe:
+                probe.close()
+            connection.close()
+    except KeyboardInterrupt:
+        status = "interrupted"
+    except Exception as exc:  # recorded, not hidden
+        log("runner_error", error=repr(exc))
+        status = f"error: {exc!r}"
+        raise
+    finally:
+        summary = controller.summary() if controller else {}
+        summary["runner_status"] = status
+        if recorder:
+            recorder.close()
+            summary["recording"] = {"written": recorder.written, "dropped": recorder.dropped,
+                                    "error": repr(recorder.error) if recorder.error else None}
+        if probe:
+            summary["ground_truth_probe"] = {"samples": probe.samples, "errors": probe.errors}
+        (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
+        log.close()
+        if proc:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=10)
+            except Exception:
+                proc.kill()
+            log_file.close()
+    if not args.no_evaluation:
+        from .evaluation import compute_metrics
+        metrics = compute_metrics(out)
+        (out / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
+        print(json.dumps({k: metrics.get(k) for k in ("classification", "success", "grasp_success", "placement_success",
+                                                      "arrival", "position_error_m", "alignment_before_grasp",
+                                                      "completion_time_s", "first_failure")}, indent=1, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
