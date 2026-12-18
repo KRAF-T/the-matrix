@@ -38,6 +38,7 @@ class EstimatorConfig:
     max_gyro_wait_s: float = 0.15       # odometry waits at most this long for gyro coverage
     zupt_after_s: float = 0.3           # encoders still this long => zero-velocity update
     zupt_bias_gain: float = 0.02        # bias refinement rate while stationary
+    fix_sigma_floor_m: float = 0.008    # successive LiDAR fixes have correlated errors: never claim better
     good_xy: float = 0.04
     good_yaw: float = 0.05
     degraded_xy: float = 0.08
@@ -248,7 +249,7 @@ class StateEstimator:
         posterior = prior * (1 - k_xy)
         if direction is not None:
             posterior = 0.5 * (posterior + prior)
-        self.sys_xy, self.var_xy = math.sqrt(posterior), 0.0
+        self.sys_xy, self.var_xy = max(math.sqrt(posterior), self.cfg.fix_sigma_floor_m), 0.0
         self.var_yaw *= (1 - k_yaw)
         self.fixes += 1
         self.history.append((self.time, self.x, self.y, self.yaw))

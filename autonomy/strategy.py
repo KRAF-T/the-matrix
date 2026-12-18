@@ -36,8 +36,14 @@ class StrategyConfig:
     observe_window_s: float = 0.6
     align_window_s: float = 0.45
     align_lateral_tol_m: float = 0.0015
-    align_yaw_tol_rad: float = math.radians(3.0)   # gripper accepts ~5.7 deg (dot >= 0.995)
+    # A 320 mm stone between jaws with ~3 mm clearance per side tolerates only about
+    # 1 deg of yaw (the simulator's own grasp check accepts 5.7 deg, but the jaws
+    # collide first).  Within this tolerance the measured residual is still applied.
+    align_yaw_tol_rad: float = math.radians(1.5)
     align_distance_tol_m: float = 0.01
+    vision_yaw_sigma_rad: float = math.radians(3.0)    # face-normal yaw, one stationary view
+    quarry_yaw_sigma_rad: float = math.radians(0.5)    # stones still in a quarry vs the map
+    stone_moved_yaw_rad: float = math.radians(10.0)
     max_align_iterations: int = 5
     max_grasp_attempts: int = 2
     max_observation_retries: int = 2
@@ -351,6 +357,31 @@ class MatchStrategy:
             est["top_level"] = lvl
         return est
 
+    def _fuse_relative_yaw(self, ctx, pose, rel_vis):
+        """Relative yaw to the stone face: vision fused with the static-map prior.
+
+        A single 80 mm marker at 0.4 m gives the face normal to only about 2-4 deg
+        (IPPE ambiguity, correlated while the robot is still), whereas a stone still
+        in its quarry is aligned with the map and the gyro heading is good to well
+        under a degree.  The map prior is used when the two agree; if they disagree
+        by more than ``stone_moved_yaw_rad`` the stone has been moved and only
+        vision is used.
+        """
+        cfg = self.cfg
+        q = quarry(self.target["quarry"]) if self.target and self.target.get("quarry") else None
+        if q is None:
+            return rel_vis, "vision"
+        facing = pose.yaw + rel_vis
+        cands = [wrap(q.long_axis_yaw + math.pi / 2), wrap(q.long_axis_yaw - math.pi / 2)]
+        map_yaw = min(cands, key=lambda y: abs(wrap(y - facing)))
+        rel_map = wrap(map_yaw - pose.yaw)
+        if abs(wrap(rel_map - rel_vis)) > cfg.stone_moved_yaw_rad:
+            return rel_vis, "vision (stone moved)"
+        sm2 = ctx.estimate.sigma_yaw ** 2 + cfg.quarry_yaw_sigma_rad ** 2
+        sv2 = cfg.vision_yaw_sigma_rad ** 2
+        w = sv2 / (sv2 + sm2)
+        return wrap(rel_vis + w * wrap(rel_map - rel_vis)), f"map+vision (w_map={w:.2f})"
+
     def state_alignment(self, ctx):
         cfg = self.cfg
         if self.substep == 0:      # measure
@@ -372,16 +403,17 @@ class MatchStrategy:
                 return None
             sx, sy = est["center"][0], est["center"][1]
             n = est["normal"][:2] / max(np.linalg.norm(est["normal"][:2]), 1e-9)
-            rel_yaw = math.atan2(-n[1], -n[0])           # robot yaw error w.r.t. the face normal
+            p = ctx.estimate.pose
+            rel_vis = math.atan2(-n[1], -n[0])           # robot yaw error w.r.t. the measured face normal
+            rel_yaw, yaw_source = self._fuse_relative_yaw(ctx, p, rel_vis)
             # The gripper tolerance is on the stone centre in the robot frame, so the
             # lateral error is measured along robot +Y (not along the noisier normal).
             lateral, dist = sy, sx
             record = {"t": ctx.t, "iteration": self.align_iter, "stone_robot": [float(sx), float(sy), float(est["center"][2])],
-                      "rel_yaw": rel_yaw, "lateral": lateral, "distance": dist, "count": est["count"],
+                      "rel_yaw": rel_yaw, "rel_yaw_vision": rel_vis, "yaw_source": yaw_source, "lateral": lateral, "distance": dist, "count": est["count"],
                       "spread": est["spread_m"], "level": est["level"]}
             self.result["alignment"].append(record)
             self.log("alignment", **record)
-            p = ctx.estimate.pose
             world_c = p.compose(sx, sy)
             wn = (math.cos(p.yaw) * n[0] - math.sin(p.yaw) * n[1], math.sin(p.yaw) * n[0] + math.cos(p.yaw) * n[1])
             self.target["center"] = [world_c[0], world_c[1], float(est["center"][2])]
@@ -394,11 +426,14 @@ class MatchStrategy:
                     self.log("level_update", t=ctx.t, previous=self.target.get("level"), level=lvl)
                 self.target["level"] = lvl
                 ctx.gripper.issue(f"level{lvl}", ctx.t)
-                # Keep the current heading; place the measured centre exactly on the gripper axis.
+                # Apply the measured residual yaw and put the measured centre exactly on
+                # the gripper axis (lateral is measured in the robot frame, so a small
+                # rotation here does not feed back into the next measurement).
                 self.substep = 2
                 self.ctrl.goal = None
-                self.final_goal = Pose2D(world_c[0] - cfg.grasp_distance_m * math.cos(p.yaw),
-                                         world_c[1] - cfg.grasp_distance_m * math.sin(p.yaw), p.yaw)
+                yaw_final = p.yaw + rel_yaw
+                self.final_goal = Pose2D(world_c[0] - cfg.grasp_distance_m * math.cos(yaw_final),
+                                         world_c[1] - cfg.grasp_distance_m * math.sin(yaw_final), yaw_final)
                 self.log("final_approach", t=ctx.t, goal=self.final_goal.as_list())
                 return None
             self.align_iter += 1
