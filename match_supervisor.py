@@ -73,6 +73,9 @@ def run(config):
     if not isinstance(godot, str) or not godot:
         raise ValueError('invalid Godot executable')
     observation_path = config.get('observation_path')
+    lossless_nonvisual = config.get('lossless_nonvisual', False)
+    if not isinstance(lossless_nonvisual, bool) or (lossless_nonvisual and observation_path is None):
+        raise ValueError('lossless_nonvisual requires an observation path')
     if observation_path is not None and (not isinstance(observation_path, str) or not observation_path or mode != 'dual'):
         raise ValueError('observation_path requires dual mode and a new directory')
     sensor_config = config.get('sensor_config')
@@ -97,7 +100,7 @@ def run(config):
     if use_auth:
         args.append('--controller-auth')
     if observation_path is not None:
-        args.append('--observe-dual')
+        args.append('--lossless-observe' if lossless_nonvisual else '--observe-dual')
     if sensor_config:
         args.append('--sensor-config=' + sensor_config)
     if mode == 'dual':
@@ -124,7 +127,7 @@ def run(config):
                 raise RuntimeError(f'simulator exited during startup ({simulator.returncode})')
             try:
                 sock = socket.create_connection(('127.0.0.1', supervisor_port), timeout=.5)
-                sock.settimeout(2)
+                sock.settimeout(35 if lossless_nonvisual else 2)
                 break
             except OSError:
                 if time.monotonic() >= deadline:
@@ -165,6 +168,8 @@ def run(config):
             while True:
                 batch = request('observations')
                 observer_drops = max(observer_drops, batch['drops'])
+                if batch.get('observation_error'):
+                    raise RuntimeError('observation failed: ' + batch['observation_error'])
                 for item in batch['items']:
                     if item['kind'] == 'measurement':
                         sensor = item['value']['metadata']['sensor_id']
@@ -208,6 +213,15 @@ def run(config):
             if state['lifecycle'] == 'ended':
                 if state['end_reason'] != 'duration_elapsed':
                     raise RuntimeError('match ended: ' + state['end_reason'])
+                if lossless_nonvisual:
+                    barrier = request('observation_barrier')['barrier']
+                    expected = {(row['owner'], row['sensor']): row['count'] for row in barrier['expected']}
+                    expected_events = {(row['owner'], row['sensor']): row['count'] for row in barrier['expected_events']}
+                    complete = observer.close(expected=expected, expected_events=expected_events,
+                                              barrier_match_session_id=barrier['match_session_id'],
+                                              source_dropped=max(observer_drops, barrier['drops']))
+                    if not complete:
+                        raise RuntimeError('nonvisual recording failed completion accounting')
                 return state
             if state['lifecycle'] == 'running' and started_at is None:
                 started_at = now

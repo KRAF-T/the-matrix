@@ -201,6 +201,8 @@ func handle(line: String) -> void:
 		"ready": arena.controller_ready[1 if second_robot else 0] if arena.dual_robot else arena.match_started,
 		"recording_state": arena.recording_state,
 		"recording_error": arena.recording_error,
+		"observation_paused": arena.observation_paused,
+		"observation_error": arena.observation_error,
 		"shared_camera_overwrites": arena.other_stream.shared_overwrites if second_robot and arena.other_stream != null else 0,
 		"odometry": {
 			"x": arena.robot.global_position.x,

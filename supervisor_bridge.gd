@@ -1,19 +1,51 @@
 extends Node
 
-# Optional local read-only lifecycle endpoint for a trusted launcher.
+# Optional local lifecycle/diagnostic endpoint for a trusted launcher.
 const MAX_LINE := 1024
+const SEND_TIMEOUT_US := 30000000
 var server := TCPServer.new()
 var client: StreamPeerTCP
 var buffer := PackedByteArray()
 var arena: Node
 var nonce := ""
+var outgoing := PackedByteArray()
+var outgoing_sent := 0
+var outgoing_remove := 0
+var outgoing_barrier := false
+var outgoing_diagnostic_count := 0
+var outgoing_deadline_us := 0
+var observer_attached := false
+var barrier_delivered := false
 
 func start(scene: Node, port: int, expected_nonce: String) -> Error:
 	arena = scene
 	nonce = expected_nonce
 	return server.listen(port, "127.0.0.1")
 
+func disconnect_client() -> void:
+	if outgoing_diagnostic_count > 0:
+		arena.observation_drops += outgoing_diagnostic_count
+	if observer_attached and arena.observe_lossless and not barrier_delivered:
+		arena.abort_observation("observer disconnected")
+	if client != null:
+		client.disconnect_from_host()
+	client = null
+	buffer.clear()
+	outgoing.clear()
+	outgoing_sent = 0
+	outgoing_remove = 0
+	outgoing_barrier = false
+	outgoing_diagnostic_count = 0
+
+func queue_reply(value: Dictionary, remove_count := 0, is_barrier := false) -> void:
+	outgoing = (JSON.stringify(value) + "\n").to_utf8_buffer()
+	outgoing_sent = 0
+	outgoing_remove = remove_count
+	outgoing_barrier = is_barrier
+	outgoing_deadline_us = Time.get_ticks_usec() + SEND_TIMEOUT_US
+
 func _process(_delta: float) -> void:
+	arena.check_observation_timeout()
 	if client == null:
 		if server.is_connection_available():
 			client = server.take_connection()
@@ -21,55 +53,89 @@ func _process(_delta: float) -> void:
 			buffer.clear()
 		return
 	if client.poll() != OK or client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
-		client = null
-		buffer.clear()
+		disconnect_client()
+		return
+	if not outgoing.is_empty():
+		if Time.get_ticks_usec() >= outgoing_deadline_us:
+			if observer_attached:
+				arena.abort_observation("observer delivery timed out")
+			disconnect_client()
+			return
+		var write_result := client.put_partial_data(outgoing.slice(outgoing_sent))
+		if write_result[0] != OK:
+			disconnect_client()
+			return
+		var written := int(write_result[1])
+		if written > 0:
+			outgoing_sent += written
+			outgoing_deadline_us = Time.get_ticks_usec() + SEND_TIMEOUT_US
+		if outgoing_sent == outgoing.size():
+			if outgoing_remove > 0:
+				arena.observation_queue = arena.observation_queue.slice(outgoing_remove)
+				arena.resume_observation()
+			if outgoing_barrier:
+				barrier_delivered = true
+			outgoing.clear()
+			outgoing_sent = 0
+			outgoing_remove = 0
+			outgoing_barrier = false
+			outgoing_diagnostic_count = 0
 		return
 	var available := client.get_available_bytes()
-	if available == 0:
+	if available > MAX_LINE - buffer.size():
+		disconnect_client()
 		return
-	var data := client.get_data(available)
-	if data[0] != OK:
-		client.disconnect_from_host()
+	if available > 0:
+		var data := client.get_data(available)
+		if data[0] != OK:
+			disconnect_client()
+			return
+		buffer.append_array(data[1])
+	var end := buffer.find(10)
+	if end < 0:
 		return
-	buffer.append_array(data[1])
-	if buffer.size() > MAX_LINE:
-		client.disconnect_from_host()
+	var command: Variant = JSON.parse_string(buffer.slice(0, end).get_string_from_utf8())
+	buffer = buffer.slice(end + 1)
+	arena.check_ready_timeout()
+	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier"] and command.get("nonce", "") == nonce
+	if not valid:
+		queue_reply({"ok": false, "error": "invalid status request"})
 		return
-	while true:
-		var end := buffer.find(10)
-		if end < 0:
-			break
-		var command: Variant = JSON.parse_string(buffer.slice(0, end).get_string_from_utf8())
-		buffer = buffer.slice(end + 1)
-		arena.check_ready_timeout()
-		var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info"] and command.get("nonce", "") == nonce
-		if not valid:
-			client.put_data((JSON.stringify({"ok": false, "error": "invalid status request"}) + "\n").to_utf8_buffer())
-			continue
-		var action := str(command.get("action"))
-		if action in ["observations", "observation_info"]:
-			if not arena.observe_dual:
-				client.put_data("{\"ok\":false,\"error\":\"observation disabled\"}\n".to_utf8_buffer())
-				continue
-			var reply := {"ok": true, "session_id": arena.sensor_session_id, "drops": arena.observation_drops}
-			if action == "observation_info":
-				reply["source_sessions"] = {"yellow": arena.sensor_session_id, "blue": arena.sensor_session_id + "-blue"}
-				reply["configuration"] = arena.sensor_configuration.duplicate(true)
-				client.put_data((JSON.stringify(reply) + "\n").to_utf8_buffer())
+	var action := str(command.get("action"))
+	if action in ["observations", "observation_info", "observation_barrier"]:
+		if not arena.observe_dual:
+			queue_reply({"ok": false, "error": "observation disabled"})
+			return
+		var reply := {"ok": true, "session_id": arena.sensor_session_id, "drops": arena.observation_drops,
+			"observation_error": arena.observation_error}
+		if action == "observation_info":
+			observer_attached = true
+			reply["source_sessions"] = {"yellow": arena.sensor_session_id, "blue": arena.sensor_session_id + "-blue"}
+			reply["configuration"] = arena.sensor_configuration.duplicate(true)
+			queue_reply(reply)
+		elif action == "observation_barrier":
+			var barrier: Dictionary = arena.observation_barrier()
+			if barrier.is_empty():
+				queue_reply({"ok": false, "error": "observation barrier unavailable"})
 			else:
-				var count: int = mini(128, arena.observation_queue.size())
-				reply["items"] = arena.observation_queue.slice(0, count)
-				reply["remaining"] = arena.observation_queue.size() - count
-				reply["lifecycle"] = "ended" if arena.match_ended else ("running" if arena.match_started else "waiting")
-				var send_error := client.put_data((JSON.stringify(reply) + "\n").to_utf8_buffer())
-				if send_error == OK:
-					arena.observation_queue = arena.observation_queue.slice(count)
-				else:
-					client.disconnect_from_host()
-			continue
-		var result := {"ok": true, "error": "",
-			"lifecycle": "ended" if arena.match_ended else ("running" if arena.match_started else "waiting"),
-			"time": arena.simulation_time, "end_reason": arena.match_end_reason,
-			"ready": arena.controller_ready.duplicate(), "session_id": arena.sensor_session_id,
-			"recording_state": arena.recording_state}
-		client.put_data((JSON.stringify(result) + "\n").to_utf8_buffer())
+				reply["barrier"] = barrier
+				queue_reply(reply, 0, true)
+		else:
+			var count: int = mini(128, arena.observation_queue.size())
+			reply["items"] = arena.observation_queue.slice(0, count)
+			reply["remaining"] = arena.observation_queue.size() - count
+			reply["lifecycle"] = "ended" if arena.match_ended else ("running" if arena.match_started else "waiting")
+			if arena.observe_lossless:
+				queue_reply(reply, count)
+			else:
+				# Detach the snapshot before encoding so ring overwrites cannot
+				# make a later acknowledgement remove unrelated entries.
+				arena.observation_queue = arena.observation_queue.slice(count)
+				queue_reply(reply)
+				outgoing_diagnostic_count = count
+		return
+	queue_reply({"ok": true, "error": "",
+		"lifecycle": "ended" if arena.match_ended else ("running" if arena.match_started else "waiting"),
+		"time": arena.simulation_time, "end_reason": arena.match_end_reason,
+		"ready": arena.controller_ready.duplicate(), "session_id": arena.sensor_session_id,
+		"recording_state": arena.recording_state, "observation_error": arena.observation_error})

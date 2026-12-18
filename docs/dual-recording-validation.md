@@ -32,8 +32,9 @@ This capture uses idle robots and occupies both command endpoints. It is not a
 lossless capture of two independent strategies, does not record their commands,
 and does not establish end-to-end sensor delivery or recording backpressure.
 CPU/memory and high-resolution sustained recording throughput are not measured
-by this test. The complete dual supervisor, external completion barrier,
-recording backpressure and crash/disconnect handling remain to be implemented.
+by this test. The complete dual supervisor, camera-inclusive completion barrier,
+camera recording backpressure and broader crash/disconnect handling remain to
+be implemented.
 
 A separate end-to-end integration starts two authenticated controller
 processes, sends independent forward commands, observes them on the supervisor
@@ -44,8 +45,24 @@ incomplete: the observer uses a bounded dropping queue, does not capture
 cameras, and has no terminal barrier or guaranteed delivery.
 
 The match-recording format version 2 additionally records per-owner event
-counts. A trusted external barrier must supply both measurement and event
-counts before the writer can mark a session complete; deleting a trailing
-command or lifecycle event is then detected. This accounting mechanism is
-covered by tests, but the live simulator does not yet supply that trusted
-barrier. Version 1 match recordings remain readable.
+counts. A barrier must supply both measurement and event counts before the
+writer can mark a session complete; deleting a trailing command or lifecycle
+event is then detected. The simulator supplies this barrier only for the
+restricted nonvisual profile described below. Version 1 match recordings remain
+readable.
+
+## Limited lossless nonvisual profile
+
+With both cameras and sensor delivery latencies disabled in headless mode, an
+integration test ran two authenticated controllers through a 100-second match.
+The completion barrier reconciled 10,000 encoder samples, 10,000 IMU samples
+and 1,000 LiDAR scans for each team, plus the produced command, actuator and
+lifecycle event counts. `validate_match_recording` returned no errors for that
+restricted dataset. Separate tests exercised queue saturation, pause and
+resume, observer timeout and observer disconnection. The supervisor uses a
+bounded queue and a 30-second wall-clock stall deadline; the match ends on
+observer failure rather than claiming completion.
+
+This does not validate camera recording, nonzero simulated delivery latency,
+shared camera backpressure, malicious controllers, or the complete competition
+recording requirements. Intentional encoder drops fail count reconciliation.

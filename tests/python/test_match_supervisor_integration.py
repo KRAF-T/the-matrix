@@ -166,6 +166,14 @@ class SupervisorTest(unittest.TestCase):
             config = {'mode': 'dual', 'yellow': [sys.executable, '-c', code], 'blue': [sys.executable, '-c', code],
                       'fixed_fps': 120, 'command_port': command, 'camera_port': camera, 'supervisor_port': supervisor,
                       'startup_timeout_wall_s': 10, 'match_timeout_wall_s': 240, 'observation_path': str(path)}
+            lossless = os.environ.get('LOSSLESS_NONVISUAL') == '1'
+            if lossless:
+                sensor_config = json.loads(Path('sensor_config.json').read_text())
+                for camera_settings in sensor_config['simulation']['cameras'].values():
+                    camera_settings['enabled'] = False
+                sensor_path = Path(tmp) / 'sensors.json'
+                sensor_path.write_text(json.dumps(sensor_config))
+                config.update(lossless_nonvisual=True, sensor_config=str(sensor_path))
             config_path = Path(tmp) / 'config.json'
             config_path.write_text(json.dumps(config))
             result = subprocess.run([sys.executable, 'match_supervisor.py', str(config_path)], capture_output=True,
@@ -180,4 +188,12 @@ class SupervisorTest(unittest.TestCase):
             observations = list(recorded.observations())
             self.assertEqual({item.owner for item in observations}, {'yellow', 'blue'})
             self.assertGreater(max(item.measurement.metadata.acquisition_time_s for item in observations), 99)
-            self.assertIn('recording is incomplete', validate_match_recording(path))
+            if lossless:
+                self.assertEqual(validate_match_recording(path), [])
+                for owner in ('yellow', 'blue'):
+                    own = [item for item in observations if item.owner == owner]
+                    self.assertEqual(sum(item.measurement.metadata.sensor_id == 'imu' for item in own), 10000)
+                    self.assertEqual(sum(item.measurement.metadata.sensor_id == 'wheel_encoders' for item in own), 10000)
+                    self.assertEqual(sum(item.measurement.metadata.sensor_id == 'lidar' for item in own), 1000)
+            else:
+                self.assertIn('recording is incomplete', validate_match_recording(path))

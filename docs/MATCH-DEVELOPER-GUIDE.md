@@ -237,3 +237,35 @@ by the supervisor. It does not account for every possible terminal or network
 loss and is not a completion barrier. The observer never grants controllers
 access to the opponent's private data; the supervisor endpoint is intended only
 for a trusted launcher and its nonce does not provide same-user OS isolation.
+
+### Lossless nonvisual profile
+
+The supervisor also has a limited completion-barrier profile for dual headless
+matches **with every camera disabled and all sensor delivery latencies set to
+zero**. For example, copy `examples/match_starter/supervisor.json`, set
+`headless` to `true`, and add:
+
+```json
+{
+  "sensor_config": "res://examples/configs/dual-nonvisual-lossless.json",
+  "observation_path": "/tmp/new-lossless-nonvisual-session",
+  "lossless_nonvisual": true
+}
+```
+
+Merge these keys into the supervisor configuration; the destination directory
+must not exist. At the queue high-water mark Godot pauses simulated physics
+until the observer drains enough data. A stalled observer has 30 wall-clock
+seconds to make room; a disconnect, overflow or timeout ends the match with
+`observer_failure` and prevents a complete session. The usual motion watchdog
+uses simulation time and therefore does not advance while physics is paused.
+The supervisor's `match_timeout_wall_s` still uses wall time, so allow enough
+for slow disk or sensor processing.
+
+At normal termination the simulator supplies scheduled per-owner sensor counts
+and produced per-owner event counts. The recorder marks the nonvisual session
+complete only if the match ID, counts and sequences agree and no source drops
+were reported. Reconcile with `python3 sensor_match_session.py validate PATH`.
+Intentional encoder sample drops produce gaps and prevent completion. This
+profile does **not** capture cameras and is not the full five-camera recording
+required for a complete match dataset.

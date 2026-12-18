@@ -97,6 +97,14 @@ var match_bridge: Node
 var other_bridge: Node
 var supervisor_bridge: Node
 var observe_dual := false
+var observe_lossless := false
+var observation_terminal := false
+var observation_error := ""
+var observation_paused := false
+var observation_deadline_us := 0
+var observation_event_counts := {}
+const OBSERVATION_STALL_TIMEOUT_US := 30000000
+const OBSERVATION_PAUSE_AT := 896
 var observation_queue: Array[Dictionary] = []
 var observation_drops := 0
 const OBSERVATION_QUEUE_LIMIT := 1024
@@ -169,7 +177,8 @@ const ENCODER_QUEUE_LIMIT := 512
 
 
 func _ready() -> void:
-	observe_dual = "--observe-dual" in OS.get_cmdline_user_args()
+	observe_lossless = "--lossless-observe" in OS.get_cmdline_user_args()
+	observe_dual = observe_lossless or "--observe-dual" in OS.get_cmdline_user_args()
 	controller_auth = "--controller-auth" in OS.get_cmdline_user_args()
 	if controller_auth:
 		yellow_controller_token = OS.get_environment("MATRIX_YELLOW_TOKEN")
@@ -668,6 +677,29 @@ func _ready() -> void:
 		push_error("Dual observation requires sensor mode, two robots and a supervisor endpoint")
 		get_tree().quit(1)
 		return
+	if observe_lossless:
+		if DisplayServer.get_name() != "headless":
+			push_error("Lossless nonvisual profile requires headless mode")
+			get_tree().quit(1)
+			return
+		for id in ["camera_central", "camera_lateral", "camera_robot"]:
+			if sensor_scheduler.sensors[id].enabled:
+				push_error("Lossless nonvisual profile requires all cameras disabled")
+				get_tree().quit(1)
+				return
+		for id in ["camera_lateral", "camera_robot"]:
+			if other_sensor_scheduler.sensors[id].enabled:
+				push_error("Lossless nonvisual profile requires both robots' cameras disabled")
+				get_tree().quit(1)
+				return
+		for settings in [dynamics_profile.imu, other_dynamics_profile.imu, encoder_settings, other_encoder_settings, lidar_parameters, other_lidar_parameters]:
+			if float(settings.get("latency_s", 0.0)) != 0.0:
+				push_error("Lossless nonvisual profile does not yet support sensor latency")
+				get_tree().quit(1)
+				return
+		supervisor_bridge.process_mode = Node.PROCESS_MODE_ALWAYS
+		match_bridge.process_mode = Node.PROCESS_MODE_ALWAYS
+		other_bridge.process_mode = Node.PROCESS_MODE_ALWAYS
 	if venue_enabled:
 		build_venue()
 		update_venue(0.0)
@@ -1118,16 +1150,67 @@ func recording_barrier() -> Dictionary:
 # Best-effort observer is independent of robot queues. Overflow is explicit;
 # it is diagnostic only and never constitutes a lossless completion barrier.
 func observe(owner: String, kind: String, value: Dictionary) -> void:
-	if not observe_dual:
+	if not observe_dual or observation_terminal:
 		return
+	if observation_queue.size() >= OBSERVATION_QUEUE_LIMIT:
+		if observe_lossless:
+			abort_observation("observation queue overflow")
+			return
+		observation_queue.pop_front()
+		observation_drops += 1
 	var entry := {"owner": owner, "kind": kind, "time": simulation_time, "value": value.duplicate(true)}
 	if kind == "measurement":
 		entry.value.metadata["match_session_id"] = sensor_session_id
 		entry.value.metadata["owner_id"] = owner
-	if observation_queue.size() >= OBSERVATION_QUEUE_LIMIT:
-		observation_queue.pop_front()
-		observation_drops += 1
+	else:
+		var key := owner + ":" + kind
+		observation_event_counts[key] = int(observation_event_counts.get(key, 0)) + 1
 	observation_queue.append(entry)
+	if observe_lossless and not observation_paused and observation_queue.size() >= OBSERVATION_PAUSE_AT:
+		observation_paused = true
+		observation_deadline_us = Time.get_ticks_usec() + OBSERVATION_STALL_TIMEOUT_US
+		get_tree().paused = true
+
+
+func resume_observation() -> void:
+	if observe_lossless and observation_paused and observation_error.is_empty() and not observation_terminal and observation_queue.size() < OBSERVATION_PAUSE_AT / 2:
+		observation_paused = false
+		observation_deadline_us = 0
+		get_tree().paused = false
+
+
+func check_observation_timeout() -> void:
+	if observe_lossless and observation_paused and observation_error.is_empty() and Time.get_ticks_usec() >= observation_deadline_us:
+		abort_observation("observer stalled for 30 wall-clock seconds")
+
+
+func abort_observation(reason: String) -> void:
+	if not observe_lossless or not observation_error.is_empty():
+		return
+	observation_error = reason
+	observation_terminal = true
+	finish_match("observer_failure")
+	get_tree().paused = true
+
+
+func observation_barrier() -> Dictionary:
+	if not observe_lossless or not observation_terminal or not observation_error.is_empty() or match_end_reason != "duration_elapsed" or not observation_queue.is_empty():
+		return {}
+	var expected := []
+	for pair in [["yellow", sensor_scheduler], ["blue", other_sensor_scheduler]]:
+		for id in ["wheel_encoders", "imu"]:
+			var state: Dictionary = pair[1].sensors[id]
+			if state.enabled:
+				expected.append({"owner": pair[0], "sensor": id, "count": int(state.sequence)})
+	if sensor_lidar_enabled:
+		expected.append({"owner": "yellow", "sensor": "lidar", "count": rolling_sequence})
+	if other_lidar_enabled:
+		expected.append({"owner": "blue", "sensor": "lidar", "count": other_lidar_sequence})
+	var events := []
+	for key in observation_event_counts:
+		var parts := str(key).split(":", false, 1)
+		events.append({"owner": parts[0], "sensor": parts[1], "count": observation_event_counts[key]})
+	return {"match_session_id": sensor_session_id, "expected": expected, "expected_events": events, "drops": observation_drops}
 
 
 func observe_feedback() -> void:
@@ -1444,6 +1527,8 @@ func finish_match(reason: String) -> void:
 	match_ended = true
 	match_end_reason = reason
 	observe("match", "lifecycle", {"state": "ended", "reason": reason})
+	if observe_lossless:
+		observation_terminal = true
 	remote_drive = Vector3.ZERO
 	other_drive = Vector3.ZERO
 	remote_deadline = 0.0
