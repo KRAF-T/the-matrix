@@ -94,6 +94,9 @@ func handle(line: String) -> void:
 			"evaluation":
 				if not arena.evaluation_enabled:
 					error = "evaluation disabled"
+			"camera_truth":
+				if not arena.camera_evaluation_enabled:
+					error = "camera evaluation disabled"
 			"calibrations":
 				if not arena.sensor_mode:
 					error = "sensor mode disabled"
@@ -127,6 +130,10 @@ func handle(line: String) -> void:
 		response["evaluation"] = arena.evaluation_state()
 	if parsed is Dictionary and parsed.get("action", "") == "recording_barrier" and error.is_empty():
 		response["barrier"] = arena.recording_barrier()
+	if parsed is Dictionary and parsed.get("action", "") == "camera_truth" and error.is_empty():
+		response["camera_truth"] = arena.camera_truth_queue.duplicate(true)
+		response["camera_truth_drops"] = arena.camera_truth_drops
+		arena.camera_truth_queue.clear()
 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
 		response["configuration"] = arena.sensor_configuration
 		response["calibrations"] = arena.sensor_calibrations()

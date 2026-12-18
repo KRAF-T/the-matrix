@@ -1,0 +1,42 @@
+{
+  "record_exit": 0,
+  "status": "complete",
+  "wall_record_s": 14.357707459,
+  "simulation_s": 10.0916666666667,
+  "sqlite_bytes": 114335744,
+  "logical_write_mib_s": 7.5944619161083295,
+  "measurements": 2218,
+  "camera_frames_observed": 100,
+  "camera_frames_replayed": 100,
+  "jpeg_comparison": "bytes",
+  "jpeg_match": true,
+  "replay_s": 0.31362520800000127,
+  "logical_replay_mib_s": 347.6731452657962,
+  "sampled_peak_rss_kib_recording": {
+    "godot": 470512,
+    "recorder": 142816
+  },
+  "recorder_peak_rss_bytes": 146341888,
+  "process_disk_read_bytes": 1110016,
+  "process_disk_write_bytes": 240156672,
+  "process_disk_write_mib_s": 15.951798060660012,
+  "validation_errors": [],
+  "accounting": {
+    "expected": {
+      "central": 100,
+      "imu": 1009,
+      "lidar": 100,
+      "wheel_encoders": 1009
+    },
+    "recorded": {
+      "central": 100,
+      "wheel_encoders": 1009,
+      "imu": 1009,
+      "lidar": 100
+    },
+    "count_difference": {},
+    "sequence_discontinuities": [],
+    "receiver_dropped_packets": 0,
+    "session_matches": true
+  }
+}

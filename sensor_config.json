@@ -114,6 +114,69 @@
       ],
       "blind_sectors_rad": [],
       "overrides": {}
+    },
+    "camera_profiles": {
+      "legacy": {
+        "resolution_px": [
+          640,
+          360
+        ],
+        "hz": 30
+      },
+      "development": {
+        "resolution_px": [
+          640,
+          480
+        ],
+        "hz": 30
+      },
+      "intermediate": {
+        "resolution_px": [
+          1920,
+          1440
+        ],
+        "hz": 30
+      },
+      "hawkeye_reference": {
+        "resolution_px": [
+          4624,
+          3472
+        ],
+        "hz": 10
+      }
+    },
+    "mast_camera_id": null,
+    "camera_effect_profiles": {
+      "ideal": {
+        "enabled": false
+      },
+      "low_light": {
+        "enabled": true,
+        "exposure_gain": 0.35,
+        "noise_std": 0.035
+      },
+      "motion": {
+        "enabled": true,
+        "exposure_s": 0.012,
+        "readout_s": 0.02,
+        "vibration_rad": 0.001,
+        "vibration_hz": 35
+      },
+      "defocused": {
+        "enabled": true,
+        "focus_radius_px": 2.0
+      },
+      "autofocus_demo": {
+        "enabled": true,
+        "focus": {
+          "mode": "auto",
+          "distance_m": 1.0,
+          "max_distance_m": 5.0,
+          "response_m_s": 1.0,
+          "blur_px_per_diopter": 2.0,
+          "max_blur_px": 8.0
+        }
+      }
     }
   }
 }

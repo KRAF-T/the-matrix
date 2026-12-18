@@ -1,0 +1,37 @@
+{
+  "purpose": "Temporary combined checkout; recording branch 695abd5 plus camera branch 2220950 and then-uncommitted truth/timing work; recording additions manually reconciled. This is not a merged post-integration test.",
+  "simulation_s": 5.08333333333338,
+  "wall_record_s": 7.386924791999999,
+  "record_exit": 0,
+  "status": "complete",
+  "sqlite_bytes": 57356288,
+  "measurements": 1116,
+  "camera_frames_observed": 50,
+  "camera_frames_replayed": 50,
+  "jpeg_comparison": "receiver bytes",
+  "jpeg_match": true,
+  "replay_s": 0.1959340419999993,
+  "godot_sampled_peak_rss_kib": 468976,
+  "recorder_peak_rss_bytes": 90030080,
+  "validation_errors": [],
+  "expected": {
+    "central": 50,
+    "imu": 508,
+    "lidar": 50,
+    "wheel_encoders": 508
+  },
+  "recorded": {
+    "central": 50,
+    "imu": 508,
+    "lidar": 50,
+    "wheel_encoders": 508
+  },
+  "sequence_discontinuities": [],
+  "receiver_dropped_packets": 0,
+  "session_matches": true,
+  "temporary_source_sha256": {
+    "arena.gd": "e718b482d6cba9ead6107e99fa5f07ac21c6a7c22fdf9427fb9c9e75fc56b1c1",
+    "camera_stream.gd": "2e12a6121e4396e00be401b767a68105fe53d2a9ce286bf601454505c4407d9b",
+    "match_bridge.gd": "38f2cdb781eb0d1b524230fe9e2e59a7f40b47700852c472d9771567fdf5c5c9"
+  }
+}

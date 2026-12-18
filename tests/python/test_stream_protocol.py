@@ -2,6 +2,7 @@ import socket
 import json
 import struct
 import unittest
+import threading
 from unittest.mock import patch
 from camera_stream import frames
 
@@ -29,6 +30,31 @@ class StreamProtocolTest(unittest.TestCase):
         finally:
             client.close()
             server.close()
+
+    def test_evt5_accepts_large_camera_payload(self):
+        client, server = socket.socketpair()
+        size = 4_000_001
+        camera = {'sensor_id': 'central', 'payload_size': size, 'sequence': 0,
+                  'session_id': 's', 'schema_version': 1, 'calibration_id': 'cal',
+                  'acquisition_time_s': 1.0, 'acquisition_monotonic_us': 1,
+                  'frame_id': 'camera_central', 'encoding': 'jpeg', 'width': 4624, 'height': 3472}
+        envelope = {'schema_version': 1, 'session_id': 's', 'sequence': 0,
+                    'acquisition_time_s': 1.0, 'acquisition_monotonic_us': 1,
+                    'cameras': [camera], 'lidar': {'distances': [], 'time_s': 1, 'monotonic_us': 1}}
+        raw = json.dumps(envelope).encode()
+        def write():
+            with server:
+                server.sendall(b'EVT5' + struct.pack('<I', len(raw)) + raw + b'x' * size)
+        worker = threading.Thread(target=write)
+        worker.start()
+        try:
+            with patch('camera_stream.socket.create_connection', return_value=client):
+                frame, = list(frames())
+            self.assertEqual(len(frame.jpeg['central']), size)
+            self.assertEqual(frame.camera_metadata['central']['width'], 4624)
+        finally:
+            client.close()
+            worker.join()
 
     def test_evt4_sparse_images_and_sequences(self):
         client, server = socket.socketpair()

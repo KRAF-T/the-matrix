@@ -59,7 +59,7 @@ def frames(port: int = 8765, timeout: float = 10.0) -> Iterator[Frame]:
                     images, sequences, calibrations, metadata = {}, {}, {}, {}
                     for camera in envelope["cameras"]:
                         name, size = camera["sensor_id"], camera["payload_size"]
-                        if (name in images or not 0 < size <= 4_000_000
+                        if (name in images or not 0 < size <= 64_000_000
                                 or camera["session_id"] != envelope["session_id"] or camera["schema_version"] != 1
                                 or camera["acquisition_time_s"] != envelope["acquisition_time_s"]
                                 or camera["acquisition_monotonic_us"] != envelope["acquisition_monotonic_us"]
