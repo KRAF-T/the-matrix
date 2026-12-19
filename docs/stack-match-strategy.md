@@ -71,6 +71,17 @@ Match miroir (`stack` des deux côtés, dashboard) :
 | + caméras d'angle désactivées (`cameras.lateral.enabled: false`) | 10 Hz | 24 | 16 |
 | + Godot lancé avec `--disable-vsync` | 12 Hz | 34 | 29 |
 
+Pour lancer ce match miroir (environnement Python avec numpy et OpenCV activé, depuis la racine du dépôt) :
+
+```sh
+python3 match_supervisor.py autonomy/configs/supervisor-stack-mirror.json
+```
+
+Les journaux des deux programmes sont écrits dans `runs/mirror/`. La config capteurs
+`examples/configs/stack-fast-mirror.json` est celle que `autonomy.run` produit pour `stack_fast.json` (graine 0), avec
+`cameras.lateral.enabled: false` ; à régénérer si `stack_fast.json` change. L'option `engine_args` du supervisor
+place des options moteur de Godot (ici `--disable-vsync`) avant `--path`.
+
 ## Tests
 
 * `godot --headless --path . --script res://tests/gripper_stack.gd -- --physics` : prise par le bas, levée,

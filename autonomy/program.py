@@ -51,6 +51,7 @@ def main(argv=None):
     log = _no_log
     if args.log:
         from .recording import JsonlLog
+        Path(args.log).parent.mkdir(parents=True, exist_ok=True)
         log = JsonlLog(Path(args.log))
     with MatchRobot(args.team, command_port=args.command_port, camera_port=args.camera_port, timeout=10.0) as robot:
         LOG.info("team %s marker %s sensors %s", args.team, robot.marker_id, robot.inventory())

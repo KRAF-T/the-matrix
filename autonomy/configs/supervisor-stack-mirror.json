@@ -1,0 +1,32 @@
+{
+  "mode": "dual",
+  "yellow": [
+    "python3",
+    "-m",
+    "autonomy.program",
+    "--config",
+    "autonomy/configs/stack_fast.json",
+    "--log",
+    "runs/mirror/yellow.jsonl"
+  ],
+  "blue": [
+    "python3",
+    "-m",
+    "autonomy.program",
+    "--config",
+    "autonomy/configs/stack_fast.json",
+    "--log",
+    "runs/mirror/blue.jsonl"
+  ],
+  "command_port": 8766,
+  "camera_port": 8765,
+  "supervisor_port": 8770,
+  "headless": false,
+  "dashboard": true,
+  "engine_args": [
+    "--disable-vsync"
+  ],
+  "startup_timeout_wall_s": 60,
+  "match_timeout_wall_s": 400,
+  "sensor_config": "res://examples/configs/stack-fast-mirror.json"
+}
