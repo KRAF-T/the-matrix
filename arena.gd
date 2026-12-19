@@ -35,6 +35,11 @@ const ROBOT_PUSH_FORCE := 12.0
 const ROBOT_SPEED := 0.35
 
 const ROBOT_TURN_RATE := 1.6
+## Speed limits of the controlled robots (normalized bridge commands are scaled by these). Defaults keep the
+## historical 0.35 m/s and 1.6 rad/s; `simulation.robot_max_speed_m_s` / `robot_max_turn_rad_s` override them.
+## The scripted opponent keeps ROBOT_SPEED. Wheel speeds remain capped by the dynamics profile (max_wheel_rad_s).
+var robot_speed := ROBOT_SPEED
+var robot_turn_rate := ROBOT_TURN_RATE
 const LOOP_DURATION := 18.0
 ## Fixed beacon supports (general rules G.3, figure 2): each end edge carries three, two of the owning team's colour
 ## in the corners and one of the other colour in the middle; a team's three sites are therefore its two corners on its
@@ -240,6 +245,12 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 		ready_timeout_s = float(timeout_value)
+		robot_speed = float(settings.get("robot_max_speed_m_s", ROBOT_SPEED))
+		robot_turn_rate = float(settings.get("robot_max_turn_rad_s", ROBOT_TURN_RATE))
+		if not is_finite(robot_speed) or robot_speed <= 0.0 or not is_finite(robot_turn_rate) or robot_turn_rate <= 0.0:
+			push_error("Invalid robot speed limits")
+			get_tree().quit(1)
+			return
 		var profiles: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://dynamics_profiles.json"))
 		var profile_name := str(settings.get("dynamics_profile", "ideal"))
 		for arg in OS.get_cmdline_user_args():
@@ -2010,7 +2021,7 @@ func build_dashboard() -> void:
 
 
 func wheel_command_speeds(normalized: PackedFloat32Array) -> PackedFloat32Array:
-	var max_rad_s := ROBOT_SPEED / wheel_radius
+	var max_rad_s := robot_speed / wheel_radius
 	var out := PackedFloat32Array([0, 0, 0, 0])
 	for i in range(4):
 		out[i] = clampf(normalized[i], -1.0, 1.0) * max_rad_s
@@ -2028,8 +2039,8 @@ func drive_robot(delta: float) -> void:
 		right = drive.x
 		forward = drive.y
 		turn = drive.z
-	var speeds := Mecanum.wheel_speeds(forward * ROBOT_SPEED, right * ROBOT_SPEED,
-		turn * ROBOT_TURN_RATE, wheel_radius, (wheel_half_track + wheel_half_wheelbase), ROBOT_SPEED)
+	var speeds := Mecanum.wheel_speeds(forward * robot_speed, right * robot_speed,
+		turn * robot_turn_rate, wheel_radius, (wheel_half_track + wheel_half_wheelbase), robot_speed)
 	if match_mode and remote_wheels.size() == 4 and (simulation_time if sensor_mode else Time.get_ticks_msec() / 1000.0) < remote_deadline:
 		speeds = wheel_command_speeds(remote_wheels)
 	var command := Mecanum.body_velocity(speeds, wheel_radius, (wheel_half_track + wheel_half_wheelbase))
@@ -2051,10 +2062,7 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 		var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
 		# `exclude` returns a copy: appending to it silently did nothing, so the held stone (touching the jaws)
 		# blocked every rotation.  Build the complete list first, then assign it.
-		var excluded: Array[RID] = [body.get_rid()]
-		if actuator.held:
-			excluded.append(actuator.held.get_rid())
-		shape_query.exclude = excluded
+		shape_query.exclude = actuator.excluded_rids()
 		shape_query.collision_mask = body.collision_mask
 		var rotation_clear := true
 		for child in body.get_children():
@@ -2234,8 +2242,8 @@ func acquire_other_lidar(time: float) -> void:
 func drive_other_robot(delta: float) -> void:
 	# Experimental independent actuator endpoint. Commands expire in simulation time.
 	var drive := other_drive if simulation_time < other_deadline else Vector3.ZERO
-	var speeds := Mecanum.wheel_speeds(drive.y * ROBOT_SPEED, drive.x * ROBOT_SPEED,
-		drive.z * ROBOT_TURN_RATE, wheel_radius, wheel_half_track + wheel_half_wheelbase, ROBOT_SPEED)
+	var speeds := Mecanum.wheel_speeds(drive.y * robot_speed, drive.x * robot_speed,
+		drive.z * robot_turn_rate, wheel_radius, wheel_half_track + wheel_half_wheelbase, robot_speed)
 	if other_wheels.size() == 4 and simulation_time < other_deadline:
 		speeds = wheel_command_speeds(other_wheels)
 	var command := Mecanum.body_velocity(speeds, wheel_radius, wheel_half_track + wheel_half_wheelbase)

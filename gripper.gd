@@ -28,9 +28,26 @@ var status := "ouverte"
 var pending_close := false
 var jaw_collisions: Array[CollisionShape3D] = []
 var bridge_collision: CollisionShape3D
+# Optional stack carrying (simulation assumption, off by default): the stones resting on the gripped stone
+# ride on it, held by friction only. Their horizontal velocity can change by at most stack_friction_mu * g per
+# second; when the gripped stone's velocity departs from it by more than STACK_SLIP_TOLERANCE (hard braking,
+# abrupt start, impact) they are released as free rigid bodies with their own velocity and slide or fall.
+const STACK_SLIP_TOLERANCE := 0.03
+var carry_stack := false
+var stack_lift := 0.012
+var stack_friction_mu := 0.4
+var riders: Array[RigidBody3D] = []
+var rider_relative: Array[Transform3D] = []
+var rider_velocity := Vector3.ZERO
+var last_payload_position := Vector3.ZERO
+var payload_motion_valid := false
 
 
 func setup(body: CharacterBody3D, candidates: Array[RigidBody3D], config: Dictionary = {}) -> void:
+	carry_stack = bool(config.get("carry_stack", false))
+	stack_lift = float(config.get("stack_lift_m", 0.012))
+	stack_friction_mu = float(config.get("stack_friction_mu", 0.4))
+	assert(stack_lift >= 0.0 and stack_friction_mu > 0.0)
 	jaw_open = float(config.get("jaw_open_m", JAW_OPEN))
 	jaw_contact = float(config.get("jaw_contact_m", JAW_CONTACT))
 	stone_center_z = float(config.get("stone_center_z_m", STONE_CENTER_Z))
@@ -87,13 +104,39 @@ func set_level(index: int) -> void:
 
 
 func lift_clearance() -> void:
-	target_height = LIFT_HEIGHT
+	# A carried stack is only raised off the table: lifting it to the clearance height would put the top
+	# stone above the LiDAR plane and in front of the mast.
+	target_height = height + stack_lift if not riders.is_empty() else LIFT_HEIGHT
 	status = "levage"
+
+
+func release_riders(velocity: Vector3) -> void:
+	for rider in riders:
+		if not is_instance_valid(rider):
+			continue
+		robot.remove_collision_exception_with(rider)
+		rider.freeze = false
+		rider.sleeping = false
+		rider.linear_velocity = velocity
+		rider.angular_velocity = Vector3.ZERO
+	riders.clear()
+	rider_relative.clear()
+
+
+func excluded_rids() -> Array[RID]:
+	var excluded: Array[RID] = [robot.get_rid()]
+	if is_instance_valid(held):
+		excluded.append(held.get_rid())
+	for rider in riders:
+		if is_instance_valid(rider):
+			excluded.append(rider.get_rid())
+	return excluded
 
 
 func open() -> void:
 	pending_close = false
 	target_opening = jaw_open
+	release_riders(Vector3.ZERO)
 	if is_instance_valid(held):
 		robot.remove_collision_exception_with(held)
 		held.freeze = false
@@ -135,8 +178,35 @@ func advance(delta: float) -> void:
 		else:
 			held.global_transform = candidate
 			held_relative = robot.global_transform.affine_inverse() * candidate
+		update_riders(delta)
 	height = next_height
 	update_visuals()
+
+
+func update_riders(delta: float) -> void:
+	if riders.is_empty():
+		payload_motion_valid = false
+		return
+	var payload_position := held.global_position
+	if payload_motion_valid and delta > 0.0:
+		var velocity := (payload_position - last_payload_position) / delta
+		velocity.y = 0.0
+		# Friction-limited velocity of the stones on top.
+		var change := velocity - rider_velocity
+		var limit := stack_friction_mu * 9.81 * delta
+		rider_velocity += change if change.length() <= limit else change.normalized() * limit
+		if (velocity - rider_velocity).length() > STACK_SLIP_TOLERANCE:
+			release_riders(rider_velocity)
+			status = "pile glissée"
+			payload_motion_valid = false
+			return
+	else:
+		rider_velocity = Vector3.ZERO
+	last_payload_position = payload_position
+	payload_motion_valid = true
+	for i in range(riders.size()):
+		if is_instance_valid(riders[i]):
+			riders[i].global_transform = held.global_transform * rider_relative[i]
 
 
 func update_visuals() -> void:
@@ -151,10 +221,7 @@ func update_visuals() -> void:
 func geometry_clear(next_height: float, next_opening: float) -> bool:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.collision_mask = 3
-	var excluded: Array[RID] = [robot.get_rid()]
-	if is_instance_valid(held):
-		excluded.append(held.get_rid())
-	query.exclude = excluded
+	query.exclude = excluded_rids()
 	var positions := [
 		Vector3(0, next_height, -0.16),
 		Vector3(-next_opening - 0.009, next_height, -0.22),
@@ -193,25 +260,66 @@ func try_grasp() -> void:
 	held.freeze = true
 	robot.add_collision_exception_with(held)
 	status = "pierre saisie"
+	if carry_stack:
+		collect_riders()
+
+
+func collect_riders() -> void:
+	# Stones stacked flat on the gripped one, each resting on the previous (centres within 2 cm horizontally,
+	# one stone height above, same orientation).
+	var base: RigidBody3D = held
+	var found := true
+	while found:
+		found = false
+		for stone in stones:
+			if not is_instance_valid(stone) or stone.freeze or stone == held or riders.has(stone):
+				continue
+			var local := base.global_transform.affine_inverse() * stone.global_position
+			var aligned := absf(base.global_basis.x.dot(stone.global_basis.x))
+			if absf(local.x) <= 0.02 and absf(local.z) <= 0.02 and absf(local.y - STONE_SIZE.y) <= 0.012 and aligned >= 0.99:
+				stone.linear_velocity = Vector3.ZERO
+				stone.angular_velocity = Vector3.ZERO
+				stone.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+				stone.freeze = true
+				robot.add_collision_exception_with(stone)
+				riders.append(stone)
+				rider_relative.append(held.global_transform.affine_inverse() * stone.global_transform)
+				base = stone
+				found = true
+				break
+	payload_motion_valid = false
+	rider_velocity = Vector3.ZERO
+	if not riders.is_empty():
+		status = "pile saisie"
 
 
 func payload_clear(target: Transform3D, rising := false) -> bool:
 	if not is_instance_valid(held):
 		return true
+	# The gripped stone and, for a carried stack, every stone riding on it.
+	if not piece_clear(target, held.global_transform, rising):
+		return false
+	for i in range(riders.size()):
+		if is_instance_valid(riders[i]) and not piece_clear(target * rider_relative[i], held.global_transform * rider_relative[i], rising):
+			return false
+	return true
+
+
+func piece_clear(target: Transform3D, current: Transform3D, rising: bool) -> bool:
 	var shape := BoxShape3D.new()
 	shape.size = STONE_SIZE - Vector3(0.004, 0.004, 0.004)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = shape
 	query.transform = target
 	query.collision_mask = 3
-	query.exclude = [held.get_rid(), robot.get_rid()]
+	query.exclude = excluded_rids()
 	var space := get_world_3d().direct_space_state
 	var contacts := space.intersect_shape(query, 32)
 	if contacts.is_empty():
 		return true
 	if not rising:
 		return false
-	query.transform = held.global_transform
+	query.transform = current
 	var previous_contacts := space.intersect_shape(query, 32)
 	for contact in contacts:
 		var existing := false
@@ -220,6 +328,6 @@ func payload_clear(target: Transform3D, rising := false) -> bool:
 				existing = true
 				break
 		var collider := contact.collider as Node3D
-		if not existing or collider == null or collider.global_position.y >= held.global_position.y:
+		if not existing or collider == null or collider.global_position.y >= current.origin.y:
 			return false
 	return true

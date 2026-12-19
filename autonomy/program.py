@@ -20,7 +20,7 @@ sys.path.insert(0, str(REPO))
 
 from match_sdk import MatchRobot  # noqa: E402
 
-from .config import _dataclass_from, load_run_config, strategy_factory_from  # noqa: E402
+from .config import _dataclass_from, apply_bridge_limits, load_run_config, strategy_factory_from  # noqa: E402
 from .controller import AutonomousController, ControllerConfig  # noqa: E402
 from .estimator import EstimatorConfig  # noqa: E402
 from .interface import RobotInterface  # noqa: E402
@@ -47,6 +47,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     run_cfg = load_run_config(args.config)
+    apply_bridge_limits(run_cfg)
     log = _no_log
     if args.log:
         from .recording import JsonlLog
