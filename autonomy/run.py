@@ -85,7 +85,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--team", choices=("yellow", "blue"), default="yellow")
-    ap.add_argument("--dual-robot", action="store_true", help="two-robot match: blue uses command port+1 and stream port+3; evaluation is unavailable")
+    ap.add_argument("--dual-robot", action="store_true", help="two-robot match: blue uses command port+1 and stream port+3 (run the blue program separately); ground truth is collected from the yellow connection")
     ap.add_argument("--launch-godot", action="store_true", help="start a private simulator instance for this run")
     ap.add_argument("--command-port", type=int, default=9766)
     ap.add_argument("--stream-port", type=int, default=9765)
@@ -96,8 +96,6 @@ def main(argv=None):
     ap.add_argument("--max-wall-s", type=float, default=240.0)
     args = ap.parse_args(argv)
 
-    if args.dual_robot:
-        args.no_evaluation = True   # the evaluation channel is single-robot only
     run_cfg = load_run_config(args.config)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=False)

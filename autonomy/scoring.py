@@ -1,4 +1,4 @@
-"""Evaluation-only: official-rule score of the yellow robot from the final ground-truth snapshot.
+"""Evaluation-only: official-rule score of each robot from the final ground-truth snapshot.
 
 Implements the rules the simulator can represent (stones, walls, return to the throne room).  Graal, PAMI,
 bombardment and vertical constructions (towers, door) are not modelled by the simulator and score 0 here.
@@ -15,8 +15,23 @@ from .field import STONE_LEVEL_CENTER_Z, YELLOW_CONSTRUCTION_ZONES, YELLOW_THRON
 from .geometry import Pose2D
 
 
-def score_final(final):
-    """``final`` is one ground-truth row (``world_truth``)."""
+def _to_team_frame(final, team):
+    """Ground truth is in the world frame; the blue team frame is the world rotated by pi about Z."""
+    if team == "yellow":
+        return final
+    rot = lambda p: [-p[0], -p[1], p[2] + math.pi]
+    return {**final, "robot": rot(final["opponent"]),
+            "stones": [{**s, "x": -s["x"], "y": -s["y"], "long_axis_yaw": s["long_axis_yaw"] + math.pi} for s in final["stones"]]}
+
+
+def score_both(final):
+    """Scores of both teams (two-robot match).  Stones are scored in the zones of the team they lie in."""
+    return {team: score_final(final, team) for team in ("yellow", "blue")}
+
+
+def score_final(final, team="yellow"):
+    """``final`` is one ground-truth row (``world_truth``); ``team`` selects whose zones and throne room count."""
+    final = _to_team_frame(final, team)
     zones = {z.name: [] for z in YELLOW_CONSTRUCTION_ZONES}
     for i, s in enumerate(final["stones"]):
         if abs(s["tilt"][0]) > 0.3 or abs(s["tilt"][1]) > 0.3:      # not lying flat
@@ -44,11 +59,11 @@ def score_final(final):
             "total": stones + 5 * walls + arrival, "t": final["t"]}
 
 
-def score_run(run_dir):
+def score_run(run_dir, both=False):
     path = Path(run_dir) / "evaluation" / "ground_truth.jsonl"
     rows = [json.loads(l) for l in open(path) if l.strip()]
-    return score_final(rows[-1])
+    return score_both(rows[-1]) if both else score_final(rows[-1])
 
 
 if __name__ == "__main__":
-    print(json.dumps(score_run(sys.argv[1]), indent=1))
+    print(json.dumps(score_run(sys.argv[1], both="--both" in sys.argv), indent=1))
