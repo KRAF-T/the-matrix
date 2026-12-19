@@ -2,7 +2,7 @@
   "extends": "stage_b.json",
   "description": "Full match, yellow side: wall of 3 stones in wall_diag_back (quarry q_-0.465_back), mirrored second wall as a time-guarded bonus, return to the throne room.",
   "strategy_class": "full",
-  "plan": {"release_backoff_m": 0.30},
+  "plan": {"release_backoff_m": 0.20},
   "strategy": {
     "return_time_s": 90.0,
     "final_stop_time_s": 98.0,
