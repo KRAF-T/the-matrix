@@ -55,7 +55,7 @@ class StackPlanConfig(PlanConfig):
     release_backoff_m: float = 0.20
     fast_followup: bool = False
     lift_tolerance_m: float = 0.002
-    # Control-rate adaptation.  The gains and speeds above are tuned for the ~14 Hz loop of a single program; with
+    # Control-rate adaptation.  The gains and speeds above are tuned for the ~28 Hz (36 ms) loop of a single program; with
     # two programs and six rendered cameras on one machine the loop drops to ~8 Hz and the robot overshoots and
     # oscillates around every goal.  Above ``reference_period_s`` the position gain is held to
     # ``gain_period_product / period`` and the speed, acceleration and turn rate are scaled down by

@@ -55,7 +55,7 @@ réelle reste à vérifier.**
 
 ## Fréquence de la boucle de commande
 
-Les gains et vitesses sont réglés pour la boucle d'un programme seul (~14 Hz). Godot ne lit les commandes qu'une fois
+Les gains et vitesses sont réglés pour la boucle d'un programme seul (~36 ms par tour, ~28 Hz). Godot ne lit les commandes qu'une fois
 par image affichée : en match à deux robots actifs, avec le dashboard, la boucle de chaque programme tombe à ~8 Hz et
 les robots oscillaient autour de chaque objectif (5 et 0 points). La stratégie mesure donc la période de sa boucle ;
 au-delà de 75 ms, elle limite le gain de position à 0,4 / période, réduit vitesse, accélération et rotation en
@@ -81,6 +81,8 @@ Les journaux des deux programmes sont écrits dans `runs/mirror/`. La config cap
 `examples/configs/stack-fast-mirror.json` est celle que `autonomy.run` produit pour `stack_fast.json` (graine 0), avec
 `cameras.lateral.enabled: false` ; à régénérer si `stack_fast.json` change. L'option `engine_args` du supervisor
 place des options moteur de Godot (ici `--disable-vsync`) avant `--path`.
+
+Analyse détaillée : [control-loop-rate-oscillation.md](control-loop-rate-oscillation.md).
 
 ## Tests
 
