@@ -13,6 +13,7 @@ var steps: Array = []
 var step_index := 0
 var report := {"checks": [], "snapshots": {}}
 var frames := 0
+# The team's central camera is left running: robot and lateral must rejoin its frame packets after the freeze.
 var frozen_ids := ["imu", "wheel_encoders", "lidar_delivery", "camera_robot", "camera_lateral"]
 
 
@@ -175,7 +176,8 @@ func _evaluate() -> void:
 		_check("%s of the live blue robot stays ok during the freeze" % kind, s.yellow_frozen.blue[kind] == "ok", str(s.yellow_frozen.blue[kind]))
 		_check("%s of yellow recovers" % kind, s.yellow_recovered.yellow[kind] == "ok", str(s.yellow_recovered.yellow[kind]))
 	_check("no panel needs scrolling at the current window size", not s.nominal.yellow.needs_scroll and not s.nominal.blue.needs_scroll, "%s: content %.0f px for %.0f px" % [str(s.nominal.window), s.nominal.yellow.content_height, s.nominal.yellow.viewport_height])
-	_check("the five cameras (4 private thumbnails + shared central) are visible at once", s.nominal.camera_thumbnails_visible == 5, str(s.nominal.camera_thumbnails_visible))
+	var expected_thumbnails := 6 if dash.per_team_central() else 5
+	_check("all cameras are visible at once (per_team: 3 per team; legacy: 4 private + shared central)", s.nominal.camera_thumbnails_visible == expected_thumbnails, "%d of %d" % [s.nominal.camera_thumbnails_visible, expected_thumbnails])
 	_check("nominal start has every widget ok", s.nominal.yellow.lidar == "ok" and s.nominal.blue.cameras == "ok", "")
 	_check("folding a section hides its widget", not s.section_folded.yellow.lidar_visible and s.nominal.yellow.lidar_visible)
 	_check("clicking a thumbnail opens the zoom, Esc closes it", s.zoom_open.dashboard.zoom_open and not s.zoom_closed.dashboard.zoom_open)

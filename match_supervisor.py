@@ -53,6 +53,19 @@ def _stop(process):
         process.wait(timeout=3)
 
 
+def compute_final_score(final_state):
+    """Partial official-rule score of both teams from the simulator's final table state.
+
+    Uses the evaluation-only scoring of ``autonomy.scoring`` (stones, walls, throne-room arrival). Graal, PAMI,
+    bombardment and vertical constructions are not modelled and count 0, so the result is flagged partial.
+    This runs in the supervisor only: no controller ever receives the final state.
+    """
+    from autonomy.evaluation import world_truth
+    from autonomy.scoring import score_both
+    detail = score_both(world_truth(final_state))
+    return {'yellow': detail['yellow']['total'], 'blue': detail['blue']['total'], 'partial': True}, detail
+
+
 def run(config):
     mode = config.get('mode', 'dual')
     if mode not in ('dual', 'idle', 'scripted'):
@@ -81,6 +94,12 @@ def run(config):
         raise ValueError('lossless_cameras requires an observation path and excludes lossless_nonvisual')
     if observation_path is not None and (not isinstance(observation_path, str) or not observation_path or mode != 'dual'):
         raise ValueError('observation_path requires dual mode and a new directory')
+    hold_after_match = config.get('hold_after_match', False)
+    if not isinstance(hold_after_match, bool) or (hold_after_match and not (config.get('dashboard', False) and mode == 'dual')):
+        raise ValueError('hold_after_match must be a boolean and requires a dual-mode dashboard')
+    final_score = config.get('final_score', bool(config.get('dashboard', False)) and mode == 'dual')
+    if not isinstance(final_score, bool) or (final_score and mode != 'dual'):
+        raise ValueError('final_score must be a boolean and requires dual mode')
     sensor_config = config.get('sensor_config')
     if sensor_config is not None and (not isinstance(sensor_config, str) or not sensor_config):
         raise ValueError('invalid sensor configuration path')
@@ -149,8 +168,8 @@ def run(config):
                 time.sleep(.05)
         stream = sock.makefile('rb')
 
-        def request(action):
-            sock.sendall((json.dumps({'action': action, 'nonce': nonce}) + '\n').encode())
+        def request(action, **extra):
+            sock.sendall((json.dumps({'action': action, 'nonce': nonce, **extra}) + '\n').encode())
             line = stream.readline(16_000_001)
             if not line or len(line) > 16_000_000 or not line.endswith(b'\n'):
                 raise ConnectionError('invalid supervisor response')
@@ -201,6 +220,17 @@ def run(config):
                 if not batch['remaining'] or (not drain_all and batches >= 4):
                     return
 
+        def publish_score():
+            # Scoring is informative: a failure is reported but never turns a finished match into an error.
+            try:
+                score, detail = compute_final_score(request('final_state')['final_state'])
+                request('show_result', score=score, detail=detail)
+            except (ValueError, KeyError, ImportError, ConnectionError, OSError) as exc:
+                print(f'supervisor: final score unavailable ({type(exc).__name__}: {exc})', file=sys.stderr, flush=True)
+                return None
+            print(json.dumps({'event': 'score', **score, 'detail': detail}), flush=True)
+            return {**score, 'detail': detail}
+
         controllers = {}
         for team, command in [('yellow', yellow), ('blue', blue)]:
             if command is None:
@@ -242,6 +272,13 @@ def run(config):
                                               source_dropped=max(observer_drops, barrier['drops']))
                     if not complete:
                         raise RuntimeError('recording failed completion accounting')
+                if final_score:
+                    state['score'] = publish_score()
+                if hold_after_match:
+                    print('supervisor: match over, window kept open (Enter in the window or close it to quit)',
+                          file=sys.stderr, flush=True)
+                    while simulator.poll() is None:
+                        time.sleep(.2)
                 return state
             if state['lifecycle'] == 'running' and started_at is None:
                 started_at = now

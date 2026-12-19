@@ -38,6 +38,11 @@ var central_panel: PanelContainer
 var central_rect: TextureRect
 var central_label: Label
 var zoom_layer: Control
+var result_layer: Control
+var result_labels := {}
+var result_note: Label
+var result_dismissed := false
+var result_shown_frames := 0
 var zoom_rect: TextureRect
 var zoom_label: Label
 var zoom_source := {}
@@ -84,6 +89,7 @@ func _ready() -> void:
 		_build_panel(team)
 	_build_central()
 	_build_zoom()
+	_build_result()
 	get_tree().root.size_changed.connect(_layout)
 	_layout()
 	for argument in OS.get_cmdline_user_args():
@@ -120,6 +126,12 @@ func on_measurement(owner_id: String, sample: Dictionary) -> void:
 		_update_encoder_rates(data, sample, time)
 
 
+## True when each team owns a private "central" camera (central_camera_owner = "per_team"): the central camera is
+## then an ordinary camera of the team panel, with its own captured/delivered counters, not a shared one.
+func per_team_central() -> bool:
+	return arena.central_camera_owner == "per_team"
+
+
 func _stats(container: Dictionary, camera_id: String) -> Dictionary:
 	if not container.has(camera_id):
 		container[camera_id] = {"captured": 0, "delivered": 0, "captured_seq": -1, "last_seq": -1, "last_time": 0.0, "times": []}
@@ -130,7 +142,7 @@ func _stats(container: Dictionary, camera_id: String) -> Dictionary:
 func on_camera(owner_id: String, camera_id: String, descriptor: Dictionary, output: SubViewport) -> void:
 	var entry := {"output": output, "size": output.size, "seq": descriptor.sequence,
 		"time": float(descriptor.acquisition_time_s), "valid": bool(descriptor.valid), "id": camera_id}
-	if camera_id == "central":
+	if camera_id == "central" and not per_team_central():
 		var times: Array = central.get("times", [])
 		_push(times, entry.time)
 		entry.times = times
@@ -158,7 +170,7 @@ func on_delivery(owner_id: String, metas: Array) -> void:
 		return
 	for meta in metas:
 		var stats: Dictionary
-		if meta.id == "central":
+		if meta.id == "central" and not per_team_central():
 			stats = _stats(central_stats[owner_id], "central")
 		else:
 			stats = _stats(teams[owner_id].camera_stats, str(meta.id))
@@ -309,7 +321,8 @@ func _build_panel(team: String) -> void:
 	var motors := MotorsWidget.new(self, team)
 	var imu := ImuWidget.new(self, team)
 	var cameras := CamerasWidget.new(self, team)
-	for item in [["LIDAR", lidar, "lidar"], ["MOTEURS · PRÉHENSEUR", motors, "motors"], ["IMU · ODOMÉTRIE", imu, "imu"], ["CAMÉRAS", cameras, "cameras"]]:
+	var camera_title := "CAMÉRAS · %d · ÉQUIPE %s" % [3 + arena.enabled_support_ids(team == "blue").size(), "JAUNE" if team == "yellow" else "BLEUE"] if per_team_central() else "CAMÉRAS"
+	for item in [["LIDAR", lidar, "lidar"], ["MOTEURS · PRÉHENSEUR", motors, "motors"], ["IMU · ODOMÉTRIE", imu, "imu"], [camera_title, cameras, "cameras"]]:
 		item[1].kind = item[2]
 		column.add_child(_section(item[0], item[1], team))
 		widgets.append(item[1])
@@ -398,7 +411,7 @@ func close_zoom() -> void:
 func _refresh_zoom() -> void:
 	if zoom_source.is_empty():
 		return
-	var entry: Dictionary = central if zoom_source.id == "central" else teams[zoom_source.team].cameras.get(zoom_source.id, {})
+	var entry: Dictionary = central if zoom_source.id == "central" and zoom_source.team == "" else teams[zoom_source.team].cameras.get(zoom_source.id, {})
 	if entry.is_empty():
 		zoom_label.text = "Aucune image reçue (clic pour fermer)"
 		return
@@ -406,6 +419,86 @@ func _refresh_zoom() -> void:
 	zoom_label.text = "%s · %s · source %dx%d · %.1f Hz · âge %.2f s   (clic ou Échap pour fermer)" % [
 		zoom_source.team if zoom_source.team != "" else "partagée", entry.id, entry.size.x, entry.size.y,
 		effective_hz(entry.times), maxf(0.0, arena.simulation_time - entry.time)]
+
+# -- end-of-match screen --------------------------------------------------------------------------
+
+## Shown once the supervisor has scored the finished match (Arena.match_score). The simulator itself keeps
+## running so the window stays open; Enter quits, Esc or a click hides the screen, F3 brings it back.
+func _build_result() -> void:
+	result_layer = Control.new()
+	result_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	result_layer.visible = false
+	result_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(result_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.78)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	result_layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	result_layer.add_child(center)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	center.add_child(column)
+	var title := _label("MATCH TERMINÉ", 30, Color.WHITE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 60)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(row)
+	for team in TEAMS:
+		var box := VBoxContainer.new()
+		box.custom_minimum_size = Vector2(300, 0)
+		row.add_child(box)
+		var name := _label("ÉQUIPE JAUNE" if team == "yellow" else "ÉQUIPE BLEUE", 16, COLORS[team])
+		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(name)
+		var score := _label("—", 72, COLORS[team])
+		score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(score)
+		var detail := _label("", 13)
+		detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(detail)
+		result_labels[team] = {"score": score, "detail": detail}
+	result_note = _label("", 12, Color("#e0a44a"))
+	result_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result_note.custom_minimum_size = Vector2(700, 0)
+	column.add_child(result_note)
+	var hint := _label("Entrée : quitter · Échap ou clic : masquer · F3 : réafficher", 12, Color("#9ca3af"))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(hint)
+	result_layer.gui_input.connect(func(event):
+		if event is InputEventMouseButton and event.pressed:
+			result_dismissed = true
+			result_layer.visible = false)
+
+
+func _detail_text(detail: Dictionary) -> String:
+	if detail.is_empty():
+		return ""
+	return "%d pierre(s) en zone · %d mur(s) · arrivée %d pt" % [int(detail.get("stones_in_zones", 0)), int(detail.get("walls", 0)), int(detail.get("arrival", 0))]
+
+
+func _refresh_result() -> void:
+	var scored: bool = arena.match_ended and not arena.match_score.is_empty()
+	result_layer.visible = scored and not result_dismissed
+	if not scored:
+		return
+	if result_layer.visible and not capture_dir.is_empty():
+		# Validation aid: with --dashboard-capture the end screen is saved too, once it has been drawn.
+		result_shown_frames += 1
+		if result_shown_frames in [3, 15, 40]:
+			RenderingServer.force_draw()   # an occluded window is not redrawn by itself once the cameras stop rendering
+			get_viewport().get_texture().get_image().save_png("%s/dashboard_result_%d.png" % [capture_dir, result_shown_frames])
+			print("DASHBOARD_RESULT_CAPTURE frame=%d state=%s sim=%.2f" % [result_shown_frames, match_state(), arena.simulation_time])
+	for team in TEAMS:
+		result_labels[team].score.text = str(arena.match_score.get(team, "—"))
+		result_labels[team].detail.text = _detail_text(arena.match_score_detail.get(team, {}))
+	result_note.text = "SCORE PARTIEL, calculé par le superviseur d'après l'état final de la table : graal, PAMI, bombardement et constructions verticales ne sont pas modélisés et comptent 0. Ce n'est pas un score officiel." if bool(arena.match_score.get("partial", true)) else ""
 
 
 # -- layout, keys, refresh ---------------------------------------------------------------------
@@ -424,6 +517,7 @@ func _layout() -> void:
 		panel.size = Vector2(panel_width, window.y - bar_height - 26)
 		panel.position = Vector2(10 if team == "yellow" else window.x - panel_width - 10, bar_height + 16)
 	var central_width := 250.0 if not compact else 200.0
+	central_panel.visible = not per_team_central() and not field_mode
 	central_panel.size = Vector2(central_width, 200)
 	central_panel.position = Vector2((window.x - central_width) / 2.0, window.y - 210)
 
@@ -440,9 +534,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			for team in TEAMS:
 				panels[team].visible = not field_mode
 			top_bar.visible = not field_mode
-			central_panel.visible = not field_mode
+			central_panel.visible = not field_mode and not per_team_central()
 		KEY_ESCAPE:
-			close_zoom()
+			if result_layer.visible:
+				result_dismissed = true
+				result_layer.visible = false
+			else:
+				close_zoom()
+		KEY_F3:
+			result_dismissed = not result_dismissed
+			_refresh_result()
+		KEY_ENTER, KEY_KP_ENTER:
+			if arena.match_ended and not arena.match_score.is_empty():
+				get_tree().quit()
 
 
 var frames := 0
@@ -471,8 +575,10 @@ func _process(delta: float) -> void:
 	for widget in widgets:
 		if widget.is_visible_in_tree():
 			widget.refresh()
-	_refresh_central()
+	if not per_team_central():
+		_refresh_central()
 	_refresh_zoom()
+	_refresh_result()
 
 
 func _refresh_speed() -> void:
@@ -567,7 +673,7 @@ class TelemetryWidget extends Control:
 class LidarWidget extends TelemetryWidget:
 	func _init(owner_dash, owner_team: String) -> void:
 		super(owner_dash, owner_team)
-		custom_minimum_size = Vector2(0, 138)
+		custom_minimum_size = Vector2(0, 124)
 
 	func _draw() -> void:
 		var side := minf(size.x, size.y - 30.0)
@@ -676,7 +782,7 @@ class MotorsWidget extends TelemetryWidget:
 class ImuWidget extends TelemetryWidget:
 	func _init(owner_dash, owner_team: String) -> void:
 		super(owner_dash, owner_team)
-		custom_minimum_size = Vector2(0, 118)
+		custom_minimum_size = Vector2(0, 112)
 
 	func _draw() -> void:
 		var arena = dash.arena
@@ -721,7 +827,7 @@ class ImuWidget extends TelemetryWidget:
 
 
 class CamerasWidget extends TelemetryWidget:
-	const THUMB := Vector2(96, 54)
+	const THUMB := Vector2(88, 50)   # 3 rows per team at 1280 x 720 (was 96 x 54 with 2 rows)
 	var rects := {}
 	var infos := {}
 
@@ -732,8 +838,12 @@ class CamerasWidget extends TelemetryWidget:
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_theme_constant_override("separation", 2)
 		add_child(column)
-		custom_minimum_size = Vector2(0, 2.0 * (THUMB.y + 2.0))
-		for camera_id in ["robot", "lateral"]:
+		var camera_ids := ["robot", "lateral"]
+		if dash.per_team_central():
+			camera_ids.append("central")     # the team's own mast camera (blue: internal id central_blue)
+		camera_ids.append_array(dash.arena.enabled_support_ids(team == "blue"))   # optional beacon-support cameras
+		custom_minimum_size = Vector2(0, float(camera_ids.size()) * (THUMB.y + 2.0))
+		for camera_id in camera_ids:
 			var row := HBoxContainer.new()
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_theme_constant_override("separation", 4)
@@ -757,7 +867,7 @@ class CamerasWidget extends TelemetryWidget:
 		var worst := "ok"
 		for camera_id in rects:
 			var entry: Dictionary = data.cameras.get(camera_id, {})
-			var title := "embarquée" if camera_id == "robot" else "latérale"
+			var title: String = {"robot": "embarquée", "lateral": "latérale", "central": "centrale (mât)", "support_a": "support A", "support_b": "support B"}[camera_id]
 			if entry.is_empty():
 				infos[camera_id].text = "%s\nindisponible\naucune image capturée" % title
 				infos[camera_id].add_theme_color_override("font_color", Color("#e0a44a"))

@@ -470,7 +470,7 @@ func collect_versioned_frame() -> void:
 			"frame_id": "camera_" + id, "acquisition_time_s": capture_time,
 			"acquisition_monotonic_us": capture_monotonic_us, "valid": true,
 			"schema_version": 1, "session_id": session_id,
-			"calibration_id": "sim_%s_%dx%d_v1%s" % [id, output.size.x, output.size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
+			"calibration_id": "sim_%s_%dx%d_v1%s" % [camera_settings.get(id, {}).get("calibration_label", id), output.size.x, output.size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
 			"width": output.size.x, "height": output.size.y, "payload_size": jpeg.size()})
 		if frame_tap.is_valid():
 			frame_tap.call(tap_owner, id, descriptors.back(), output)

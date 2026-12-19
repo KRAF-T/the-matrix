@@ -1,0 +1,414 @@
+{
+ "team": "yellow",
+ "left_early": false,
+ "clock_offset_error_ms": 1.64,
+ "probe": {
+  "owner_id": "yellow",
+  "match_session_id": "1797693539.87916-518642",
+  "session_id": "1797693539.87916-518642",
+  "inventory": {
+   "cameras": [
+    "central",
+    "lateral",
+    "robot"
+   ],
+   "lidar": true,
+   "imu": true,
+   "wheel_encoders": true
+  },
+  "calibrations": {
+   "central": {
+    "calibration_id": "sim_central_4624x3472_v1",
+    "width": 4624,
+    "height": 3472,
+    "intrinsic_matrix": [
+     [
+      2221.97867348718,
+      0,
+      2312.0
+     ],
+     [
+      0,
+      2221.97867348718,
+      1736.0
+     ],
+     [
+      0,
+      0,
+      1
+     ]
+    ],
+    "distortion_model": "none",
+    "distortion_coefficients": [],
+    "parent_frame": "world",
+    "parent_from_optical": [
+     [
+      0.0912840217351913,
+      0.763700067996979,
+      -0.639084815979004,
+      1.12000000476837
+     ],
+     [
+      0.995824933052063,
+      -0.0700058937072754,
+      0.0585828237235546,
+      -0.109999999403954
+     ],
+     [
+      0.0,
+      -0.641764283180237,
+      -0.766901969909668,
+      1.44000005722046
+     ],
+     [
+      0,
+      0,
+      0,
+      1
+     ]
+    ]
+   },
+   "lateral": {
+    "calibration_id": "sim_lateral_4624x3472_v1",
+    "width": 4624,
+    "height": 3472,
+    "intrinsic_matrix": [
+     [
+      2346.06935227392,
+      0,
+      2312.0
+     ],
+     [
+      0,
+      2346.06935227392,
+      1736.0
+     ],
+     [
+      0,
+      0,
+      1
+     ]
+    ],
+    "distortion_model": "none",
+    "distortion_coefficients": [],
+    "parent_frame": "world",
+    "parent_from_optical": [
+     [
+      0.894427239894867,
+      -0.187775239348412,
+      0.405882269144058,
+      -0.720000028610229
+     ],
+     [
+      -0.447213560342789,
+      -0.375550508499146,
+      0.811764657497406,
+      -1.5900000333786
+     ],
+     [
+      0.0,
+      -0.907580435276031,
+      -0.419878214597702,
+      0.959999978542328
+     ],
+     [
+      0,
+      0,
+      0,
+      1
+     ]
+    ]
+   },
+   "robot": {
+    "calibration_id": "sim_robot_4624x3472_v1",
+    "width": 4624,
+    "height": 3472,
+    "intrinsic_matrix": [
+     [
+      2673.20557718212,
+      0,
+      2312.0
+     ],
+     [
+      0,
+      2673.20557718212,
+      1736.0
+     ],
+     [
+      0,
+      0,
+      1
+     ]
+    ],
+    "distortion_model": "none",
+    "distortion_coefficients": [],
+    "parent_frame": "robot_base",
+    "parent_from_optical": [
+     [
+      1.06581410364015e-14,
+      -0.141421392560005,
+      0.989949524402618,
+      0.103000044822693
+     ],
+     [
+      -1.0,
+      -1.33226762955019e-15,
+      1.4210854715202e-14,
+      3.5527136788005e-15
+     ],
+     [
+      0.0,
+      -0.989949524402618,
+      -0.141421392560005,
+      0.225999996066093
+     ],
+     [
+      0,
+      0,
+      0,
+      1
+     ]
+    ]
+   }
+  },
+  "configuration_cameras": {
+   "central": {
+    "enabled": true,
+    "profile": "hawkeye_reference"
+   },
+   "lateral": {
+    "enabled": true,
+    "profile": "hawkeye_reference"
+   },
+   "robot": {
+    "enabled": true,
+    "profile": "hawkeye_reference"
+   }
+  },
+  "configuration_keys": [
+   "physical_provisional",
+   "simulation"
+  ],
+  "identity": {
+   "wheel_encoders": [
+    [
+     "yellow",
+     "1797693539.87916-518642",
+     "1797693539.87916-518642",
+     "robot_base",
+     ""
+    ]
+   ],
+   "imu": [
+    [
+     "yellow",
+     "1797693539.87916-518642",
+     "1797693539.87916-518642",
+     "imu",
+     ""
+    ]
+   ],
+   "lidar": [
+    [
+     "yellow",
+     "1797693539.87916-518642",
+     "1797693539.87916-518642",
+     "lidar",
+     ""
+    ]
+   ],
+   "central": [
+    [
+     "yellow",
+     "1797693539.87916-518642",
+     "1797693539.87916-518642",
+     "camera_central",
+     "sim_central_4624x3472_v1"
+    ]
+   ],
+   "lateral": [
+    [
+     "yellow",
+     "1797693539.87916-518642",
+     "1797693539.87916-518642",
+     "camera_lateral",
+     "sim_lateral_4624x3472_v1"
+    ]
+   ],
+   "robot": [
+    [
+     "yellow",
+     "1797693539.87916-518642",
+     "1797693539.87916-518642",
+     "camera_robot",
+     "sim_robot_4624x3472_v1"
+    ]
+   ]
+  },
+  "images": {
+   "central": {
+    "count": 57,
+    "bytes_min": 1127907,
+    "bytes_max": 1154633,
+    "size": [
+     4624,
+     3472
+    ],
+    "valid_false": 0,
+    "jpeg_framing_ok": true,
+    "distinct_images": 57,
+    "sha256_of_first_distinct": [
+     "04ef5268dd552721fdb96e6bc0b4d742db0b7d5bbd3da8f256a059851a937d0e"
+    ]
+   },
+   "lateral": {
+    "count": 57,
+    "bytes_min": 962553,
+    "bytes_max": 991747,
+    "size": [
+     4624,
+     3472
+    ],
+    "valid_false": 0,
+    "jpeg_framing_ok": true,
+    "distinct_images": 57,
+    "sha256_of_first_distinct": [
+     "013bf4d0254101f61c8c9d31158d7a8889cf73a13b02a04949f63bf785596c70"
+    ]
+   },
+   "robot": {
+    "count": 57,
+    "bytes_min": 282728,
+    "bytes_max": 327285,
+    "size": [
+     4624,
+     3472
+    ],
+    "valid_false": 0,
+    "jpeg_framing_ok": true,
+    "distinct_images": 57,
+    "sha256_of_first_distinct": [
+     "0353fcede860a0465ea3565612ee106c7270671d1b96d4087a8b4adf5c254744"
+    ]
+   }
+  },
+  "values": {
+   "wheel_encoders": {
+    "n": 680,
+    "wheel_ids": [
+     "front_left",
+     "rear_left",
+     "front_right",
+     "rear_right"
+    ],
+    "last_ticks": [
+     -1573,
+     -1559,
+     -1587,
+     -1565
+    ],
+    "ticks_per_revolution": 1024
+   },
+   "imu": {
+    "n": 680,
+    "last_gyro_rad_s": [
+     0.0032,
+     -0.003,
+     -0.0024
+    ],
+    "last_specific_force_m_s2": [
+     0.001,
+     -0.028,
+     9.822
+    ]
+   },
+   "lidar": {
+    "n": 679,
+    "points": 442,
+    "valid_fraction_last": 0.027,
+    "min_range_m": 0.022
+   }
+  }
+ },
+ "final_status": {
+  "time_s": 100.0,
+  "ended": true,
+  "end_reason": "duration_elapsed"
+ },
+ "error": "terminated by supervisor",
+ "rates_hz": {
+  "wheel_encoders": 99.96,
+  "imu": 100.07,
+  "lidar": 10.0,
+  "central": 0.58,
+  "lateral": 0.58,
+  "robot": 0.58
+ },
+ "window_rates_hz": {
+  "wheel_encoders": 97.89,
+  "imu": 100.54,
+  "lidar": 10.05,
+  "central": 0.66,
+  "lateral": 0.66,
+  "robot": 0.66
+ },
+ "counts": {
+  "wheel_encoders": 9987,
+  "imu": 9998,
+  "lidar": 999,
+  "central": 58,
+  "lateral": 58,
+  "robot": 58
+ },
+ "sequence_gaps": {
+  "wheel_encoders": 11,
+  "imu": 0,
+  "lidar": 0,
+  "central": 915,
+  "lateral": 915,
+  "robot": 915
+ },
+ "max_age_s": {
+  "wheel_encoders": 0.0,
+  "imu": 0.0,
+  "lidar": 0.092,
+  "central": 9.483,
+  "lateral": 9.483,
+  "robot": 9.483
+ },
+ "latency_wall_ms": {
+  "wheel_encoders": {
+   "mean": 530.6,
+   "max": 1520.4,
+   "n": 9983
+  },
+  "imu": {
+   "mean": 530.5,
+   "max": 1520.4,
+   "n": 9994
+  },
+  "lidar": {
+   "mean": 447.8,
+   "max": 1172.4,
+   "n": 999
+  },
+  "central": {
+   "mean": 922.8,
+   "max": 1138.1,
+   "n": 58
+  },
+  "lateral": {
+   "mean": 922.8,
+   "max": 1138.1,
+   "n": 58
+  },
+  "robot": {
+   "mean": 922.8,
+   "max": 1138.1,
+   "n": 58
+  }
+ },
+ "camera_dropped_packets": 0,
+ "wall_s": 571.4260950000025,
+ "sim_s": 99.90833333333333
+}
