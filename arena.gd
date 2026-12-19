@@ -257,6 +257,11 @@ func _ready() -> void:
 		other_dynamics_profile = dynamics_profile.duplicate(true)
 		for section in ["drivetrain", "encoder", "imu"]:
 			other_dynamics_profile[section].merge(settings.get("blue_dynamics_overrides", {}).get(section, {}), true)
+		# "model": "revd" choisit le modèle d'efforts du châssis Rev D (revd_drivetrain.gd).
+		if str(dynamics_profile.drivetrain.get("model", "")) == "revd":
+			drivetrain = preload("res://revd_drivetrain.gd").new()
+		if str(other_dynamics_profile.drivetrain.get("model", "")) == "revd":
+			other_drivetrain = preload("res://revd_drivetrain.gd").new()
 		drivetrain.configure(dynamics_profile.drivetrain)
 		other_drivetrain.configure(other_dynamics_profile.drivetrain)
 		encoder_settings = dynamics_profile.encoder
@@ -2105,6 +2110,10 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 		var progress := (body.global_position - start_position).dot(motion) / (intended_distance * intended_distance) if intended_distance > 0.000001 else 1.0
 		var obstruction := (intended_distance > 0.000001 and progress < float(model.config.get("collision_blocked_fraction", 0.5))) or (rotation_blocked and intended_distance <= 0.000001)
 		model.resolve_obstruction(obstruction, delta)
+		if model.has_method("observe_body_velocity") and delta > 0.0:
+			# Le modèle d'efforts garde sa propre vitesse : on lui rend celle que les collisions ont laissée.
+			var achieved := (body.global_position - start_position) / delta
+			model.observe_body_velocity(Vector3(achieved.dot(body.global_basis.x), -achieved.dot(body.global_basis.z), 0.0 if rotation_blocked else command.z))
 
 func get_match_time() -> float:
 	return simulation_time

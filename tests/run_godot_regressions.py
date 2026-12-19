@@ -10,7 +10,7 @@ LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_b
 GRAPHICAL = {'camera_effects_render', 'camera_scene_motion', 'lossless_camera_smoke'}
 FIXTURES = {'lossless_camera_smoke': 'lossless-cameras.json', 'dual_camera_geometry': 'dual-dynamics.json', 'dual_dynamics_config': 'dual-dynamics.json', 'dual_lidar_config': 'dual-lidar.json', 'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',
             'camera_degradation': 'camera-degradation.json', 'camera_effects_config': 'camera-effects.json',
-            'camera_profile_config': 'camera-profile-test.json', 'camera_blue_config': 'four-cameras.json', 'dual_team_cameras': 'dual-team-symmetry.json', 'dual_team_supports': 'dual-team-all-supports.json'}
+            'camera_profile_config': 'camera-profile-test.json', 'camera_blue_config': 'four-cameras.json', 'dual_team_cameras': 'dual-team-symmetry.json', 'dual_team_supports': 'dual-team-all-supports.json', 'revd_integration': 'revd.json'}
 
 
 def unused_port_pair(offset):
