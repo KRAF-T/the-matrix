@@ -22,16 +22,21 @@ SCENARIOS = {
     'hawkeye16': {'config': 'dual-team-hawkeye-16mp.json', 'dashboard': False, 'timeout': 1500},
     'disconnect': {'config': 'dual-team-symmetry.json', 'dashboard': False, 'timeout': 330, 'yellow_extra': ['--leave-at', '30']},
     'recording': {'config': 'dual-team-recording.json', 'dashboard': False, 'timeout': 900, 'recording': True},
+    # Same lossless recording with the two optional beacon-support cameras of each team enabled (five streams per team).
+    'recording_sites': {'config': 'dual-team-recording.json', 'dashboard': False, 'timeout': 1200, 'recording': True, 'sites': True},
 }
 CAMERAS = ('central', 'lateral', 'robot')
 SENSORS = CAMERAS + ('lidar', 'imu', 'wheel_encoders')
 
 
-def write_recording_config(out):
+def write_recording_config(out, sites=False):
     """Lossless profile derived from the existing one, with each team owning its central camera."""
     data = json.loads(pathlib.Path('examples/configs/dual-camera-lossless.json').read_text())
     data['simulation']['central_camera_owner'] = 'per_team'
-    path = out / 'dual-team-recording.json'
+    if sites:
+        for site in ('support_a', 'support_b'):
+            data['simulation']['cameras'][site] = {'enabled': True, 'hz': 10, 'resolution_px': [320, 240]}
+    path = out / ('dual-team-recording-sites.json' if sites else 'dual-team-recording.json')
     path.write_text(json.dumps(data, indent=1))
     return str(path)
 
@@ -44,9 +49,7 @@ def run(out, names):
         folder = out / name
         folder.mkdir(parents=True, exist_ok=True)
         program = ['python3', '-m', 'validation.bench_program', '--out', str(folder / 'bench'), '--probe']
-        config_path = write_recording_config(out) if spec.get('recording') else 'res://examples/configs/' + spec['config']
-        if spec.get('recording'):
-            config_path = str(out / 'dual-team-recording.json')
+        config_path = write_recording_config(out, spec.get('sites', False)) if spec.get('recording') else 'res://examples/configs/' + spec['config']
         config = dict(BASE, headless=False, dashboard=spec['dashboard'], match_timeout_wall_s=spec['timeout'],
                       yellow=program + spec.get('yellow_extra', []), blue=program + spec.get('blue_extra', []),
                       sensor_config=config_path)
@@ -173,13 +176,13 @@ def analyze(out):
         print('isolation problems:', item['isolation_problems'])
 
 
-def recording_check(out):
+def recording_check(out, scenario='recording'):
     """Replay the recorded session: every sample is checksum- and identity-verified by the replay source; then check
     that each of the six camera streams exists under its own owner with that owner's calibration."""
     from collections import Counter
     from sensor_foundations.match_recording import MatchReplaySource, validate_match_recording
     from sensor_foundations.contracts import CameraFrame
-    session = pathlib.Path(out).resolve() / 'recording' / 'session'
+    session = pathlib.Path(out).resolve() / scenario / 'session'
     errors = list(validate_match_recording(session))
     counts, calibration_ids, owners_seen = Counter(), {}, Counter()
     source = MatchReplaySource(session)
@@ -198,10 +201,11 @@ def recording_check(out):
     finally:
         source.close()
     for owner in ('yellow', 'blue'):
-        for sensor in SENSORS:
+        cameras = CAMERAS + tuple(c for c in ('support_a', 'support_b') if c in source.calibrations_by_owner[owner])
+        for sensor in SENSORS + cameras[3:]:
             if not counts[(owner, sensor)]:
                 errors.append(f'no {sensor} recorded for {owner}')
-        for camera in CAMERAS:
+        for camera in cameras:
             expected = source.calibrations_by_owner[owner][camera].calibration_id
             if calibration_ids.get((owner, camera)) != {expected}:
                 errors.append(f'{owner}/{camera}: recorded calibration ids {calibration_ids.get((owner, camera))} != {expected}')
@@ -223,6 +227,6 @@ if __name__ == '__main__':
     elif action == 'analyze':
         analyze(pathlib.Path(directory))
     elif action == 'recording-check':
-        sys.exit(recording_check(directory))
+        sys.exit(recording_check(directory, *(rest[:1] or ['recording'])))
     else:
         raise SystemExit(__doc__)

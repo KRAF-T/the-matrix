@@ -867,7 +867,7 @@ class CamerasWidget extends TelemetryWidget:
 		var worst := "ok"
 		for camera_id in rects:
 			var entry: Dictionary = data.cameras.get(camera_id, {})
-			var title: String = {"robot": "embarquée", "lateral": "latérale", "central": "centrale (mât)", "support_a": "support A", "support_b": "support B", "support_c": "support C"}[camera_id]
+			var title: String = {"robot": "embarquée", "lateral": "latérale", "central": "centrale (mât)", "support_a": "support A", "support_b": "support B"}[camera_id]
 			if entry.is_empty():
 				infos[camera_id].text = "%s\nindisponible\naucune image capturée" % title
 				infos[camera_id].add_theme_color_override("font_color", Color("#e0a44a"))

@@ -29,15 +29,15 @@ Reference: [dual-team-sensor-symmetry.md](../dual-team-sensor-symmetry.md). Raw 
 |---|---|---|---|
 | yellow central | world | (1.12, **+0.11**, 1.44) | (−0.639, **−0.059**, −0.767) |
 | blue central | world | (1.12, −0.11, 1.44) | (−0.639, 0.059, −0.767) |
-| yellow lateral | world | (**0.72, 1.59**, 0.96) | (**−0.406, −0.812**, −0.420) |
-| blue lateral | world | (−0.72, −1.59, 0.96) | (0.406, 0.812, −0.420) |
+| yellow lateral | world | (**0.93, 1.594**, 0.96) | (**−0.482, −0.779**, −0.402) |
+| blue lateral | world | (−0.93, −1.594, 0.96) | (0.482, 0.779, −0.402) |
 | yellow / blue robot | robot_base | (0.103, 0, 0.226) | (0.990, 0, −0.141) both |
 
 World +Y is the yellow side: **each team's mast cameras are on its own colour** (see `docs/dual-team-sensor-symmetry.md` §2 for the rule sources). Central pair: reflection about the plane x_Godot = 0 (one mast). Lateral pair: rotation by 180° about the vertical.
 `tests/dual_team_cameras.gd` asserts the right relation **and that the other one does not hold** for each pair,
 unit determinant (no mirrored image), equal intrinsics and sizes. **Assumptions to confirm by a human:** that
 the platform half of each colour is on that team's side, and the exact support positions along the end edges (the
-simulated lateral mast sits at x = ±0.72 m, the rules' supports are at about ±0.93 m and 0); the values remain provisional.
+lateral mast now sits on the corner support at x = ±0.93 m, as read off the rules' plan); the values remain provisional.
 *Correction, same PR:* `dual-team/calibrations.json` was updated by swapping the two teams' position and axis for these two cameras (intrinsics are equal); the live geometry is asserted by `tests/dual_team_cameras.gd`, the 100 s scenario numbers were not re-measured (a trial with the reference program for both teams still completed, 11 to 11). The first revision had the two teams' cameras on the opponent's side; fixed after checking the rules.
 
 ## 4. Isolation (real data, not only metadata)

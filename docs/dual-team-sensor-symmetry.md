@@ -55,8 +55,8 @@ Team frame: world for yellow, world rotated by 180° about Z for blue (a **rotat
   with one part per team colour (the accessory drawing shows a yellow and a blue piece). World +Y is the yellow side, so
   yellow's mast cameras are on the yellow half and blue's on the blue half (an earlier revision of this PR had them
   crossed over, each on the opponent's side).
-* `lateral`: **two masts, one per end edge**. Yellow: Godot (−1.59, 0.96, −0.72), world (0.72, 1.59); the blue mount is
-  the yellow mount **rotated by 180° about Z**: (1.59, 0.96, 0.72), world (−0.72, −1.59). A program written in the team
+* `lateral`: **two masts, one per end edge**. Yellow: Godot (−1.594, 0.96, −0.93), world (0.93, 1.594); the blue mount is
+  the yellow mount **rotated by 180° about Z**: (1.594, 0.96, 0.93), world (−0.93, −1.594). A program written in the team
   frame sees the same scene from its own side. Checked: `parent_from_optical(blue) = Rz(180°) · parent_from_optical(yellow)`.
 * `central`: **one physical mast** on the back edge (two uprights at x = ±0.11 m, Godot z = −1.17). Yellow uses the
   upright over the yellow half, (−0.11, 1.44, −1.12) Godot, blue the other, (0.11, 1.44, −1.12), both aiming at
@@ -65,25 +65,32 @@ Team frame: world for yellow, world rotated by 180° about Z for blue (a **rotat
   flipped back so that the rotation stays proper (determinant +1). Checked: `t(blue) = M·t(yellow)` and
   `R(blue) = M·R(yellow)·diag(−1,1,1)` with `M = diag(1,−1,1)` in the standard frame; the 180° relation does **not** hold.
 * These are the defaults when `central_camera_owner` is `per_team`; the legacy modes keep the prototype mounts
-  (yellow `central` at Godot x = +0.11, `lateral` at (1.59, 0.96, 0.72)). Open points: the real support positions
-  (the simulated lateral mast is at x = ±0.72 m, the rules' supports at about ±0.93 m and 0 m) and which platform half is
+  (yellow `central` at Godot x = +0.11, `lateral` at (1.594, 0.96, 0.93)). Open points: the real support positions
+  (the supports are placed from the rules' plan at x = ±0.93 m and 0, not measured) and which platform half is
   which colour on the real table are taken from the rules' drawings, not measured.
 
-### Candidate camera sites (optional, off by default)
+### Beacon-support sites (optional, off by default)
 
-The rules give each team up to three fixed beacon supports along its own end edge (G.3). With `per_team` the simulator
-models those three sites per team as optional cameras `support_a`, `support_b`, `support_c` (yellow world x = −0.93, 0,
-+0.93 m at y = +1.594 m; blue is the same set rotated by 180°, y = −1.594 m), 0.96 m high, aiming at the table centre.
-They follow the same rules as the other cameras (own token, own port, same ID for both teams, per-team settings under
-`simulation.cameras` / `simulation.blue_cameras`) and are **disabled by default**: a disabled site is not built, not
-rendered, not streamed and not in `robot.inventory()`, so the default profile still has exactly the six active
-streams. Enable one with e.g. `"support_a": {"enabled": true, "hz": 10, "resolution_px": [320, 180]}`; its coloured
-mast then appears in the scene (and in the LiDAR scan). `examples/configs/dual-team-all-sites.json` enables all six
-sites at 320×180, 10 Hz: measured with the bench programs for 100 s, every
-program received its six cameras (the three usual ones at 21 Hz with the dashboard open, each support at 7 Hz of the
-requested 10), both teams alike. The dashboard adds a thumbnail row per active site (the panel then scrolls).
-The x positions are read off the rules' plan (≈ 72 mm from the table side), not measured, and the 100 mm supports
-are modelled by the same thin mast as the lateral one; treat them as provisional like every other mount.
+Figure 2 of the rules shows three fixed beacon supports on each end edge of the table: two in the corners in the
+colour of one team and one in the middle in the other colour. A team therefore has three possible sites: its two corner
+supports on its own end edge and the centre support of the opponent's end edge. In the simulator (`per_team`):
+
+| Site | Yellow (world x, y) | Blue (yellow rotated by 180°) | Camera id |
+|---|---|---|---|
+| own end, corner | +0.93, +1.594 | −0.93, −1.594 | `lateral` (always on) |
+| own end, other corner | −0.93, +1.594 | +0.93, −1.594 | `support_a` (optional) |
+| opponent's end, centre | 0, −1.594 | 0, +1.594 | `support_b` (optional) |
+
+`support_a` and `support_b` follow the same rules as the other cameras (own token and port, same ID for both teams,
+per-team settings under `simulation.cameras` / `simulation.blue_cameras`) and are **disabled by default**: a disabled
+site is not built, not rendered, not streamed and not in `robot.inventory()`, so the default profile still has exactly
+the six active streams. Enable one with e.g. `"support_a": {"enabled": true, "hz": 10, "resolution_px": [320, 180]}`;
+its mast, in the owning team's colour, then appears in the scene and in the LiDAR scan.
+`examples/configs/dual-team-all-sites.json` enables both at 320×180, 10 Hz (five streams per team): in a 100 s trial
+with the bench programs every program received all its cameras and the dashboard showed five rows per team.
+The lateral mast moved from x = ±0.72 to the real corner support (±0.93) so that no site is duplicated. Positions
+(≈ 72 mm from the table side) are read off the plan, not measured; which colour holds the corners of a given end is
+read off figure 2 and should be confirmed against the physical table.
 
 Reflection and 180° rotation are therefore *not* interchangeable here, and the two pairs follow different rules on
 purpose. Consequence for strategies written in the team frame: `robot`, `lateral`, `lidar`, `imu`, `encoders` are
