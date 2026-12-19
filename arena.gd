@@ -1616,8 +1616,8 @@ func enabled_support_ids(second := false) -> Array:
 
 func add_support_mast(mount: Vector3, owner_team: String) -> void:
 	var stand := material(Color("#3a4856"))
-	var size := Vector3(0.038, 0.92, 0.040)
-	var centre := Vector3(mount.x + (-0.06 if mount.x < 0.0 else 0.06), 0.46, mount.z)
+	var size := Vector3(0.038, mount.y - 0.024, 0.040)   # up to the underside of the camera box, directly below it
+	var centre := Vector3(mount.x, size.y / 2.0, mount.z)
 	lidar_obstacle(box(self, size, centre, stand_material(mount, stand, owner_team)), size)
 	box(self, Vector3(0.075, 0.048, 0.046), mount, stand_material(mount, stand, owner_team))
 
@@ -1659,8 +1659,8 @@ func build_cameras() -> void:
 	for support in [
 		[Vector3(0.045, 1.40, 0.043), Vector3(0.11, 0.70, -1.17)],
 		[Vector3(0.045, 1.40, 0.043), Vector3(-0.11, 0.70, -1.17)],
-		[Vector3(0.038, 0.92, 0.040), Vector3(1.65, 0.46, 0.93 if team_mounts() and dual_robot else 0.72)]
-	] + ([[Vector3(0.038, 0.92, 0.040), Vector3(-1.65, 0.46, -0.93)]] if team_mounts() and dual_robot else []):
+		[Vector3(0.038, 0.936, 0.040), Vector3(1.594, 0.468, 0.93) if team_mounts() and dual_robot else Vector3(1.65, 0.46, 0.72)]
+	] + ([[Vector3(0.038, 0.936, 0.040), Vector3(-1.594, 0.468, -0.93)]] if team_mounts() and dual_robot else []):
 		var mast := box(self, support[0], support[1], stand_material(support[1], stand))
 		lidar_obstacle(mast, support[0])
 	for index in [1, 2, 4]:

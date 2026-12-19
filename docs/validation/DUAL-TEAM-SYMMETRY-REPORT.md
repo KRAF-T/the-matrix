@@ -175,3 +175,7 @@ The six-camera 16 MP case is covered by the measured `hawkeye16` scenario instea
   profile); this pre-existing development hook is the one asymmetry left and is documented.
 * Calibration IDs of `lateral`/`robot` are equal for both teams (unchanged); `central` differs.
 * 16 MP six-camera streaming is not real time and unfair between teams under overload.
+
+## 8.2 Optional beacon-support cameras
+
+`support_a` / `support_b` (see `docs/dual-team-sensor-symmetry.md`) are off by default. With both enabled (`dual-team-all-sites.json`): 100 s bench trial, five camera/stream rows per team on the dashboard, all programs received every camera; lossless recording (`python3 -m validation.dual_team_symmetry run OUT recording_sites`, then `recording-check OUT recording_sites`): 0 errors, 1000 frames of each support per team, owners and calibration ids verified. Godot regressions 57/57, Python 130 OK. Masts now sit directly under their camera box; the former lateral mast at x = ±0.72 (a duplicate of the corner support) was moved to x = ±0.93.
