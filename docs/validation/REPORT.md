@@ -75,8 +75,8 @@ not detected either, because the SDK receiver thread keeps draining the socket (
 ### 5. Dependencies
 
 `requirements.txt` now lists `numpy>=1.24` next to OpenCV (the reference program and two test modules import it);
-the guide's install line is `pip install -r requirements.txt`. The 118-test clean-checkout run in the previous revision
-was done with NumPy installed by hand; the final clean check below uses the file alone.
+the guide's install line is `pip install -r requirements.txt`. The previous revision's clean-checkout run installed NumPy by hand;
+the final one (result 2 below) uses the file alone and imports `numpy` 2.5 and OpenCV 4.14.
 
 ### 6. PR #7 redundancy
 
@@ -89,7 +89,7 @@ earlier versions of code that #8 rewrote, and every function or behaviour in the
 | # | Check | Result |
 |---|---|---|
 | 1 | Godot regression suite | **53 passed, 0 failed** (after all code changes) |
-| 2 | Python tests | see "Final checks" |
+| 2 | Python tests, clean checkout (`pip install -r requirements.txt` only) | **124 passed** (35 skipped, they need a live simulator); starter 11/11 checks for both teams |
 | 3 | Full 100 s match, two independent programs | pass: both reach `ended`/`duration_elapsed` at 100.0 s, sim/real 1.00 |
 | 4 | Chrono, motors at the end | pass: after the end both teams' encoders do not move (`[0,0,0,0]`) and `drive` is refused (`match inactif`) |
 | 5 | One program disconnects (blue at 30 s) | pass: yellow continues to the end with unchanged rates and no loss; dashboard marks blue disconnected |
