@@ -1,0 +1,107 @@
+{
+  "reference": [
+    {
+      "seed": 1,
+      "status": "completed",
+      "score_partial": 18,
+      "stones": 3,
+      "walls": 1,
+      "arrival": 10,
+      "classification": "success",
+      "grasp_attempts": 3,
+      "grasp_successes": 3,
+      "first_approach_s": 6.36666666666677,
+      "first_grasp_s": 15.0166666666665,
+      "first_release_s": 25.2999999999992,
+      "first_grasp_to_release_s": 10.2833333333327
+    },
+    {
+      "seed": 2,
+      "status": "completed",
+      "score_partial": 6,
+      "stones": 1,
+      "walls": 0,
+      "arrival": 5,
+      "classification": "arrival_miss",
+      "grasp_attempts": 3,
+      "grasp_successes": 3,
+      "first_approach_s": 6.3000000000001,
+      "first_grasp_s": 13.1749999999999,
+      "first_release_s": 23.3499999999993,
+      "first_grasp_to_release_s": 10.174999999999402
+    },
+    {
+      "seed": 3,
+      "status": "completed",
+      "score_partial": 18,
+      "stones": 3,
+      "walls": 1,
+      "arrival": 10,
+      "classification": "success",
+      "grasp_attempts": 3,
+      "grasp_successes": 3,
+      "first_approach_s": 6.56666666666678,
+      "first_grasp_s": 17.133333333333,
+      "first_release_s": 27.1166666666658,
+      "first_grasp_to_release_s": 9.983333333332801
+    }
+  ],
+  "variant": [
+    {
+      "seed": 1,
+      "status": "completed",
+      "score_partial": 13,
+      "stones": 3,
+      "walls": 1,
+      "arrival": 5,
+      "classification": "timeout_failure_in_RETURN",
+      "grasp_attempts": 1,
+      "grasp_successes": 1,
+      "first_approach_s": 6.29166666666677,
+      "first_grasp_s": 15.7166666666664,
+      "first_release_s": 29.3166666666656,
+      "first_grasp_to_release_s": 13.5999999999992
+    },
+    {
+      "seed": 2,
+      "status": "completed",
+      "score_partial": 18,
+      "stones": 3,
+      "walls": 1,
+      "arrival": 10,
+      "classification": "placement_miss",
+      "grasp_attempts": 1,
+      "grasp_successes": 1,
+      "first_approach_s": 6.40833333333344,
+      "first_grasp_s": 15.3916666666664,
+      "first_release_s": 28.949999999999,
+      "first_grasp_to_release_s": 13.558333333332602
+    },
+    {
+      "seed": 3,
+      "status": "completed",
+      "score_partial": 13,
+      "stones": 3,
+      "walls": 0,
+      "arrival": 10,
+      "classification": "placement_miss",
+      "grasp_attempts": 1,
+      "grasp_successes": 1,
+      "first_approach_s": 6.55000000000012,
+      "first_grasp_s": 16.0166666666664,
+      "first_release_s": 29.9833333333323,
+      "first_grasp_to_release_s": 13.966666666665901
+    }
+  ],
+  "reference_stats": {
+    "completed": 3,
+    "requested": 3,
+    "mean_partial_score": 14
+  },
+  "variant_stats": {
+    "completed": 3,
+    "requested": 3,
+    "mean_partial_score": 14.666666666666666
+  },
+  "limits": "Idle opponent, yellow only; three seeds are exploratory. Partial score excludes unimplemented actions. Gripper selection is not physical validation; contact and dropped-object counters are unavailable."
+}

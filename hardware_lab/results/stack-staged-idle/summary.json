@@ -1,0 +1,46 @@
+[
+  {
+    "seed": 1,
+    "exit": 0,
+    "classification": "timeout_failure_in_RETURN",
+    "score": {
+      "stones_in_zones": 3,
+      "walls": 1,
+      "arrival": 5,
+      "zones": {
+        "wall_diag_back": {
+          "stones": 3,
+          "levels": [
+            0,
+            1,
+            2
+          ],
+          "wall": true,
+          "z": [
+            0.054,
+            0.163,
+            0.272
+          ]
+        }
+      },
+      "total": 13,
+      "t": 100.0
+    },
+    "arrival": {
+      "fully_inside": false,
+      "partially_inside": true,
+      "final_pose": [
+        -0.0145343039184809,
+        1.02571392059326,
+        3.12067532539368
+      ],
+      "time_s": 100.0
+    },
+    "first_failure": {
+      "t": 57.8333333333307,
+      "state": "RETURN",
+      "kind": "timeout",
+      "detail": "RETURN exceeded 25.0s"
+    }
+  }
+]

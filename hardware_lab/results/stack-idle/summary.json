@@ -1,0 +1,124 @@
+[
+  {
+    "seed": 1,
+    "exit": 0,
+    "classification": "timeout_failure_in_RETURN",
+    "score": {
+      "stones_in_zones": 3,
+      "walls": 1,
+      "arrival": 5,
+      "zones": {
+        "wall_back": {
+          "stones": 3,
+          "levels": [
+            0,
+            1,
+            2
+          ],
+          "wall": true,
+          "z": [
+            0.054,
+            0.163,
+            0.272
+          ]
+        }
+      },
+      "total": 13,
+      "t": 100.0
+    },
+    "arrival": {
+      "fully_inside": false,
+      "partially_inside": true,
+      "final_pose": [
+        -0.0124591197818518,
+        1.30959951877594,
+        -2.62087106704712
+      ],
+      "time_s": 100.0
+    },
+    "first_failure": {
+      "t": 55.8749999999975,
+      "state": "RETURN",
+      "kind": "timeout",
+      "detail": "RETURN exceeded 25.0s"
+    }
+  },
+  {
+    "seed": 2,
+    "exit": 0,
+    "classification": "placement_miss",
+    "score": {
+      "stones_in_zones": 3,
+      "walls": 1,
+      "arrival": 10,
+      "zones": {
+        "wall_back": {
+          "stones": 3,
+          "levels": [
+            0,
+            1,
+            2
+          ],
+          "wall": true,
+          "z": [
+            0.054,
+            0.163,
+            0.272
+          ]
+        }
+      },
+      "total": 18,
+      "t": 100.0
+    },
+    "arrival": {
+      "fully_inside": true,
+      "partially_inside": true,
+      "final_pose": [
+        -0.00864765513688326,
+        1.31132304668427,
+        -1.57664334774017
+      ],
+      "time_s": 100.0
+    },
+    "first_failure": null
+  },
+  {
+    "seed": 3,
+    "exit": 0,
+    "classification": "placement_miss",
+    "score": {
+      "stones_in_zones": 3,
+      "walls": 0,
+      "arrival": 10,
+      "zones": {
+        "tower_back_outer": {
+          "stones": 3,
+          "levels": [
+            0,
+            1,
+            2
+          ],
+          "wall": false,
+          "z": [
+            0.054,
+            0.163,
+            0.272
+          ]
+        }
+      },
+      "total": 13,
+      "t": 100.0
+    },
+    "arrival": {
+      "fully_inside": true,
+      "partially_inside": true,
+      "final_pose": [
+        -0.00214317138306797,
+        1.31507170200348,
+        -1.5806120634079
+      ],
+      "time_s": 100.0
+    },
+    "first_failure": null
+  }
+]
