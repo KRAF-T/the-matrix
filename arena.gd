@@ -590,7 +590,7 @@ func _ready() -> void:
 		add_camera(self, Vector3(-lateral_mount.x, lateral_mount.y, -lateral_mount.z), Vector3(-lateral_target.x, lateral_target.y, -lateral_target.z), 73)
 		other_lateral_camera = cameras.pop_back()
 		if team_mounts():
-			box(self, Vector3(0.075, 0.048, 0.046), camera_mounts.back().position, material(Color("#3a4856")))
+			box(self, Vector3(0.075, 0.048, 0.046), camera_mounts.back().position, stand_material(camera_mounts.back().position, material(Color("#3a4856"))))
 		camera_mounts.pop_back()
 		other_lateral_camera.fov = float(other_camera_settings["lateral"].fov_deg)
 	if sensor_mode:
@@ -1540,6 +1540,20 @@ func team_mounts() -> bool:
 	return central_camera_owner == "per_team"
 
 
+## Camera masts and mounts are painted in the colour of the team they belong to (per_team): Godot -X is the yellow
+## side. Otherwise (legacy modes, one camera set) they keep the neutral grey.
+var team_stand_materials := {}
+
+
+func stand_material(position: Vector3, neutral: Material) -> Material:
+	if not (team_mounts() and dual_robot):
+		return neutral
+	var team := "yellow" if position.x < 0.0 else "blue"
+	if not team_stand_materials.has(team):
+		team_stand_materials[team] = material(Color("#eac750") if team == "yellow" else Color("#559cff"))
+	return team_stand_materials[team]
+
+
 func central_mount_default(blue := false) -> Vector3:
 	return Vector3(0.11 if (blue == team_mounts()) else -0.11, 1.44, -1.12)
 
@@ -1573,10 +1587,10 @@ func build_cameras() -> void:
 		[Vector3(0.045, 1.40, 0.043), Vector3(-0.11, 0.70, -1.17)],
 		[Vector3(0.038, 0.92, 0.040), Vector3(1.65, 0.46, 0.72)]
 	] + ([[Vector3(0.038, 0.92, 0.040), Vector3(-1.65, 0.46, -0.72)]] if team_mounts() and dual_robot else []):
-		var mast := box(self, support[0], support[1], stand)
+		var mast := box(self, support[0], support[1], stand_material(support[1], stand))
 		lidar_obstacle(mast, support[0])
 	for index in [1, 2, 4]:
-		box(self, Vector3(0.075, 0.048, 0.046), camera_mounts[index].position, stand)
+		box(self, Vector3(0.075, 0.048, 0.046), camera_mounts[index].position, stand_material(camera_mounts[index].position, stand))
 
 
 func add_camera(parent: Node3D, mount_position: Vector3, local_target: Vector3,
