@@ -101,7 +101,10 @@ func handle(line: String) -> void:
 		var action := str(command.get("action", ""))
 		if second_robot and arena.dual_idle_opponent and action in ["start", "drive", "wheels", "gripper"]:
 			action = "idle_opponent_read_only"
-		if arena.dual_robot and action in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
+		# Ground-truth evaluation (dev tooling, never given to a controller) stays available for the yellow
+		# probe when the blue opponent is the idle physical robot; every other dual mode keeps it denied.
+		var idle_evaluation: bool = action == "evaluation" and not second_robot and arena.dual_idle_opponent
+		if arena.dual_robot and not idle_evaluation and action in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
 			action = "unsupported_second_sensor"
 		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "wheels", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
 			action = "unsupported_second_sensor"

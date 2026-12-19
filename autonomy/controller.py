@@ -45,7 +45,7 @@ class AutonomousController:
     def __init__(self, robot, source, calibrations, configuration, log, *, recorder=None,
                  strategy_config: StrategyConfig | None = None, estimator_config: EstimatorConfig | None = None,
                  lidar_config: LidarConfig | None = None, controller_config: ControllerConfig | None = None,
-                 faults: FaultInjector | None = None, imu_mount=None, gravity=9.8, frame_sink=None):
+                 faults: FaultInjector | None = None, imu_mount=None, gravity=9.8, frame_sink=None, strategy_factory=None):
         self.robot = robot
         self.calibrations = calibrations
         self.log = log
@@ -63,7 +63,8 @@ class AutonomousController:
         self.detector = MarkerDetector()
         self.beacon = BeaconLocalizer(self.cfg.robot_tag_id)
         self.gripper = GripperSequencer(robot)
-        self.strategy = MatchStrategy(strategy_config or StrategyConfig(), log)
+        strategy_config = strategy_config or StrategyConfig()
+        self.strategy = strategy_factory(strategy_config, log) if strategy_factory else MatchStrategy(strategy_config, log)
         self.observations: collections.deque = collections.deque()
         self.robot_camera_time = None
         self.camera_obstructed = False

@@ -1905,9 +1905,12 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 	if command.z != 0.0:
 		var shape_query := PhysicsShapeQueryParameters3D.new()
 		var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
-		shape_query.exclude = [body.get_rid()]
+		# `exclude` returns a copy: appending to it silently did nothing, so the held stone (touching the jaws)
+		# blocked every rotation.  Build the complete list first, then assign it.
+		var excluded: Array[RID] = [body.get_rid()]
 		if actuator.held:
-			shape_query.exclude.append(actuator.held.get_rid())
+			excluded.append(actuator.held.get_rid())
+		shape_query.exclude = excluded
 		shape_query.collision_mask = body.collision_mask
 		var rotation_clear := true
 		for child in body.get_children():

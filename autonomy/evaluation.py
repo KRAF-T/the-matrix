@@ -197,6 +197,9 @@ def compute_metrics(run_dir: Path):
     m["obstacle_holds"] = summary.get("strategy", {}).get("obstacle_holds")
     m["success"] = bool(m.get("placement_success") and m.get("arrival", {}).get("fully_inside") and m["grasp_success"])
     m["classification"] = classify(m)
+    if truth:
+        from .scoring import score_final
+        m["score"] = score_final(truth[-1])
     return m
 
 

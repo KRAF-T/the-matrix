@@ -20,7 +20,7 @@ sys.path.insert(0, str(REPO))
 
 from match_sdk import MatchRobot  # noqa: E402
 
-from .config import _dataclass_from, load_run_config  # noqa: E402
+from .config import _dataclass_from, load_run_config, strategy_factory_from  # noqa: E402
 from .controller import AutonomousController, ControllerConfig  # noqa: E402
 from .estimator import EstimatorConfig  # noqa: E402
 from .interface import RobotInterface  # noqa: E402
@@ -61,7 +61,8 @@ def main(argv=None):
             controller_config=_dataclass_from(ControllerConfig, {**(run_cfg.get("controller") or {}),
                                                                   "team": args.team, "robot_tag_id": robot.marker_id,
                                                                   "start_timeout_wall_s": args.start_timeout}),
-            imu_mount=robot.imu_mount, gravity=robot.gravity_m_s2 or 9.8)
+            imu_mount=robot.imu_mount, gravity=robot.gravity_m_s2 or 9.8,
+            strategy_factory=strategy_factory_from(run_cfg))
         controller.run(max_wall_s=400.0)
         LOG.info("finished: state %s result %s", controller.strategy.state, controller.strategy.result)
     return 0

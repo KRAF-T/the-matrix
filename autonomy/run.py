@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO))
 from match_sdk import MatchRobot  # noqa: E402
 
 from .acquisition import FaultConfig, FaultInjector  # noqa: E402
-from .config import _dataclass_from, load_run_config  # noqa: E402
+from .config import _dataclass_from, load_run_config, strategy_factory_from  # noqa: E402
 from .controller import AutonomousController, ControllerConfig  # noqa: E402
 from .estimator import EstimatorConfig  # noqa: E402
 from .interface import RobotInterface  # noqa: E402
@@ -137,7 +137,8 @@ def main(argv=None):
                 estimator_config=_dataclass_from(EstimatorConfig, run_cfg.get("estimator")),
                 lidar_config=_dataclass_from(LidarConfig, run_cfg.get("lidar")),
                 controller_config=_dataclass_from(ControllerConfig, {**(run_cfg.get("controller") or {}), "team": args.team, "robot_tag_id": sdk_robot.marker_id}),
-                faults=faults, imu_mount=sdk_robot.imu_mount, gravity=sdk_robot.gravity_m_s2 or 9.8)
+                faults=faults, imu_mount=sdk_robot.imu_mount, gravity=sdk_robot.gravity_m_s2 or 9.8,
+                strategy_factory=strategy_factory_from(run_cfg))
             if probe:
                 probe.start()
             controller.run(max_wall_s=args.max_wall_s)
@@ -178,7 +179,7 @@ def main(argv=None):
         (out / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
         print(json.dumps({k: metrics.get(k) for k in ("classification", "success", "grasp_success", "placement_success",
                                                       "arrival", "position_error_m", "alignment_before_grasp",
-                                                      "completion_time_s", "first_failure")}, indent=1, default=str))
+                                                      "completion_time_s", "first_failure", "score")}, indent=1, default=str))
     return 0
 
 

@@ -27,3 +27,12 @@ def load_run_config(path):
                 parent[key] = value
         return parent
     return cfg
+
+
+def strategy_factory_from(run_cfg):
+    """Strategy factory selected by the run configuration (``"strategy_class": "full"`` + optional ``"plan"``)."""
+    if run_cfg.get("strategy_class") != "full":
+        return None
+    from .full_match import FullMatchStrategy, PlanConfig
+    plan = _dataclass_from(PlanConfig, run_cfg.get("plan"))
+    return lambda strategy_config, log: FullMatchStrategy(strategy_config, log, plan)

@@ -151,9 +151,10 @@ func update_visuals() -> void:
 func geometry_clear(next_height: float, next_opening: float) -> bool:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.collision_mask = 3
-	query.exclude = [robot.get_rid()]
+	var excluded: Array[RID] = [robot.get_rid()]
 	if is_instance_valid(held):
-		query.exclude.append(held.get_rid())
+		excluded.append(held.get_rid())
+	query.exclude = excluded
 	var positions := [
 		Vector3(0, next_height, -0.16),
 		Vector3(-next_opening - 0.009, next_height, -0.22),

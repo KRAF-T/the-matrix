@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 PACKAGE = ROOT / "autonomy"
-EVALUATION_ONLY = {"evaluation.py", "run.py", "matrix.py", "visualize.py"}
+EVALUATION_ONLY = {"evaluation.py", "run.py", "matrix.py", "visualize.py", "scoring.py", "timeline.py"}
 RUNTIME = sorted(p for p in PACKAGE.glob("*.py") if p.name not in EVALUATION_ONLY)
 FORBIDDEN_STRINGS = {"evaluation", "camera_truth", "world_truth", "ground_truth", "recording_mode", "recording_barrier"}
 FORBIDDEN_NAMES = {"world_truth", "GroundTruthProbe", "SimulationConnection", "evaluation_state"}
