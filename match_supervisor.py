@@ -103,6 +103,10 @@ def run(config):
     args.extend(['--path', str(ROOT), '--', '--sensor-foundations', '--clean',
                  f'--command-port={command_port}', f'--stream-port={camera_port}',
                  f'--supervisor-port={supervisor_port}', f'--supervisor-nonce={nonce}'])
+    extra_args = config.get('godot_args', [])
+    if not isinstance(extra_args, list) or any(not isinstance(item, str) for item in extra_args):
+        raise ValueError('godot_args must be a list of strings')
+    args.extend(extra_args)
     if dashboard:
         args.append('--dashboard')
         if config.get('dashboard_capture'):

@@ -105,6 +105,12 @@ class MatchRobot:
     def gravity_m_s2(self):
         return self.connection.gravity_m_s2
 
+    def clock_offset(self, attempts=8):
+        """Estimate ``(offset_s, error_bound_s)`` where offset = this process's ``time.monotonic()`` minus the
+        simulator's monotonic clock, so ``acquisition_monotonic_us / 1e6 + offset`` is a sample's acquisition
+        instant on your clock (same machine). Use it to measure delivery latency."""
+        return self.connection.clock_offset(attempts)
+
     def start_sensors(self):
         """Start (once) and return a ``SensorCache``; do not combine with direct ``measurements()`` use."""
         if getattr(self, '_cache', None) is None:

@@ -725,6 +725,11 @@ func _ready() -> void:
 	if venue_enabled:
 		build_venue()
 		update_venue(0.0)
+	for perf_arg in OS.get_cmdline_user_args():
+		if perf_arg.begins_with("--perf-log="):
+			perf_log_path = perf_arg.trim_prefix("--perf-log=")
+			if FileAccess.file_exists(perf_log_path):
+				DirAccess.remove_absolute(perf_log_path)
 	if "--dashboard" in OS.get_cmdline_user_args() and sensor_mode:
 		call_deferred("build_dashboard")
 	if show_hud:
@@ -1655,8 +1660,27 @@ func finish_match(reason: String) -> void:
 		evaluation_events.append({"type": "match_ended", "time_s": simulation_time, "reason": reason})
 
 
+var perf_log_path := ""
+var perf_log_next_wall := 0.0
+
+
+func write_perf_log() -> void:
+	var wall := Time.get_ticks_msec() / 1000.0
+	if wall < perf_log_next_wall:
+		return
+	perf_log_next_wall = wall + 1.0
+	var file := FileAccess.open(perf_log_path, FileAccess.READ_WRITE if FileAccess.file_exists(perf_log_path) else FileAccess.WRITE)
+	file.seek_end()
+	file.store_line(JSON.stringify({"wall_s": wall, "sim_s": simulation_time, "fps": Engine.get_frames_per_second(),
+		"static_mem_mb": OS.get_static_memory_usage() / 1048576.0, "video_mem_mb": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0,
+		"started": match_started, "ended": match_ended}))
+	file.close()
+
+
 func _process(_delta: float) -> void:
 	check_ready_timeout()
+	if not perf_log_path.is_empty():
+		write_perf_log()
 
 
 func _physics_process(delta: float) -> void:
