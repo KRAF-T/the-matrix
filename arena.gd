@@ -1924,9 +1924,7 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 		for child in body.get_children():
 			if child is CollisionShape3D and not child.disabled:
 				shape_query.shape = child.shape
-				# lifted by 2 mm: the chassis box rests exactly on the floor, and a rotation sweep that grazes it
-				# (the robot at y = 0) was randomly reported as blocked, which froze the blue robot in place
-				shape_query.transform = Transform3D(Basis.IDENTITY, Vector3(0, 0.002, 0)) * candidate * child.transform
+				shape_query.transform = candidate * child.transform
 				if not get_world_3d().direct_space_state.intersect_shape(shape_query, 1).is_empty():
 					rotation_clear = false
 					break
