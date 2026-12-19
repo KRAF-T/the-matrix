@@ -13,8 +13,8 @@ var steps: Array = []
 var step_index := 0
 var report := {"checks": [], "snapshots": {}}
 var frames := 0
-# Every yellow sensor is frozen, including the team's own central camera in per_team mode.
-var frozen_ids := ["imu", "wheel_encoders", "lidar_delivery", "camera_robot", "camera_lateral", "camera_central"]
+# The team's central camera is left running: robot and lateral must rejoin its frame packets after the freeze.
+var frozen_ids := ["imu", "wheel_encoders", "lidar_delivery", "camera_robot", "camera_lateral"]
 
 
 func _init(owner_arena, owner_dash, directory: String) -> void:

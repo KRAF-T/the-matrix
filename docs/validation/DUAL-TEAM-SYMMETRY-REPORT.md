@@ -140,12 +140,20 @@ code with `python3 -m validation.dual_team_symmetry run OUT [scenario…]` then 
 
 Findings from this pass:
 
-* The self-test's expectation of "five cameras" and its freeze list were updated (`dashboard_selftest.gd`: six
-  thumbnails in `per_team`, the team's own central camera is frozen too). With the original freeze list (robot and
-  lateral only, central kept alive) yellow's `robot`/`lateral` deliveries had **not** resumed 5 s after re-enabling
-  (captured #571, delivered stuck at #420) although the program did receive them later. On `main`, freezing only
-  one camera recovered immediately. A partial re-enable of two cameras in a live stream is therefore slower to recover;
-  no production path disables a camera mid-match, so I did not investigate further. Not resolved.
+* The self-test's expectation of "five cameras" was updated (six thumbnails in `per_team`). Its freeze of only
+  `robot` and `lateral` (central kept running) exposed a **real bug, now fixed**: after re-enabling, those two
+  cameras were captured again but never delivered (captured #571, delivered stuck at #420).
+  *Cause:* `sensor_scheduler.gd` accumulated each sensor's phase only while it was enabled. After a pause of an odd
+  number of ticks, `robot`/`lateral` (30 Hz on a 60 Hz tick) fell on the ticks opposite to `central`, so their
+  frames and `central`'s were never in the same camera packet. The stream keeps one latest-packet slot sent once per
+  render frame, and the central-only packet always overwrote the robot/lateral one before it was sent: a
+  deterministic starvation, not load. It could only occur with a runtime disable/enable (a test hook), never in a
+  normal match, where all cameras start in phase.
+  *Fix:* the due tick is now computed from the global tick (`floor(t·f/rate)` increments), so a re-enabled sensor
+  rejoins the shared grid; sensors enabled from the start produce exactly the same ticks and sequences as before.
+  *Checks:* new `tests/sensor_scheduler_rejoin.gd` (fails on the old code, passes now); the original partial freeze
+  in the dashboard self-test now passes 21/21 with `robot`/`lateral` back to "livrée 30 Hz" 5 s after the resume;
+  Godot regressions 56/56.
 * The reference program does not exploit the central camera: with `controller.beacon_cameras = ["central"]` it
   logged no beacon fix on either team. Offline, ArUco finds stone markers and, in yellow's view, the *blue* plate
   (ID 1), but never the team's own plate at 640×360 in the sampled frames, so there was nothing to fix on. Using the
