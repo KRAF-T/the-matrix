@@ -312,3 +312,39 @@ class CameraBackpressureIntegration(unittest.TestCase):
             finally:
                 process.terminate()
                 process.wait(timeout=10)
+
+    def test_central_blue_camera_is_streamed_and_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = json.loads(Path('sensor_config.json').read_text())
+            config['simulation']['cameras']['central_blue'] = {'hz': 30, 'enabled': True}
+            config_path = Path(tmp) / 'config.json'
+            config_path.write_text(json.dumps(config))
+            session = Path(tmp) / 'session'
+            process = subprocess.Popen(['godot', '--path', '.', '--log-file', str(Path(tmp) / 'godot.log'),
+                '--', '--sensor-foundations', '--clean', '--stream-port=18995', '--command-port=18996',
+                '--sensor-config=' + str(config_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(200):
+                    try:
+                        conn = SimulationConnection(port=18996, timeout=.2)
+                        conn.close()
+                        break
+                    except OSError:
+                        if process.poll() is not None:
+                            self.fail('Godot exited before listening')
+                        time.sleep(.05)
+                else:
+                    self.fail('Godot did not listen')
+                args = argparse.Namespace(config=str(config_path), host='127.0.0.1', command_port=18996,
+                    camera_port=18995, session=str(session), seconds=3, drain_timeout=10,
+                    forward=None, ground_truth=False)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(record(args), 0)
+                info = inspect_session(session)
+                self.assertEqual(info['status'], 'complete')
+                self.assertEqual(set(info['sensors']), {'central', 'lateral', 'robot', 'central_blue', 'imu', 'wheel_encoders', 'lidar'})
+                self.assertEqual(info['loss_accounting']['receiver_dropped_packets'], 0)
+                self.assertEqual(validate_session(session), [])
+            finally:
+                process.terminate()
+                process.wait(timeout=10)

@@ -7,7 +7,7 @@ func run() -> void:
 	var arena = load("res://main.tscn").instantiate()
 	root.add_child(arena)
 	var calibrations: Dictionary = arena.sensor_calibrations()
-	assert(calibrations.size() == 3)
+	assert(calibrations.size() == 4 and calibrations.has("central_blue"))
 	var robot_cal: Dictionary = calibrations.robot
 	var expected_focal: float = 360.0 / (2.0 * tan(deg_to_rad(arena.cameras[3].fov) / 2.0))
 	assert(absf(robot_cal.intrinsic_matrix[0][0] - expected_focal) < 0.0001)

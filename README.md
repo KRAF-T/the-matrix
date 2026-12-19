@@ -2,7 +2,7 @@
 
 Ouvrir `project.godot` dans Godot 4 et appuyer sur **F6 depuis main.tscn** ou **F5**. Depuis ce dossier, le jeu se lance aussi avec `godot --path .` après import des ressources.
 
-- **1 à 4** sélectionnent la vue générale, la caméra centrale, la caméra latérale et la caméra embarquée.
+- **1 à 5** sélectionnent la vue générale, la caméra centrale, la caméra latérale, la caméra embarquée et la seconde caméra centrale (équipe bleue, `--camera=central_blue`). Elle est montée sur son propre mât, symétrique de la caméra centrale par rapport à l'axe x = 0 (x = −0,11 m). Sa pose peut être redéfinie avec `camera_mounts_godot_m.central_blue`. En mode capteurs (`--sensor-foundations`), elle est désactivée par défaut : l'activer avec `"central_blue": {"hz": 30, "enabled": true}` dans `simulation.cameras` (voir `examples/configs/four-cameras.json`). Elle est alors transmise dans le flux EVT5 et enregistrée sous l'identifiant `central_blue`. Les anciens flux EVT1 à EVT4 restent limités à trois caméras.
 - **Espace** met en pause. **R** relance le trajet depuis le départ.
 - **V** active des vibrations de démonstration sur les trois caméras. Les amplitudes et les durées sont illustratives.
 

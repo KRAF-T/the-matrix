@@ -36,8 +36,9 @@ const ROBOT_SPEED := 0.35
 
 const ROBOT_TURN_RATE := 1.6
 const LOOP_DURATION := 18.0
-const CAMERA_IDS := ["overview", "central", "lateral", "robot"]
-const CAMERA_LABELS := ["Vue générale", "Balise centrale", "Balise latérale", "Caméra embarquée"]
+const CAMERA_IDS := ["overview", "central", "lateral", "robot", "central_blue"]
+const SENSOR_CAMERA_IDS := ["central", "lateral", "robot", "central_blue"]
+const CAMERA_LABELS := ["Vue générale", "Balise centrale", "Balise latérale", "Caméra embarquée", "Balise centrale bleue"]
 
 var robot: Node3D
 var wheels: Array[Node3D] = []
@@ -358,12 +359,13 @@ func _ready() -> void:
 		sensor_scheduler.configure("lidar_delivery", lidar_hz, sensor_lidar_enabled)
 		var camera_settings: Dictionary = settings.get("cameras", {})
 		var mast_id: Variant = settings.get("mast_camera_id")
-		if mast_id != null and not mast_id in ["central", "lateral", "robot"]:
+		if mast_id != null and not mast_id in SENSOR_CAMERA_IDS:
 			push_error("Invalid mast_camera_id")
 			get_tree().quit(1)
 			return
-		for camera_id in ["central", "lateral", "robot"]:
-			var overrides: Dictionary = camera_settings.get(camera_id, {})
+		for camera_id in SENSOR_CAMERA_IDS:
+			# La caméra bleue est optionnelle : absente de la configuration, elle reste désactivée.
+			var overrides: Dictionary = camera_settings.get(camera_id, {"hz": 30, "enabled": false} if camera_id == "central_blue" else {})
 			var camera_profiles: Dictionary = settings.get("camera_profiles", {})
 			var camera_profile_name := str(overrides.get("profile", "hawkeye_reference" if camera_id == mast_id else ""))
 			if not camera_profile_name.is_empty() and not camera_profiles.has(camera_profile_name):
@@ -373,7 +375,7 @@ func _ready() -> void:
 			var entry: Dictionary = camera_profiles.get(camera_profile_name, {}).duplicate(true)
 			entry.merge(overrides, true)
 			var dimensions: Variant = entry.get("resolution_px", [camera_resolution.x, camera_resolution.y])
-			var default_fov: float = [76.0, 73.0, 66.0][["central", "lateral", "robot"].find(camera_id)]
+			var default_fov: float = [76.0, 73.0, 66.0, 76.0][SENSOR_CAMERA_IDS.find(camera_id)]
 			var fov := float(entry.get("fov_deg", default_fov))
 			var quality := float(entry.get("jpeg_quality", 0.85))
 			if not dimensions is Array or dimensions.size() != 2 or int(dimensions[0]) < 16 or int(dimensions[1]) < 16 or int(dimensions[0]) > 8192 or int(dimensions[1]) > 8192 or fov <= 1.0 or fov >= 179.0 or quality < 0.0 or quality > 1.0:
@@ -581,7 +583,7 @@ func _ready() -> void:
 		camera_mounts.pop_back()
 		other_lateral_camera.fov = float(other_camera_settings["lateral"].fov_deg)
 	if sensor_mode:
-		for i in range(1, 4):
+		for i in range(1, 5):
 			cameras[i].fov = float(camera_settings_by_id[CAMERA_IDS[i]].fov_deg)
 	if camera_evaluation_enabled:
 		for arg in OS.get_cmdline_user_args():
@@ -748,8 +750,8 @@ func _ready() -> void:
 	if stream_port > 0:
 		stream = CameraStream.new()
 		add_child(stream)
-		var stream_cameras := cameras.slice(2, 4) if dual_robot else cameras.slice(1, 4)
-		var stream_camera_ids := ["lateral", "robot"] if dual_robot else CAMERA_IDS.slice(1, 4)
+		var stream_cameras := cameras.slice(2, 4) if dual_robot else cameras.slice(1, 5 if sensor_mode else 4)
+		var stream_camera_ids := ["lateral", "robot"] if dual_robot else CAMERA_IDS.slice(1, 5 if sensor_mode else 4)
 		if dual_robot and central_camera_owner in ["yellow", "both"]:
 			stream_cameras.push_front(cameras[1])
 			stream_camera_ids.push_front("central")
@@ -1088,7 +1090,7 @@ func sensor_calibrations(second := false) -> Dictionary:
 	var result := {}
 	var godot_to_standard := Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0))
 	var optical_to_godot := Basis(Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, -1))
-	for i in range(1, 4):
+	for i in range(1, 5):
 		var camera: Camera3D = cameras[i]
 		var id: String = CAMERA_IDS[i]
 		var settings := camera_settings_by_id
@@ -1132,7 +1134,7 @@ func enable_lossless_recording() -> void:
 	recording_state = "active"
 	stream.recording_failure_callback = abort_recording
 	stream.recording_cameras_enabled = false
-	for camera_id in ["camera_central", "camera_lateral", "camera_robot"]:
+	for camera_id in ["camera_central", "camera_lateral", "camera_robot", "camera_central_blue"]:
 		if sensor_scheduler.sensors[camera_id].enabled:
 			stream.recording_cameras_enabled = true
 	if stream.recording_cameras_enabled and DisplayServer.get_name() != "headless":
@@ -1515,15 +1517,18 @@ func build_cameras() -> void:
 	add_camera(self, configured_camera_vector(camera_mount_config, "central", Vector3(0.11, 1.44, -1.12)), configured_camera_vector(camera_target_config, "central", Vector3(0, 0, 0.08)), 76)
 	add_camera(self, configured_camera_vector(camera_mount_config, "lateral", Vector3(1.59, 0.96, 0.72)), configured_camera_vector(camera_target_config, "lateral", Vector3(-0.15, 0.06, -0.15)), 73)
 	add_camera(robot, configured_camera_vector(camera_mount_config, "robot", Vector3(0, 0.226, -0.103)), configured_camera_vector(camera_target_config, "robot", Vector3(0, 0.105, -0.95)), 66)
+	# Seconde caméra du mât central, pour l'équipe bleue : symétrique de la jaune par rapport à l'axe x = 0.
+	add_camera(self, configured_camera_vector(camera_mount_config, "central_blue", Vector3(-0.11, 1.44, -1.12)), configured_camera_vector(camera_target_config, "central_blue", Vector3(0, 0, 0.08)), 76)
 
 	var stand := material(Color("#3a4856"))
 	for support in [
 		[Vector3(0.045, 1.40, 0.043), Vector3(0.11, 0.70, -1.17)],
+		[Vector3(0.045, 1.40, 0.043), Vector3(-0.11, 0.70, -1.17)],
 		[Vector3(0.038, 0.92, 0.040), Vector3(1.65, 0.46, 0.72)]
 	]:
 		var mast := box(self, support[0], support[1], stand)
 		lidar_obstacle(mast, support[0])
-	for index in [1, 2]:
+	for index in [1, 2, 4]:
 		box(self, Vector3(0.075, 0.048, 0.046), camera_mounts[index].position, stand)
 
 
@@ -1562,11 +1567,11 @@ func build_hud() -> void:
 	indicator.add_theme_font_size_override("font_size", 22)
 	labels.add_child(indicator)
 	var controls := Label.new()
-	controls.text = "1 Vue générale  ·  2 Centrale  ·  3 Latérale  ·  4 Robot\nEspace Pause  ·  R Rejouer  ·  V Vibrations"
+	controls.text = "1 Vue générale  ·  2 Centrale  ·  3 Latérale  ·  4 Robot  ·  5 Centrale bleue\nEspace Pause  ·  R Rejouer  ·  V Vibrations"
 	if physics_mode:
-		controls.text = "Z/S Avancer/reculer  ·  Q/D Translation latérale  ·  A/E Tourner\nH/J/K Niveaux  ·  U Levage  ·  O Ouvrir  ·  P Fermer\n1–4 Caméras  ·  Espace Pause  ·  R Rejouer"
+		controls.text = "Z/S Avancer/reculer  ·  Q/D Translation latérale  ·  A/E Tourner\nH/J/K Niveaux  ·  U Levage  ·  O Ouvrir  ·  P Fermer\n1–5 Caméras  ·  Espace Pause  ·  R Rejouer"
 	if stream_port > 0:
-		controls.text = "1 Vue générale  ·  2 Centrale  ·  3 Latérale  ·  4 Robot\nFlux Python sur 127.0.0.1:%d" % stream_port
+		controls.text = "1 Vue générale  ·  2 Centrale  ·  3 Latérale  ·  4 Robot  ·  5 Centrale bleue\nFlux Python sur 127.0.0.1:%d" % stream_port
 	controls.modulate = Color("#c1cdd9")
 	labels.add_child(controls)
 
@@ -1592,7 +1597,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if key == null or not key.pressed or key.echo:
 		return
 	var code := int(key.physical_keycode)
-	if code >= KEY_1 and code <= KEY_4:
+	if code >= KEY_1 and code <= KEY_5:
 		select_camera(code - KEY_1)
 		return
 	if stream != null or match_mode:
@@ -1795,6 +1800,9 @@ func _physics_process(delta: float) -> void:
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
 		if dual_robot and central_camera_owner not in ["yellow", "both"]:
 			camera_samples.erase("central")
+		if dual_robot:
+			# La caméra centrale bleue n'est pas diffusée en mode dual-robot : la caméra centrale partagée y est gérée par central_camera_owner.
+			camera_samples.erase("central_blue")
 		if observe_lossless_cameras:
 			observation_camera_pending = int(not camera_samples.is_empty()) + int(not other_camera_samples.is_empty())
 			if observation_camera_pending > 0:
