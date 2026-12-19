@@ -1,0 +1,23 @@
+{"t":0.0,"kind":"start"}
+{"t":0.508333333333334,"previous":"INIT","state":"DEPARTURE","reason":"sensors fresh, gyro bias estimated","kind":"transition"}
+{"t":6.01666666666676,"detail":"track 0 at robot (0.63,0.48)","state":"DEPARTURE","type":"obstacle","kind":"hold_start"}
+{"t":6.28333333333344,"duration":0.26666666666667993,"type":"obstacle","kind":"hold_end"}
+{"t":6.74166666666679,"detail":"track 0 at robot (0.32,0.55)","state":"DEPARTURE","type":"obstacle","kind":"hold_start"}
+{"t":10.0666666666667,"duration":3.3249999999999105,"type":"obstacle","kind":"hold_end"}
+{"t":10.4416666666667,"detail":"track 0 at robot (0.03,0.65)","state":"DEPARTURE","type":"obstacle","kind":"hold_start"}
+{"t":10.4916666666667,"duration":0.049999999999998934,"type":"obstacle","kind":"hold_end"}
+{"t":10.6416666666667,"previous":"DEPARTURE","state":"TARGET_SELECTION","reason":"departed start area","kind":"transition"}
+{"t":15.3166666666664,"quarry":"q_center_front","observations":1612,"columns":[{"x":-0.5077743500154964,"y":0.0006912997067776933,"top_level":3,"n":807}],"kind":"selection"}
+{"t":15.3166666666664,"quarry":"q_center_front","center":[-0.5055301920382888,0.0017164076129422647,0.2743918932150637],"level":3,"long_axis_yaw":0.052952113800886505,"normal":[-0.05292737163198715,0.9985983643748519],"observations":269,"kind":"target"}
+{"t":15.3166666666664,"previous":"TARGET_SELECTION","state":"APPROACH","reason":"top stone level 3 at (-0.506,0.002)","kind":"transition"}
+{"t":17.1166666666663,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":26.1083333333325,"goal":[-0.4961588970174634,0.24953050634144996,-1.5706805259408407],"kind":"final_approach"}
+{"t":31.8083333333322,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":31.9249999999988,"success":true,"detail":"mors bloqu\u00e9s","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":31.9249999999988,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":32.0416666666655,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":39.891666666665,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_centre","kind":"transition"}
+{"t":40.6333333333317,"x":0.0028076724553753526,"y":0.6459189778788272,"in_zone":true,"fully_in_zone":true,"kind":"release"}
+{"t":40.6333333333317,"previous":"RELEASE","state":"RETURN","reason":"stone released","kind":"transition"}
+{"t":43.3499999999982,"previous":"RETURN","state":"SAFE_STOP","reason":"arrived (estimated fully inside: True)","kind":"transition"}
+{"t":100.0,"kind":"match_ended"}

@@ -1,0 +1,44 @@
+{"t":0.0,"kind":"start"}
+{"t":0.508333333333334,"previous":"INIT","state":"DEPARTURE","reason":"sensors fresh, gyro bias estimated","kind":"transition"}
+{"t":1.36666666666666,"previous":"DEPARTURE","state":"TARGET_SELECTION","reason":"backed out of the throne room","kind":"transition"}
+{"t":1.38333333333333,"state":"TARGET_SELECTION","start":[0.0009975595652420015,1.02858069710265],"goal":[0.37,0.46500000000000014,-2.4492935982947064e-16],"waypoints":[[0.37,0.46500000000000014]],"length":0.6736364028120185,"kind":"route"}
+{"t":6.37500000000011,"quarry":"q_-0.465_back","observations":327,"columns":[{"x":0.9230007248304753,"y":0.4636284467505658,"top_level":3,"n":327}],"kind":"selection"}
+{"t":6.37500000000011,"quarry":"q_-0.465_back","center":[0.9229484879507536,0.46527329380771715,0.2746812487029015],"level":3,"long_axis_yaw":-1.5016423039429874,"normal":[-0.9976098133344423,-0.06909891705967006],"observations":109,"kind":"target"}
+{"t":6.37500000000011,"previous":"TARGET_SELECTION","state":"APPROACH","reason":"top stone level 3 at (0.923,0.465)","kind":"transition"}
+{"t":7.97500000000019,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":10.9083333333334,"goal":[0.6722379464120717,0.4633029403312998,-0.0007814972797237393],"kind":"final_approach"}
+{"t":14.9249999999998,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":15.0416666666665,"success":true,"detail":"pierre saisie","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":15.0416666666665,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":15.1416666666664,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":21.9333333333327,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_diag_back level 1","kind":"transition"}
+{"t":25.5499999999992,"job":0,"level":1,"x":0.42779864708264626,"y":0.8218300496013238,"zone":"wall_diag_back","in_zone":true,"fully_in_zone":true,"placed_at":25.5499999999992,"kind":"release"}
+{"t":27.8583333333324,"job":1,"projected_drop":45.858333333332396,"ok":true,"kind":"time_guard"}
+{"t":27.8583333333324,"quarry":"q_-0.465_back","center":[0.9222378700698258,0.46310756603125597,0.165],"level":2,"long_axis_yaw":-1.5707963267948966,"normal":[-0.9996932647863922,0.024766435769490256],"observations":0,"prior":true,"kind":"target"}
+{"t":27.8583333333324,"previous":"RELEASE","state":"APPROACH","reason":"follow-up stone, level 2, from the map","kind":"transition"}
+{"t":34.6999999999987,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":36.6999999999986,"goal":[0.6734621120774218,0.4656701005980098,3.61785341650156e-05],"kind":"final_approach"}
+{"t":41.5749999999983,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":41.6666666666649,"shift":0.003,"detail":"mors bloqu\u00e9s","kind":"grasp_nudge"}
+{"t":42.7249999999982,"shift":-0.006,"detail":"mors bloqu\u00e9s","kind":"grasp_nudge"}
+{"t":44.0333333333315,"success":true,"detail":"pierre saisie","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":44.0333333333315,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":45.2499999999981,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":51.6999999999977,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_diag_back level 2","kind":"transition"}
+{"t":54.2249999999976,"job":1,"level":2,"x":0.42838064900064465,"y":0.8179315954164208,"zone":"wall_diag_back","in_zone":true,"fully_in_zone":true,"placed_at":54.2249999999976,"kind":"release"}
+{"t":55.4416666666642,"job":2,"projected_drop":73.44166666666419,"ok":true,"kind":"time_guard"}
+{"t":55.4416666666642,"quarry":"q_-0.465_back","center":[0.923462111913811,0.4656791452315491,0.055],"level":1,"long_axis_yaw":-1.5707963267948966,"normal":[-0.9999992778570815,-0.0012017842216940178],"observations":0,"prior":true,"kind":"target"}
+{"t":55.4416666666642,"previous":"RELEASE","state":"APPROACH","reason":"follow-up stone, level 1, from the map","kind":"transition"}
+{"t":62.7416666666637,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":64.833333333331,"goal":[0.6734621120743242,0.4656701866252582,3.583442517108811e-05],"kind":"final_approach"}
+{"t":68.9666666666676,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":69.0333333333343,"success":true,"detail":"pierre saisie","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":69.0333333333343,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":71.3416666666695,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":77.7666666666746,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_diag_back level 3","kind":"transition"}
+{"t":79.1750000000091,"job":2,"level":3,"x":0.42749157518974035,"y":0.8180991629089573,"zone":"wall_diag_back","in_zone":true,"fully_in_zone":true,"placed_at":79.1750000000091,"kind":"release"}
+{"t":80.7000000000103,"job":3,"projected_drop":104.7000000000103,"ok":false,"kind":"time_guard"}
+{"t":80.7000000000103,"previous":"RELEASE","state":"RETURN","reason":"no time for another stone","kind":"transition"}
+{"t":82.3333333333449,"state":"RETURN","start":[0.7307269759875814,0.5124671161015848],"goal":[0.0,1.32,-1.5707963267948966],"waypoints":[[0.3800000000000012,0.4400000000000017],[0.30000000000000115,0.4400000000000017],[0.20000000000000107,0.5000000000000018],[0.120000000000001,0.5800000000000018],[0.08000000000000096,0.6200000000000019],[0.040000000000000924,0.720000000000002],[0.0,1.32]],"length":1.4334951187470168,"kind":"route"}
+{"t":91.9000000000192,"previous":"RETURN","state":"SAFE_STOP","reason":"arrived (estimated fully inside: True)","kind":"transition"}
+{"t":100.0,"kind":"match_ended"}

@@ -6,7 +6,7 @@
 
 ## Ce que disent les données
 
-1. **Les 18 points ne sont pas reproductibles.** Sur 10 matchs simulés (graines 1 à 5, deux couleurs) : 18 points dans 6 cas, 13 dans 2, 10 dans 1 et 6 dans 1 (moyenne 15, mesuré-sim). Le code actuel, qui contient un correctif postérieur, n'a pas encore été mesuré en série.
+1. **Les 18 points ne sont pas reproductibles.** Sur 10 matchs simulés (graines 1 à 5, deux couleurs) : 18 points dans 6 cas, 13 dans 2, 10 dans 1 et 6 dans 1 (moyenne 15, mesuré-sim). Ces résultats correspondent à la stratégie du commit `363d159`. Ils se recalculent depuis le dépôt avec `tools/verify_results.py` (voir [09](09-reproductibilite.md)).
 2. **Le temps se perd autour de la pierre, pas en roulant.** Un cycle dure ≈ 26 s par pierre, dont ≈ 8 s d'alignement (tolérance de 2,5 mm) et ≈ 6 s de « transport » pour 0,19 m de distance, en reculs et rotations. Trois pierres et le retour laissent **≈ 3 s de marge** : une prise ratée coûte 5 points d'arrivée.
 3. **Les pertes viennent de contacts avec nos propres constructions** (mur renversé au recul, pile poussée au retour) **et d'un abandon après blocage** par l'adversaire. Aucun compteur de contacts n'existe aujourd'hui.
 4. **Le LiDAR à 390 mm ne voit que le mât adverse.** Il ne voit ni les PAMI (150–175 mm, sans mât), ni les pierres, ni les bordures. Or le règlement exige la détection des **robots et PAMI** adverses (général § F.6). La FAQ #78 admet une exemption si la stratégie rend la collision impossible.
@@ -42,4 +42,6 @@
 | [06-experiences.md](06-experiences.md) | Extensions du simulateur X0 à X7, protocole en 5 niveaux, essais physiques P1 à P7 |
 | [07-sources.md](07-sources.md) | Règlement, FAQ, fiches constructeur (`CDR_STL/docs/datasheets/`) |
 | [08-inconnues-et-decisions.md](08-inconnues-et-decisions.md) | Questions aux arbitres, hypothèses, décisions d'équipe |
-| `tools/` | `phases.py` (durées par état), `perimeter.py` (enveloppe convexe) |
+| [09-reproductibilite.md](09-reproductibilite.md) | Version du code, configuration, commandes, vérification des résultats, accès aux sources |
+| `donnees/` | Résultats bruts légers des 14 matchs-robot cités, manifeste des sources externes, extraits de l'étude V3 |
+| `tools/` | `verify_results.py` (revérification), `extract_runs.py` (extraction depuis `runs/`), `fetch_sources.sh` (sources externes), `phases.py`, `perimeter.py` |

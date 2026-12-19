@@ -1,6 +1,6 @@
 # 1. État de référence du robot et du simulateur
 
-Relevé du dépôt au 19 décembre 2026 (branche `dual-team-sensor-symmetry-001`, dernier commit `363d159`, arbre de travail avec modifications non commitées hors `autonomy/`).
+Relevé du dépôt au 19 décembre 2026, au commit `363d159` (base de cette branche, identique à `main`). Les chiffres mesurés se vérifient avec `tools/verify_results.py` (voir [09](09-reproductibilite.md)).
 Chaque valeur est marquée : **[code]** constante lue dans le simulateur, **[mesuré-sim]** obtenue à partir des traces de `runs/`, **[étude]** issue des études mécaniques de `../ROBOT-STONE-LIFT-V3`, **[hyp]** hypothèse de ce dossier. Aucune valeur n'est une mesure sur le robot physique.
 
 ## 1.1 Géométrie simulée
@@ -84,9 +84,9 @@ Les valeurs de mobilité sont toutes provisoires (`"provenance": "All values are
 
 ## 1.7 Chronologie mesurée d'un match représentatif
 
-**Note** : le dossier `runs/` est ignoré par git (`.gitignore`). Les traces citées ici sont locales au poste qui les a produites et ne sont pas versionnées.
+**Note** : le dossier `runs/` est ignoré par git (`.gitignore`). Un extrait léger des traces citées est versionné dans [`donnees/`](donnees/), et les chiffres de cette section se recalculent avec `python3 docs/robot-design-exploration-001/tools/verify_results.py`.
 
-**Données utilisées** : la série `runs/series/m1…m5` (graines 1 à 5, deux robots actifs jouant la même stratégie en miroir, profil `nominal`), soit **10 matchs-robot**. Elle a été lancée entre 15 h 29 et 15 h 38. Elle précède le commit `363d159` (15 h 39, recul de 0,20 m après la dernière pierre), et le code actuel **n'a donc pas été évalué en série**. Les essais `full1…full22` sont des itérations de mise au point, avec du code qui change d'un essai à l'autre : ils ne forment pas un échantillon.
+**Données utilisées** : la série `runs/series/m1…m5` (graines 1 à 5, deux robots actifs jouant la même stratégie en miroir, profil `nominal`), soit **10 matchs-robot**. Elle a été lancée entre 15 h 29 et 15 h 38, **avec le recul de 0,20 m** (`release_backoff_m: 0.2` dans chaque `run_config.json`). Ce réglage n'a été commité qu'ensuite, dans `363d159` (15 h 39) : la stratégie évaluée est donc celle de `363d159`. Seul l'état de `arena.gd` reste incertain (soulèvement de 2 mm de `d2f97f2`, actif ou déjà annulé). Voir [09](09-reproductibilite.md#93-version-du-code-environnement-et-commandes). Les essais `full1…full22` sont des itérations de mise au point, avec du code qui change d'un essai à l'autre : ils ne forment pas un échantillon.
 
 ### Scores (recalculés par `autonomy/scoring.py`, score partiel)
 
@@ -109,7 +109,7 @@ Sur 10 matchs-robot : 18 points dans 6 cas, 13 dans 2, 10 dans 1 et 6 dans 1 (mo
 | m2 et m3 jaune | −5 | une prise ratée en début de match (~10 s perdues). 3ᵉ dépose à 88 s ; retour non terminé à 98 s (arrivée partielle) |
 | full_blue_moving | −8 | blocage de 8 s sur une piste LiDAR, puis abandon de toute la tâche (politique « blocage > 8 s → retour ») |
 
-Les pertes de m1 jaune sont probablement corrigées par `363d159`, mais ce n'est pas vérifié. La garde de temps qui autorise la 3ᵉ pierre ne réserve pas assez de temps pour le retour (≈ 10 s mesurées).
+L'effondrement de m1 jaune s'est produit **avec** le recul de 0,20 m : ce réglage ne le corrige pas. La garde de temps qui autorise la 3ᵉ pierre ne réserve pas assez de temps pour le retour (≈ 10 s mesurées).
 
 ### Budget par étape (moyenne des 10 matchs-robot, en secondes de match)
 

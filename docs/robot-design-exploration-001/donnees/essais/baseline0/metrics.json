@@ -1,0 +1,319 @@
+{
+  "run": "baseline0",
+  "ground_truth_samples": 1505,
+  "position_error_m": {
+    "mean": 0.005733979312298473,
+    "max": 0.02670721983331759,
+    "final": 0.0007847782938395871,
+    "max_at": {
+      "t": 37.1916666666652,
+      "state": "TRANSPORT"
+    }
+  },
+  "heading_error_rad": {
+    "mean": 0.0030870383163191266,
+    "max": 0.006085260697387129,
+    "final": 0.002970969585919025
+  },
+  "uncertainty_consistency": {
+    "fraction_error_within_2sigma": 1.0,
+    "final_sigma_xy": 0.008
+  },
+  "stone_estimate_error_m": 0.006682742506951986,
+  "stone_estimate_error_xy_m": 0.005971013129745614,
+  "alignment_before_grasp": {
+    "forward_m": 0.2506796407840953,
+    "lateral_m": -0.002279588054596292,
+    "forward_error_m": 0.0006796407840953256,
+    "yaw_error_rad": 0.0007010380453367216,
+    "stone_z_m": 0.271264433860779
+  },
+  "moved_stones": [
+    {
+      "index": 0,
+      "ours": false,
+      "x": 0.316880464553833,
+      "y": 0.99325704574585,
+      "z": 0.0548916049301624,
+      "long_axis_yaw": -0.9444443146374566,
+      "tilt": [
+        -1.57079637050629,
+        0.0
+      ],
+      "zones": [
+        "wall_diag_back"
+      ],
+      "fully_in": []
+    },
+    {
+      "index": 1,
+      "ours": false,
+      "x": 15.3019495010376,
+      "y": -7.95545530319214,
+      "z": -3.17777061462402,
+      "long_axis_yaw": -3.116925911107337,
+      "tilt": [
+        -0.787785649299622,
+        -2.20659446716309
+      ],
+      "zones": [],
+      "fully_in": []
+    },
+    {
+      "index": 2,
+      "ours": false,
+      "x": 0.838190495967865,
+      "y": 1.3320916891098,
+      "z": 0.0541062839329243,
+      "long_axis_yaw": -2.5103602568295336,
+      "tilt": [
+        -0.00193596770986915,
+        3.14159178733826
+      ],
+      "zones": [
+        "wall_back"
+      ],
+      "fully_in": []
+    },
+    {
+      "index": 3,
+      "ours": false,
+      "x": 7.49508857727051,
+      "y": -2.2191276550293,
+      "z": -1071.78344726562,
+      "long_axis_yaw": 0.9058484276148934,
+      "tilt": [
+        -0.451936185359955,
+        2.97682905197144
+      ],
+      "zones": [],
+      "fully_in": []
+    },
+    {
+      "index": 4,
+      "ours": false,
+      "x": 37.6647720336914,
+      "y": -33.0675163269043,
+      "z": -2653.4775390625,
+      "long_axis_yaw": 1.69608424901567,
+      "tilt": [
+        -0.074925996363163,
+        -1.0862637758255
+      ],
+      "zones": [],
+      "fully_in": []
+    },
+    {
+      "index": 5,
+      "ours": false,
+      "x": 6.95300197601318,
+      "y": 1.86115658283234,
+      "z": -2631.4658203125,
+      "long_axis_yaw": -1.1186323324826106,
+      "tilt": [
+        0.242977991700172,
+        -0.0626868307590485
+      ],
+      "zones": [],
+      "fully_in": []
+    },
+    {
+      "index": 9,
+      "ours": false,
+      "x": 0.924648284912109,
+      "y": -0.543697237968445,
+      "z": 0.0541013740003109,
+      "long_axis_yaw": -1.5660441942189376,
+      "tilt": [
+        -0.00146848836448044,
+        -7.36106740077958e-05
+      ],
+      "zones": [],
+      "fully_in": []
+    },
+    {
+      "index": 10,
+      "ours": false,
+      "x": 0.923788845539093,
+      "y": -0.529366552829742,
+      "z": 0.162738561630249,
+      "long_axis_yaw": -1.5696441737844165,
+      "tilt": [
+        -0.00194390234537423,
+        -0.000433697103289887
+      ],
+      "zones": [],
+      "fully_in": []
+    },
+    {
+      "index": 11,
+      "ours": false,
+      "x": 0.923784613609314,
+      "y": -0.528209626674652,
+      "z": 0.271267086267471,
+      "long_axis_yaw": -1.5682957389534007,
+      "tilt": [
+        -0.00194806198123842,
+        -0.00032485811971128
+      ],
+      "zones": [],
+      "fully_in": []
+    },
+    {
+      "index": 17,
+      "ours": true,
+      "x": -0.00783148407936096,
+      "y": 0.64057445526123,
+      "z": 0.0540070682764053,
+      "long_axis_yaw": 0.006635948023523347,
+      "tilt": [
+        -1.54700910570682e-06,
+        1.46885013236897e-05
+      ],
+      "zones": [
+        "wall_centre",
+        "tower_back_inner",
+        "tower_front_inner"
+      ],
+      "fully_in": [
+        "wall_centre"
+      ]
+    }
+  ],
+  "our_stone": {
+    "index": 17,
+    "ours": true,
+    "x": -0.00783148407936096,
+    "y": 0.64057445526123,
+    "z": 0.0540070682764053,
+    "long_axis_yaw": 0.006635948023523347,
+    "tilt": [
+      -1.54700910570682e-06,
+      1.46885013236897e-05
+    ],
+    "zones": [
+      "wall_centre",
+      "tower_back_inner",
+      "tower_front_inner"
+    ],
+    "fully_in": [
+      "wall_centre"
+    ]
+  },
+  "placement_success": true,
+  "placement_fully_inside": true,
+  "placement_estimate_error_m": 0.011906114974273957,
+  "arrival": {
+    "fully_inside": true,
+    "partially_inside": true,
+    "final_pose": [
+      -0.00799542479217052,
+      1.31803739070892,
+      -1.57168066501617
+    ],
+    "time_s": 100.0
+  },
+  "collision_stall_events": 0,
+  "opponent_min_distance_m": 0.6121031588783373,
+  "grasp_success": true,
+  "grasp_attempts": 1,
+  "states": [
+    [
+      0.508333333333334,
+      "DEPARTURE",
+      "sensors fresh, gyro bias estimated"
+    ],
+    [
+      10.6416666666667,
+      "TARGET_SELECTION",
+      "departed start area"
+    ],
+    [
+      15.3166666666664,
+      "APPROACH",
+      "top stone level 3 at (-0.506,0.002)"
+    ],
+    [
+      17.1166666666663,
+      "ALIGNMENT",
+      "reached alignment standoff"
+    ],
+    [
+      31.8083333333322,
+      "GRASP",
+      "final approach complete"
+    ],
+    [
+      31.9249999999988,
+      "LIFT",
+      "grasp confirmed by actuator feedback"
+    ],
+    [
+      32.0416666666655,
+      "TRANSPORT",
+      "stone lifted"
+    ],
+    [
+      39.891666666665,
+      "RELEASE",
+      "at drop pose for wall_centre"
+    ],
+    [
+      40.6333333333317,
+      "RETURN",
+      "stone released"
+    ],
+    [
+      43.3499999999982,
+      "SAFE_STOP",
+      "arrived (estimated fully inside: True)"
+    ]
+  ],
+  "completion_time_s": 43.3499999999982,
+  "first_failure": null,
+  "timing": {
+    "strategy": {
+      "count": 4398,
+      "mean_ms": 0.06782811752017782,
+      "max_ms": 122.50512500759214
+    },
+    "bridge_command": {
+      "count": 4398,
+      "mean_ms": 12.986884057204604,
+      "max_ms": 39.82208401430398
+    },
+    "tick": {
+      "count": 4398,
+      "mean_ms": 14.529929675444327,
+      "max_ms": 149.76699999533594
+    },
+    "encoders": {
+      "count": 9985,
+      "mean_ms": 0.008059907263880768,
+      "max_ms": 1.9248330499976873
+    },
+    "imu": {
+      "count": 9996,
+      "mean_ms": 0.01456214029261065,
+      "max_ms": 0.6416660035029054
+    },
+    "jpeg_decode": {
+      "count": 2999,
+      "mean_ms": 0.38943199376243676,
+      "max_ms": 4.637083970010281
+    },
+    "aruco_robot": {
+      "count": 2999,
+      "mean_ms": 1.169595679321965,
+      "max_ms": 10.045291972346604
+    },
+    "lidar": {
+      "count": 999,
+      "mean_ms": 0.260515403966452,
+      "max_ms": 3.8327500224113464
+    }
+  },
+  "obstacle_holds": 3,
+  "success": true,
+  "classification": "success"
+}

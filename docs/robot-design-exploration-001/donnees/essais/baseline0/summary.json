@@ -1,0 +1,316 @@
+{
+  "strategy": {
+    "grasp_success": true,
+    "release_done": true,
+    "returned": true,
+    "failure": null,
+    "first_failure": null,
+    "transitions": 10,
+    "obstacle_holds": 3,
+    "sensor_holds": 0,
+    "localization_holds": 0,
+    "retries": {
+      "alignment_iteration": 5
+    },
+    "alignment": [
+      {
+        "t": 17.6916666666663,
+        "iteration": 0,
+        "stone_robot": [
+          0.4098442109734459,
+          0.0009761172324607124,
+          0.2719484196456087
+        ],
+        "rel_yaw": -0.05039123600437717,
+        "rel_yaw_vision": -0.048477535609669935,
+        "yaw_source": "map+vision (w_map=0.97)",
+        "lateral": 0.0009761172324607124,
+        "distance": 0.4098442109734459,
+        "count": 154,
+        "spread": 0.0012595005418683555,
+        "level": 3
+      },
+      {
+        "t": 19.8416666666662,
+        "iteration": 1,
+        "stone_robot": [
+          0.39977007860720526,
+          0.005818827195315943,
+          0.2715932411907097
+        ],
+        "rel_yaw": 0.0002522775902760212,
+        "rel_yaw_vision": 0.011867849840934074,
+        "yaw_source": "map+vision (w_map=0.97)",
+        "lateral": 0.005818827195315943,
+        "distance": 0.39977007860720526,
+        "count": 138,
+        "spread": 1.5096973403238448e-06,
+        "level": 3
+      },
+      {
+        "t": 21.9083333333327,
+        "iteration": 2,
+        "stone_robot": [
+          0.4008225799411192,
+          0.004105882653211916,
+          0.27290159409018017
+        ],
+        "rel_yaw": -0.0008407320644106438,
+        "rel_yaw_vision": -0.019654826416807342,
+        "yaw_source": "map+vision (w_map=0.97)",
+        "lateral": 0.004105882653211916,
+        "distance": 0.4008225799411192,
+        "count": 142,
+        "spread": 3.081373029443199e-06,
+        "level": 3
+      },
+      {
+        "t": 23.0499999999993,
+        "iteration": 3,
+        "stone_robot": [
+          0.4029827534662784,
+          0.004028939415575605,
+          0.27391900839398775
+        ],
+        "rel_yaw": -0.0010013317090697624,
+        "rel_yaw_vision": -0.017788690797149606,
+        "yaw_source": "map+vision (w_map=0.97)",
+        "lateral": 0.004028939415575605,
+        "distance": 0.4029827534662784,
+        "count": 145,
+        "spread": 0.00014653536999601543,
+        "level": 3
+      },
+      {
+        "t": 24.8666666666659,
+        "iteration": 4,
+        "stone_robot": [
+          0.3972643961608043,
+          -0.003230116276124692,
+          0.27127254945101537
+        ],
+        "rel_yaw": -0.0011838514565699447,
+        "rel_yaw_vision": -0.01959385252769457,
+        "yaw_source": "map+vision (w_map=0.97)",
+        "lateral": -0.003230116276124692,
+        "distance": 0.3972643961608043,
+        "count": 155,
+        "spread": 2.575134538035034e-06,
+        "level": 3
+      },
+      {
+        "t": 26.1083333333325,
+        "iteration": 5,
+        "stone_robot": [
+          0.3984125001633236,
+          -0.0011014348507190216,
+          0.2700528412395494
+        ],
+        "rel_yaw": -0.00026902496258529064,
+        "rel_yaw_vision": 0.003072518361407649,
+        "yaw_source": "map+vision (w_map=0.97)",
+        "lateral": -0.0011014348507190216,
+        "distance": 0.3984125001633236,
+        "count": 156,
+        "spread": 1.262926177606075e-05,
+        "level": 3
+      }
+    ],
+    "placement_estimate": {
+      "x": 0.0028076724553753526,
+      "y": 0.6459189778788272,
+      "in_zone": true,
+      "fully_in_zone": true
+    },
+    "grasp_visual_confirmed": true,
+    "arrival_estimate": {
+      "inside": true,
+      "pose": [
+        0.002452558117554968,
+        1.3128818658002637,
+        -1.5750916979323943
+      ]
+    }
+  },
+  "final_state": "SAFE_STOP",
+  "estimate": {
+    "t": 99.9666666666923,
+    "x": -0.007650223345756071,
+    "y": 1.317332612068583,
+    "yaw": -1.5746516346020891,
+    "sigma_xy": 0.008,
+    "sigma_yaw": 0.0032804952521297377,
+    "confidence": "good",
+    "vx": 0.0,
+    "vy": 0.0,
+    "wz": 0.0,
+    "slip": false,
+    "slip_events": 0,
+    "residual_events": 0,
+    "fixes": 186
+  },
+  "timing": {
+    "strategy": {
+      "count": 4398,
+      "mean_ms": 0.06782811752017782,
+      "max_ms": 122.50512500759214
+    },
+    "bridge_command": {
+      "count": 4398,
+      "mean_ms": 12.986884057204604,
+      "max_ms": 39.82208401430398
+    },
+    "tick": {
+      "count": 4398,
+      "mean_ms": 14.529929675444327,
+      "max_ms": 149.76699999533594
+    },
+    "encoders": {
+      "count": 9985,
+      "mean_ms": 0.008059907263880768,
+      "max_ms": 1.9248330499976873
+    },
+    "imu": {
+      "count": 9996,
+      "mean_ms": 0.01456214029261065,
+      "max_ms": 0.6416660035029054
+    },
+    "jpeg_decode": {
+      "count": 2999,
+      "mean_ms": 0.38943199376243676,
+      "max_ms": 4.637083970010281
+    },
+    "aruco_robot": {
+      "count": 2999,
+      "mean_ms": 1.169595679321965,
+      "max_ms": 10.045291972346604
+    },
+    "lidar": {
+      "count": 999,
+      "mean_ms": 0.260515403966452,
+      "max_ms": 3.8327500224113464
+    }
+  },
+  "counts": {
+    "WheelEncoderSample": 9985,
+    "ImuSample": 9996,
+    "CameraFrame": 8997,
+    "LidarScan": 999
+  },
+  "pump_dropped": 0,
+  "odometry": {
+    "samples": 9984,
+    "gaps": 11,
+    "rejected": 0
+  },
+  "imu": {
+    "samples": 9995,
+    "gaps": 0,
+    "bias": 0.0020618735528805956
+  },
+  "estimator": {
+    "gyro_fallbacks": 0,
+    "fixes": 186,
+    "fix_rejections": 0,
+    "travel_m": 2.712058686525988
+  },
+  "lidar": {
+    "scans": 999,
+    "gaps": 0,
+    "landmark_attempts": 204,
+    "landmark_matches": 186
+  },
+  "vision": {
+    "frames": 2999,
+    "detections": 11606,
+    "accepted": 7267,
+    "ambiguous": 4338,
+    "rejected_geometry": 1,
+    "decode_s": 1.1631656886311248,
+    "detect_s": 3.503796263714321
+  },
+  "beacon": {
+    "attempts": 0,
+    "accepted": 0
+  },
+  "faults": {},
+  "gripper_history": [
+    {
+      "t": 0.025,
+      "command": "open"
+    },
+    {
+      "t": 14.6833333333331,
+      "command": "level3"
+    },
+    {
+      "t": 15.3166666666664,
+      "command": "level3"
+    },
+    {
+      "t": 26.1083333333325,
+      "command": "level3"
+    },
+    {
+      "t": 26.1499999999992,
+      "command": "level3",
+      "success": true,
+      "detail": "d\u00e9placement",
+      "height": 0.275,
+      "holding": false
+    },
+    {
+      "t": 31.8333333333322,
+      "command": "close"
+    },
+    {
+      "t": 31.9249999999988,
+      "command": "close",
+      "success": true,
+      "detail": "mors bloqu\u00e9s",
+      "height": 0.275,
+      "holding": true
+    },
+    {
+      "t": 31.9333333333322,
+      "command": "lift"
+    },
+    {
+      "t": 32.0416666666655,
+      "command": "lift",
+      "success": true,
+      "detail": "mors bloqu\u00e9s",
+      "height": 0.2825,
+      "holding": true
+    },
+    {
+      "t": 39.916666666665,
+      "command": "level1"
+    },
+    {
+      "t": 40.2249999999984,
+      "command": "level1",
+      "success": false,
+      "detail": "mors bloqu\u00e9s",
+      "height": 0.253333333333333,
+      "holding": true
+    },
+    {
+      "t": 40.2249999999984,
+      "command": "open"
+    },
+    {
+      "t": 40.6333333333317,
+      "command": "open",
+      "success": true,
+      "detail": "ouverte",
+      "height": 0.2125,
+      "holding": false
+    }
+  ],
+  "runner_status": "completed",
+  "ground_truth_probe": {
+    "samples": 1505,
+    "errors": 0
+  }
+}

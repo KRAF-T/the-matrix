@@ -27,8 +27,8 @@
 
 | Id | Hypothèse | Paramètres | Essais | Critère |
 |---|---|---|---|---|
-| **S-1** | Le code actuel (après `363d159`) donne la distribution de score de S1 et corrige l'effondrement de m1 | `full_match.json`, profils `nominal` puis `stress` | 40 + 40 | Établit la référence (moyenne, quartiles, P(18), causes). Pas de seuil : c'est la référence |
-| S-1b | Le recul de 0,20 m suffit à ne plus renverser le mur | idem, avec contacts (X0) | même série | 0 contact avec notre construction après la dernière dépose sur 40 essais |
+| **S-1** | Le code de `363d159` redonne la distribution de S1 (série m1–m5, déjà jouée avec ce réglage) sur 40 essais, et l'état de `arena.gd` est fixé et enregistré | `full_match.json`, profils `nominal` puis `stress` | 40 + 40 | Établit la référence (moyenne, quartiles, P(18), causes). Pas de seuil : c'est la référence |
+| S-1b | Mesurer la fréquence de destruction de nos constructions (1 cas sur 10 dans la série, avec un recul de 0,20 m) et en identifier la manœuvre fautive | idem, avec contacts (X0) | même série | fréquence et manœuvre identifiées ; correctif évalué ensuite sur 40 essais (0 contact visé) |
 
 ### Niveau 2 — Variations isolées (une seule à la fois)
 

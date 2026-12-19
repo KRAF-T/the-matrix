@@ -1,0 +1,42 @@
+{"t":0.0,"kind":"start"}
+{"t":0.508333333333334,"previous":"INIT","state":"DEPARTURE","reason":"sensors fresh, gyro bias estimated","kind":"transition"}
+{"t":1.33333333333333,"previous":"DEPARTURE","state":"TARGET_SELECTION","reason":"backed out of the throne room","kind":"transition"}
+{"t":1.35,"state":"TARGET_SELECTION","start":[0.0010948831046679423,1.0257693604907911],"goal":[0.37,0.46500000000000014,-2.4492935982947064e-16],"waypoints":[[0.37,0.46500000000000014]],"length":0.6712326429315021,"kind":"route"}
+{"t":6.3000000000001,"quarry":"q_-0.465_back","observations":363,"columns":[{"x":0.9300829835499073,"y":0.4655989119880479,"top_level":3,"n":363}],"kind":"selection"}
+{"t":6.3000000000001,"quarry":"q_-0.465_back","center":[0.9324922236527717,0.4682040365226192,0.27626828602199416],"level":3,"long_axis_yaw":-1.4886324582085204,"normal":[-0.996626447866708,-0.08207145309172967],"observations":121,"kind":"target"}
+{"t":6.3000000000001,"previous":"TARGET_SELECTION","state":"APPROACH","reason":"top stone level 3 at (0.932,0.468)","kind":"transition"}
+{"t":8.02500000000019,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":11.2166666666667,"goal":[0.6721061318573035,0.4654422827408267,0.00013995629000142706],"kind":"final_approach"}
+{"t":15.2833333333331,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":15.3833333333331,"success":true,"detail":"pierre saisie","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":15.3833333333331,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":15.4666666666664,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":21.9999999999994,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_diag_back level 1","kind":"transition"}
+{"t":25.5999999999992,"job":0,"level":1,"x":0.42967023922327746,"y":0.8186129803224261,"zone":"wall_diag_back","in_zone":true,"fully_in_zone":true,"placed_at":25.5999999999992,"kind":"release"}
+{"t":27.9166666666657,"job":1,"projected_drop":45.916666666665705,"ok":true,"kind":"time_guard"}
+{"t":27.9166666666657,"quarry":"q_-0.465_back","center":[0.9221061294088331,0.46547727181321286,0.165],"level":2,"long_axis_yaw":-1.5707963267948966,"normal":[-0.9999906960345352,-0.004313681069127927],"observations":0,"prior":true,"kind":"target"}
+{"t":27.9166666666657,"previous":"RELEASE","state":"APPROACH","reason":"follow-up stone, level 2, from the map","kind":"transition"}
+{"t":34.7666666666653,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":37.0333333333319,"goal":[0.6744931613114203,0.46551011836166906,1.4605085405063663e-05],"kind":"final_approach"}
+{"t":41.4999999999983,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":41.5833333333316,"success":true,"detail":"pierre saisie","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":41.5833333333316,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":42.7999999999982,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":49.3333333333312,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_diag_back level 2","kind":"transition"}
+{"t":51.858333333331,"job":1,"level":2,"x":0.43003904072641935,"y":0.8195567082943491,"zone":"wall_diag_back","in_zone":true,"fully_in_zone":true,"placed_at":51.858333333331,"kind":"release"}
+{"t":53.0666666666643,"job":2,"projected_drop":71.0666666666643,"ok":true,"kind":"time_guard"}
+{"t":53.0666666666643,"quarry":"q_-0.465_back","center":[0.9244931612847568,0.4655137696330202,0.055],"level":1,"long_axis_yaw":-1.5707963267948966,"normal":[-0.9999998916205798,-0.0004655736553984414],"observations":0,"prior":true,"kind":"target"}
+{"t":53.0666666666643,"previous":"RELEASE","state":"APPROACH","reason":"follow-up stone, level 1, from the map","kind":"transition"}
+{"t":59.7333333333306,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":61.8083333333305,"goal":[0.674493161310868,0.4655101563746262,1.445303357655002e-05],"kind":"final_approach"}
+{"t":65.9333333333319,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":66.0249999999986,"success":true,"detail":"pierre saisie","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":66.0249999999986,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":68.3250000000004,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":74.6500000000055,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_diag_back level 3","kind":"transition"}
+{"t":76.08333333334,"job":2,"level":3,"x":0.4280162947586784,"y":0.8206947211125948,"zone":"wall_diag_back","in_zone":true,"fully_in_zone":true,"placed_at":76.08333333334,"kind":"release"}
+{"t":78.3083333333417,"job":3,"projected_drop":102.3083333333417,"ok":false,"kind":"time_guard"}
+{"t":78.3083333333417,"previous":"RELEASE","state":"RETURN","reason":"no time for another stone","kind":"transition"}
+{"t":80.9750000000105,"state":"RETURN","start":[0.799282268610995,0.44279991375702715],"goal":[0.0,1.32,-1.5707963267948966],"waypoints":[[0.30000000000000115,0.4400000000000017],[0.20000000000000107,0.5000000000000018],[0.120000000000001,0.5800000000000018],[0.08000000000000096,0.6200000000000019],[0.040000000000000924,0.720000000000002],[0.0,1.32]],"length":1.4946499359951124,"kind":"route"}
+{"t":89.6750000000174,"previous":"RETURN","state":"SAFE_STOP","reason":"arrived (estimated fully inside: True)","kind":"transition"}
+{"t":100.0,"kind":"match_ended"}
