@@ -4,6 +4,7 @@ Run one instance per team (see docs/MATCH-DEVELOPER-GUIDE.md). Phases, in simula
 
     READ     read every sensor for 1 s
     GRIPPER  open / level1 / close / lift / open, watching the feedback (done while stationary)
+    BACKWARD chassis backward (the start pose faces the table edge: back away first)
     FORWARD  chassis forward           -> all four wheels turn forward
     LATERAL  chassis to the right      -> mecanum diagonal pattern (FL+, RL-, FR-, RR+)
     ROTATE   rotate counter-clockwise  -> positive yaw rate on the gyroscope
@@ -134,6 +135,8 @@ class Starter:
         phases = [
             ('read sensors', self.read_sensors),
             ('gripper', self.gripper),
+            ('backward', lambda: self.move('drive backward', lambda: self.robot.drive(forward=-0.5),
+                                           lambda d, w: all(d[k] < 0 for k in WHEELS))),
             ('forward', lambda: self.move('drive forward', lambda: self.robot.drive(forward=0.3),
                                           lambda d, w: all(d[k] > 0 for k in WHEELS))),
             ('lateral', lambda: self.move('drive right', lambda: self.robot.drive(right=0.3),
