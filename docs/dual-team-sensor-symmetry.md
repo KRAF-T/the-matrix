@@ -69,6 +69,22 @@ Team frame: world for yellow, world rotated by 180° about Z for blue (a **rotat
   (the simulated lateral mast is at x = ±0.72 m, the rules' supports at about ±0.93 m and 0 m) and which platform half is
   which colour on the real table are taken from the rules' drawings, not measured.
 
+### Candidate camera sites (optional, off by default)
+
+The rules give each team up to three fixed beacon supports along its own end edge (G.3). With `per_team` the simulator
+models those three sites per team as optional cameras `support_a`, `support_b`, `support_c` (yellow world x = −0.93, 0,
++0.93 m at y = +1.594 m; blue is the same set rotated by 180°, y = −1.594 m), 0.96 m high, aiming at the table centre.
+They follow the same rules as the other cameras (own token, own port, same ID for both teams, per-team settings under
+`simulation.cameras` / `simulation.blue_cameras`) and are **disabled by default**: a disabled site is not built, not
+rendered, not streamed and not in `robot.inventory()`, so the default profile still has exactly the six active
+streams. Enable one with e.g. `"support_a": {"enabled": true, "hz": 10, "resolution_px": [320, 180]}`; its coloured
+mast then appears in the scene (and in the LiDAR scan). `examples/configs/dual-team-all-sites.json` enables all six
+sites at 320×180, 10 Hz: measured with the bench programs for 100 s, every
+program received its six cameras (the three usual ones at 21 Hz with the dashboard open, each support at 7 Hz of the
+requested 10), both teams alike. The dashboard adds a thumbnail row per active site (the panel then scrolls).
+The x positions are read off the rules' plan (≈ 72 mm from the table side), not measured, and the 100 mm supports
+are modelled by the same thin mast as the lateral one; treat them as provisional like every other mount.
+
 Reflection and 180° rotation are therefore *not* interchangeable here, and the two pairs follow different rules on
 purpose. Consequence for strategies written in the team frame: `robot`, `lateral`, `lidar`, `imu`, `encoders` are
 team-frame equivalent; the two `central` views are mirror images (the blue one looks from the other upright of the

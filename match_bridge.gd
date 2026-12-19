@@ -282,6 +282,7 @@ func handle(line: String) -> void:
 			var permitted := ["robot", "lateral"]
 			if arena.central_camera_owner in ["both", "per_team"] or arena.central_camera_owner == ("blue" if second_robot else "yellow"):
 				permitted.append("central")
+			permitted.append_array(arena.enabled_support_ids(second_robot))
 			for id in permitted:
 				if bool(camera_settings[id].get("enabled", true)):
 					response.calibrations[id] = calibrations[id]

@@ -41,6 +41,7 @@ func run() -> void:
 	var yellow: Dictionary = arena.sensor_calibrations(false)
 	var blue: Dictionary = arena.sensor_calibrations(true)
 	# Same SDK identifiers for both teams, each with its own stream.
+	assert(arena.enabled_support_ids().is_empty() and arena.enabled_support_ids(true).is_empty())   # candidate sites are off by default
 	assert(arena.stream.stream_camera_ids == ["central", "lateral", "robot"])
 	assert(arena.other_stream.stream_camera_ids == ["central", "lateral", "robot"])
 	assert(arena.stream != arena.other_stream)

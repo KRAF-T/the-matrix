@@ -321,7 +321,7 @@ func _build_panel(team: String) -> void:
 	var motors := MotorsWidget.new(self, team)
 	var imu := ImuWidget.new(self, team)
 	var cameras := CamerasWidget.new(self, team)
-	var camera_title := "CAMÉRAS · 3 · ÉQUIPE %s" % ("JAUNE" if team == "yellow" else "BLEUE") if per_team_central() else "CAMÉRAS"
+	var camera_title := "CAMÉRAS · %d · ÉQUIPE %s" % [3 + arena.enabled_support_ids(team == "blue").size(), "JAUNE" if team == "yellow" else "BLEUE"] if per_team_central() else "CAMÉRAS"
 	for item in [["LIDAR", lidar, "lidar"], ["MOTEURS · PRÉHENSEUR", motors, "motors"], ["IMU · ODOMÉTRIE", imu, "imu"], [camera_title, cameras, "cameras"]]:
 		item[1].kind = item[2]
 		column.add_child(_section(item[0], item[1], team))
@@ -841,6 +841,7 @@ class CamerasWidget extends TelemetryWidget:
 		var camera_ids := ["robot", "lateral"]
 		if dash.per_team_central():
 			camera_ids.append("central")     # the team's own mast camera (blue: internal id central_blue)
+		camera_ids.append_array(dash.arena.enabled_support_ids(team == "blue"))   # optional beacon-support cameras
 		custom_minimum_size = Vector2(0, float(camera_ids.size()) * (THUMB.y + 2.0))
 		for camera_id in camera_ids:
 			var row := HBoxContainer.new()
@@ -866,7 +867,7 @@ class CamerasWidget extends TelemetryWidget:
 		var worst := "ok"
 		for camera_id in rects:
 			var entry: Dictionary = data.cameras.get(camera_id, {})
-			var title: String = {"robot": "embarquée", "lateral": "latérale", "central": "centrale (mât)"}[camera_id]
+			var title: String = {"robot": "embarquée", "lateral": "latérale", "central": "centrale (mât)", "support_a": "support A", "support_b": "support B", "support_c": "support C"}[camera_id]
 			if entry.is_empty():
 				infos[camera_id].text = "%s\nindisponible\naucune image capturée" % title
 				infos[camera_id].add_theme_color_override("font_color", Color("#e0a44a"))
