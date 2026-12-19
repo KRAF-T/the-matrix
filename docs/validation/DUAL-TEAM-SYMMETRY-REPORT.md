@@ -125,8 +125,36 @@ Demo: the same `examples.match_starter.main` run for yellow and blue, both `12 p
 `sensor central` (30 Hz, 640×360) next to `robot` and `lateral`; the match ran to `duration_elapsed` at 100 s
 (`dual-team/clean-checkout-demo.log`). Measurement scenarios (section 5) were run from the working tree of the same
 code with `python3 -m validation.dual_team_symmetry run OUT [scenario…]` then `analyze OUT` and
-`recording-check OUT`. Not run: the opt-in `RUN_GODOT_INTEGRATION` Python tests (37 skipped), the dashboard self-test
-(`--dashboard-selftest`) and the full autonomous reference match against the new profile.
+`recording-check OUT`.
+
+### 8.1 Optional tests, dashboard self-test, autonomous program (second pass, working tree)
+
+| Item | Command / condition | Result |
+|---|---|---|
+| Opt-in Python integration, headless | `RUN_GODOT_INTEGRATION=1 python3 -m unittest discover -s tests/python` | 126 run, 17 skipped, **3 failures**, all three **also fail on a clean `origin/main`**: `test_dual_lifecycle_integration.test_barrier_disconnect_and_permissions`, `test_match_starter_integration.test_two_processes` (headless Godot renders no camera images, so the starter's `robot`/`lateral` checks fail), `test_match_supervisor_integration.test_two_starter_programs_use_assigned_ports`. Not caused by this change; not fixed here. |
+| Opt-in graphical camera/auth/lossless/motion tests | `RUN_CAMERA_GRAPHICAL=1`, with `DUAL_CENTRAL_OWNER` = none / per_team / both, and `AUTH_GRAPHICAL=1` (with and without `AUTH_SHARED=1`) | 6 tests × 5 configurations, **all pass** |
+| Recording and supervisor integration, six variants | `MATCH_CAPTURE_GRAPHICAL`, `MATCH_CAPTURE_SHARED`, `MATCH_CAPTURE_AUTH`, `LOSSLESS_NONVISUAL`, `LOSSLESS_CAMERAS` (+ `RUN_RECORDING_*`) | 19 tests each: all pass except `test_two_starter_programs_use_assigned_ports` (the same failure as on `main`) |
+| Dashboard self-test, six-camera profile | supervisor + `--dashboard-selftest=DIR` | **21/21** (`dual-team/selftest/`): content 612 px in a 624 px panel (no scrolling at 1280×720), six thumbnails visible, a real freeze of every yellow sensor (including its central camera) flagged while blue stays ok, recovery, F1/F2/Esc/fold/zoom |
+| Dashboard self-test, hung program | `--dashboard-selftest-stall` + `validation/stalled_consumer.py` | **7/7** (`dual-team/stall/`) |
+| Autonomous reference program, both teams, six cameras | `examples.reference_match.main` for yellow and blue under `dual-team-symmetry.json`, `autonomy/configs/base.json`, then `dual_team_central_beacon.json` | Both runs: 100 s, each program received `central`, `lateral`, `robot`, ran its whole state machine to `SAFE_STOP`, stone grasp and release logged for both teams (yellow's first grasp failed, second succeeded in the default run). Score not evaluated. |
+
+Findings from this pass:
+
+* The self-test's expectation of "five cameras" and its freeze list were updated (`dashboard_selftest.gd`: six
+  thumbnails in `per_team`, the team's own central camera is frozen too). With the original freeze list (robot and
+  lateral only, central kept alive) yellow's `robot`/`lateral` deliveries had **not** resumed 5 s after re-enabling
+  (captured #571, delivered stuck at #420) although the program did receive them later. On `main`, freezing only
+  one camera recovered immediately. A partial re-enable of two cameras in a live stream is therefore slower to recover;
+  no production path disables a camera mid-match, so I did not investigate further. Not resolved.
+* The reference program does not exploit the central camera: with `controller.beacon_cameras = ["central"]` it
+  logged no beacon fix on either team. Offline, ArUco finds stone markers and, in yellow's view, the *blue* plate
+  (ID 1), but never the team's own plate at 640×360 in the sampled frames, so there was nothing to fix on. Using the
+  mast cameras for localisation would need work in the program; it was not attempted.
+
+**Could not be run:** `test_autonomy_replay` (needs `AUTONOMY_REPLAY_SESSION`, a session recorded by `autonomy.run`
+with ground truth, which this pass did not produce) and the benchmark-output variants (`CAMERA_BENCHMARK_OUTPUT`,
+`CAMERA_RESOLUTION`, `LOSSLESS_LATENCY`, `DUAL_CAMERA_HAWKEYE`), which are long benchmarks rather than pass/fail tests.
+The six-camera 16 MP case is covered by the measured `hawkeye16` scenario instead.
 
 ## 9. Limitations
 

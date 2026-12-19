@@ -1,0 +1,5 @@
+{
+  "extends": "base.json",
+  "description": "Reference program with the team's own mast camera (central, central_camera_owner per_team) used as a world-frame beacon.",
+  "controller": {"beacon_cameras": ["central"]}
+}

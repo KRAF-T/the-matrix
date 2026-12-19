@@ -49,4 +49,4 @@ zoom by calling the function a thumbnail click calls (no synthetic mouse click),
 robot stays live as a control. Each widget exposes a `state` (`ok`, `stale`, `unavailable`, `lagging`,
 `undelivered`) that the test reads. With `--dashboard-selftest-stall` it instead checks captured-versus-delivered
 reporting against a program that is really hung (`validation/stalled_consumer.py`, SIGSTOP). Results are in
-`docs/validation/REPORT.md`.
+`docs/validation/REPORT.md` (legacy profile) and `docs/validation/DUAL-TEAM-SYMMETRY-REPORT.md` (`per_team` profile: 21/21 and 7/7; the test expects six thumbnails there).
