@@ -50,6 +50,12 @@ var owner_id := ""
 ## Dashboard tap: (owner, camera id, descriptor, capture viewport). GPU texture only, no image copy.
 var frame_tap := Callable()
 var tap_owner := ""
+## Dashboard tap: (owner, [{id, sequence, time}]) called once a packet has been fully written to the
+## program's socket, i.e. the frames the program actually received (as opposed to captured).
+var delivery_tap := Callable()
+var pending_meta: Array = []
+var latest_meta: Array = []
+var shared_meta: Array = []
 # Shared camera fan-out uses one bounded latest-packet slot per subscriber.
 var shared_target: Node
 var shared_pending := PackedByteArray()
@@ -275,17 +281,28 @@ func _process(_delta: float) -> void:
 		send_pending()
 		return
 	if physics_capture:
-		var private_ready := latest_sequence > delivered_sequence and not latest_packet.is_empty()
-		if not shared_pending.is_empty() and (prefer_shared or not private_ready):
-			pending = shared_pending
-			shared_pending = PackedByteArray()
-			prefer_shared = false
-			send_pending()
-		elif private_ready:
-			pending = latest_packet
-			delivered_sequence = latest_sequence
-			prefer_shared = true
-			send_pending()
+		# A subscriber of the shared central camera has two packet sources (its private frame and the shared
+		# frame). Both are drained in the same render frame: sending one per frame would cap that team at half
+		# the acquisition rate whenever rendering is slower than twice the camera rate, while the owner of the
+		# shared camera (one combined packet) would not be affected.
+		for _packet_slot in range(2):
+			if not pending.is_empty():
+				break
+			var private_ready := latest_sequence > delivered_sequence and not latest_packet.is_empty()
+			if not shared_pending.is_empty() and (prefer_shared or not private_ready):
+				pending = shared_pending
+				pending_meta = shared_meta
+				shared_pending = PackedByteArray()
+				prefer_shared = false
+				send_pending()
+			elif private_ready:
+				pending = latest_packet
+				pending_meta = latest_meta
+				delivered_sequence = latest_sequence
+				prefer_shared = true
+				send_pending()
+			else:
+				break
 		return
 	var now := Time.get_ticks_usec()
 	if capturing or now < next_frame_usec:
@@ -465,9 +482,23 @@ func collect_versioned_frame() -> void:
 		for i in range(descriptors.size()):
 			observation_camera_callback.call(descriptors[i], payloads[i])
 	if shared_target != null:
+		# Both owners receive the shared central camera through the same latest-frame slot, so neither is
+		# favoured: it is not part of the renderer's private packet, which a slow delivery could overwrite.
+		var private_descriptors: Array[Dictionary] = []
+		var private_payloads: Array[PackedByteArray] = []
 		for i in range(descriptors.size()):
 			if descriptors[i].sensor_id == "central":
 				shared_target.accept_shared_camera(descriptors[i], payloads[i])
+				accept_shared_camera(descriptors[i], payloads[i])
+			else:
+				private_descriptors.append(descriptors[i])
+				private_payloads.append(payloads[i])
+		descriptors = private_descriptors
+		payloads = private_payloads
+		if descriptors.is_empty():
+			if observation_camera_finished.is_valid():
+				observation_camera_finished.call()
+			return
 	var scan: Dictionary = captured_lidar
 	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": frame_id,
 		"acquisition_time_s": capture_time, "acquisition_monotonic_us": capture_monotonic_us,
@@ -482,6 +513,9 @@ func collect_versioned_frame() -> void:
 		packet.put_data(jpeg)
 	latest_packet = packet.data_array
 	latest_sequence = frame_id
+	latest_meta = []
+	for descriptor in descriptors:
+		latest_meta.append({"id": descriptor.sensor_id, "sequence": descriptor.sequence, "time": descriptor.acquisition_time_s})
 	if observation_camera_finished.is_valid():
 		observation_camera_finished.call()
 
@@ -504,6 +538,7 @@ func accept_shared_camera(descriptor: Dictionary, jpeg: PackedByteArray) -> void
 	if not shared_pending.is_empty():
 		shared_overwrites += 1
 	shared_pending = packet.data_array
+	shared_meta = [{"id": item.sensor_id, "sequence": item.sequence, "time": item.acquisition_time_s}]
 
 
 func send_pending() -> void:
@@ -515,6 +550,9 @@ func send_pending() -> void:
 	if sent == pending.size():
 		pending.clear()
 		sent = 0
+		if delivery_tap.is_valid() and not pending_meta.is_empty():
+			delivery_tap.call(tap_owner, pending_meta)
+		pending_meta = []
 		finish_recording_delivery()
 
 

@@ -1855,9 +1855,14 @@ func build_dashboard() -> void:
 	if stream != null:
 		stream.frame_tap = Callable(dashboard, "on_camera")
 		stream.tap_owner = "yellow"
+		stream.delivery_tap = Callable(dashboard, "on_delivery")
 	if other_stream != null:
 		other_stream.frame_tap = Callable(dashboard, "on_camera")
 		other_stream.tap_owner = "blue"
+		other_stream.delivery_tap = Callable(dashboard, "on_delivery")
+	for selftest_arg in OS.get_cmdline_user_args():
+		if selftest_arg.begins_with("--dashboard-selftest="):
+			add_child(preload("res://dashboard_selftest.gd").new(self, dashboard, selftest_arg.trim_prefix("--dashboard-selftest=")))
 
 
 func wheel_command_speeds(normalized: PackedFloat32Array) -> PackedFloat32Array:

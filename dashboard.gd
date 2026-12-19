@@ -24,6 +24,8 @@ const STALE_FACTOR := 3.0
 var arena
 var teams := {}
 var central := {}
+var central_state := "unavailable"
+var central_stats := {"yellow": {}, "blue": {}}
 var refresh_accumulator := 0.0
 var wall_prev := 0.0
 var sim_prev := 0.0
@@ -61,6 +63,7 @@ class TeamData extends RefCounted:
 	var enc_rates := PackedFloat32Array([0, 0, 0, 0])
 	var enc_valid := false
 	var cameras: Dictionary = {}
+	var camera_stats: Dictionary = {}
 
 
 func _init(owner_arena) -> void:
@@ -117,6 +120,13 @@ func on_measurement(owner_id: String, sample: Dictionary) -> void:
 		_update_encoder_rates(data, sample, time)
 
 
+func _stats(container: Dictionary, camera_id: String) -> Dictionary:
+	if not container.has(camera_id):
+		container[camera_id] = {"captured": 0, "delivered": 0, "captured_seq": -1, "last_seq": -1, "last_time": 0.0, "times": []}
+	return container[camera_id]
+
+
+## A frame has been rendered by the simulator (the thumbnail shows the GPU texture of this capture).
 func on_camera(owner_id: String, camera_id: String, descriptor: Dictionary, output: SubViewport) -> void:
 	var entry := {"output": output, "size": output.size, "seq": descriptor.sequence,
 		"time": float(descriptor.acquisition_time_s), "valid": bool(descriptor.valid), "id": camera_id}
@@ -125,6 +135,10 @@ func on_camera(owner_id: String, camera_id: String, descriptor: Dictionary, outp
 		_push(times, entry.time)
 		entry.times = times
 		central = entry
+		for owner in TEAMS:       # one shared render, delivered separately to each program
+			var shared := _stats(central_stats[owner], "central")
+			shared.captured += 1
+			shared.captured_seq = int(descriptor.sequence)
 		return
 	if not teams.has(owner_id):
 		return
@@ -133,6 +147,45 @@ func on_camera(owner_id: String, camera_id: String, descriptor: Dictionary, outp
 	_push(history, entry.time)
 	entry.times = history
 	data.cameras[camera_id] = entry
+	var stats := _stats(data.camera_stats, camera_id)
+	stats.captured += 1
+	stats.captured_seq = int(descriptor.sequence)
+
+
+## A packet carrying these frames has been completely written to the program's socket.
+func on_delivery(owner_id: String, metas: Array) -> void:
+	if not teams.has(owner_id):
+		return
+	for meta in metas:
+		var stats: Dictionary
+		if meta.id == "central":
+			stats = _stats(central_stats[owner_id], "central")
+		else:
+			stats = _stats(teams[owner_id].camera_stats, str(meta.id))
+		stats.delivered += 1
+		stats.last_seq = int(meta.sequence)
+		stats.last_time = float(meta.time)
+		_push(stats.times, float(meta.time))
+
+
+## Captured-versus-delivered summary for one camera and one program.
+## state: "ok" | "lagging" (delivery behind the capture) | "stale" (nothing delivered recently) | "undelivered".
+func delivery_summary(stats: Dictionary) -> Dictionary:
+	if stats.is_empty() or int(stats.delivered) == 0:
+		return {"state": "undelivered", "alert": "", "text": "livrée : aucune image reçue"}
+	var hz := effective_hz(stats.times)
+	var age := maxf(0.0, arena.simulation_time - float(stats.last_time))
+	var lag := int(stats.captured_seq) - int(stats.last_seq)
+	var lost := maxi(0, int(stats.captured) - int(stats.delivered))
+	var summary_state := "ok"
+	var alert := ""
+	if age > maxf(1.0, STALE_FACTOR / maxf(hz, 0.5)):
+		summary_state = "stale"
+		alert = "NON LIVRÉE depuis %.1f s" % age
+	elif lag > 3:
+		summary_state = "lagging"
+		alert = "en retard de %d images" % lag
+	return {"state": summary_state, "alert": alert, "text": "livrée %.0f Hz #%d · perdues %d" % [hz, int(stats.last_seq), lost]}
 
 
 func _push(history: Array, time: float) -> void:
@@ -256,7 +309,8 @@ func _build_panel(team: String) -> void:
 	var motors := MotorsWidget.new(self, team)
 	var imu := ImuWidget.new(self, team)
 	var cameras := CamerasWidget.new(self, team)
-	for item in [["LIDAR", lidar], ["MOTEURS · PRÉHENSEUR", motors], ["IMU · ODOMÉTRIE", imu], ["CAMÉRAS", cameras]]:
+	for item in [["LIDAR", lidar, "lidar"], ["MOTEURS · PRÉHENSEUR", motors, "motors"], ["IMU · ODOMÉTRIE", imu, "imu"], ["CAMÉRAS", cameras, "cameras"]]:
+		item[1].kind = item[2]
 		column.add_child(_section(item[0], item[1], team))
 		widgets.append(item[1])
 
@@ -288,11 +342,12 @@ func _build_central() -> void:
 	central_rect = TextureRect.new()
 	central_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	central_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	central_rect.custom_minimum_size = Vector2(190, 100)
+	central_rect.custom_minimum_size = Vector2(240, 135)
 	central_rect.mouse_filter = Control.MOUSE_FILTER_STOP
 	central_rect.gui_input.connect(func(event): _thumbnail_input(event, "central", ""))
 	column.add_child(central_rect)
-	central_label = _label("Caméra centrale (partagée)", 9, Color("#eeeeee"))
+	central_label = _label("Caméra centrale (partagée)", 8, Color("#eeeeee"))
+	central_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(central_label)
 
 
@@ -368,8 +423,9 @@ func _layout() -> void:
 		var panel: PanelContainer = panels[team]
 		panel.size = Vector2(panel_width, window.y - bar_height - 26)
 		panel.position = Vector2(10 if team == "yellow" else window.x - panel_width - 10, bar_height + 16)
-	central_panel.size = Vector2(200, 130)
-	central_panel.position = Vector2((window.x - 200) / 2.0, window.y - 140)
+	var central_width := 250.0 if not compact else 200.0
+	central_panel.size = Vector2(central_width, 200)
+	central_panel.position = Vector2((window.x - central_width) / 2.0, window.y - 210)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -462,17 +518,32 @@ func _refresh_bar() -> void:
 
 
 func _refresh_central() -> void:
+	central_state = "unavailable"
 	if central.is_empty():
 		central_label.text = "Caméra centrale · indisponible"
+		central_label.add_theme_color_override("font_color", Color("#e0a44a"))
 		return
 	central_rect.texture = central.output.get_texture()
 	var age: float = maxf(0.0, arena.simulation_time - central.time)
-	central_label.text = "central · %dx%d · %.1f Hz · âge %.2f s" % [central.size.x, central.size.y, effective_hz(central.times), age]
+	var hz := effective_hz(central.times)
+	var captured_stale := age > maxf(1.0, STALE_FACTOR / maxf(hz, 0.5))
+	central_state = "stale" if captured_stale else "ok"
+	var lines := "centrale partagée %dx%d · capturée %.0f Hz #%d%s" % [central.size.x, central.size.y, hz, int(central.seq), " · PÉRIMÉE" if captured_stale else ""]
+	for owner in TEAMS:
+		var summary := delivery_summary(central_stats[owner].get("central", {}))
+		lines += "\n%s : %s%s" % ["jaune" if owner == "yellow" else "bleu", summary.text, " · " + str(summary.alert) if str(summary.alert) != "" else ""]
+		if summary.state != "ok" and central_state == "ok":
+			central_state = summary.state
+	central_label.text = lines
+	central_label.add_theme_color_override("font_color", Color("#eeeeee") if central_state == "ok" else Color("#e0a44a"))
 
 
 # -- widgets -----------------------------------------------------------------------------------
 
 class TelemetryWidget extends Control:
+	## "ok" | "stale" | "unavailable" | "lagging" | "undelivered": exposed for tests and the validation report.
+	var state := "unknown"
+	var kind := ""
 	var dash
 	var team: String
 	var data
@@ -496,7 +567,7 @@ class TelemetryWidget extends Control:
 class LidarWidget extends TelemetryWidget:
 	func _init(owner_dash, owner_team: String) -> void:
 		super(owner_dash, owner_team)
-		custom_minimum_size = Vector2(0, 165)
+		custom_minimum_size = Vector2(0, 138)
 
 	func _draw() -> void:
 		var side := minf(size.x, size.y - 30.0)
@@ -507,17 +578,20 @@ class LidarWidget extends TelemetryWidget:
 		var scan: Dictionary = data.lidar
 		var hz: float = dash.effective_hz(data.lidar_times)
 		if scan.is_empty():
+			state = "unavailable"
 			text(Vector2(6, 14), "LIDAR · INDISPONIBLE (aucun scan reçu)", 10, Color("#e0a44a"))
 			return
 		var age := maxf(0.0, now() - float(scan.end_time_s))
 		var period := 1.0 / hz if hz > 0.0 else 0.2
 		var stale := age > maxf(0.5, period * dash.STALE_FACTOR)
+		state = "stale" if stale else "ok"
 		text(Vector2(6, 11), "LIDAR · %.1f Hz · âge %.2f s%s" % [hz, age, "  PÉRIMÉ" if stale else ""], 10,
 			Color("#e0a44a") if stale else Color("#cbd5e1"))
 		for meters in range(1, int(dash.LIDAR_VIEW_RANGE_M) + 1):
 			var r: float = radius * float(meters) / dash.LIDAR_VIEW_RANGE_M
 			draw_arc(center, r, 0.0, TAU, 48, Color("#424954"), 0.8)
-			text(center + Vector2(r + 2, -2), "%dm" % meters, 8, Color("#6b7380"))
+			if meters % 2 == 0:
+				text(center + Vector2(r + 2, -2), "%dm" % meters, 8, Color("#6b7380"))
 		draw_line(center + Vector2(-radius, 0), center + Vector2(radius, 0), Color("#424954"), 0.8)
 		draw_line(center + Vector2(0, -radius), center + Vector2(0, radius), Color("#424954"), 0.8)
 		text(center + Vector2(-radius + 2, -3), "Y", 8, Color("#8c95a3"))
@@ -555,7 +629,7 @@ class LidarWidget extends TelemetryWidget:
 class MotorsWidget extends TelemetryWidget:
 	func _init(owner_dash, owner_team: String) -> void:
 		super(owner_dash, owner_team)
-		custom_minimum_size = Vector2(0, 100)
+		custom_minimum_size = Vector2(0, 96)
 
 	func _draw() -> void:
 		var arena = dash.arena
@@ -567,6 +641,7 @@ class MotorsWidget extends TelemetryWidget:
 		if not data.enc.is_empty():
 			age = maxf(0.0, now() - float(data.enc.metadata.acquisition_time_s))
 		var stale: bool = data.enc.is_empty() or age > 0.5
+		state = ("unavailable" if data.enc.is_empty() else "stale") if stale else "ok"
 		for row in range(4):
 			var wheel: int = dash.WHEEL_ROWS[row]
 			var y := 5.0 + row * 15.0
@@ -582,15 +657,15 @@ class MotorsWidget extends TelemetryWidget:
 				color if not stale else Color("#5b616b"))
 			var command_x := bar.position.x + half + clampf(command / limit, -1.0, 1.0) * half
 			draw_rect(Rect2(command_x - 1.0, y - 2.0, 2.0, 13.0), Color.WHITE)
-			var state := "arrêt"
+			var wheel_state := "arrêt"
 			if absf(command) >= limit * 0.99 or absf(float(drive.actual[wheel])) >= max_wheel * 0.99:
-				state = "SAT"
+				wheel_state = "SAT"
 			elif absf(measured) > 0.15 or absf(command) > 0.15:
-				state = "actif"
+				wheel_state = "actif"
 			var arrow := "▲" if measured > 0.15 else ("▼" if measured < -0.15 else "•")
-			var short: String = {"arrêt": "arr", "actif": "act", "SAT": "SAT"}[state]
+			var short: String = {"arrêt": "arr", "actif": "act", "SAT": "SAT"}[wheel_state]
 			text(Vector2(bar.end.x + 4, y + 8), "%s%+.1f Δ%+.1f %s" % [arrow, measured, measured - command, short], 8,
-				Color("#e0a44a") if state == "SAT" else (Color("#5b616b") if stale else Color("#cbd5e1")))
+				Color("#e0a44a") if wheel_state == "SAT" else (Color("#5b616b") if stale else Color("#cbd5e1")))
 		var gripper = arena.gripper if team == "yellow" else arena.other_gripper
 		if gripper != null:
 			text(Vector2(2, size.y - 16), "pince : %s · %d mm" % [gripper.status, roundi(gripper.height * 1000.0)], 9)
@@ -610,6 +685,7 @@ class ImuWidget extends TelemetryWidget:
 		text(Vector2(2, y), "MESURE BRUTE · IMU", 9, Color("#8fb3ff"))
 		y += 11.0
 		if imu.is_empty():
+			state = "unavailable"
 			text(Vector2(2, y), "IMU indisponible (aucun échantillon)", 9, Color("#e0a44a"))
 			y += 11.0
 		else:
@@ -621,6 +697,7 @@ class ImuWidget extends TelemetryWidget:
 			text(Vector2(2, y), "lacet ωz %+.1f °/s" % rad_to_deg(w[2]), 9)
 			y += 11.0
 			var stale := age > 0.5
+			state = "stale" if stale else "ok"
 			text(Vector2(2, y), "%.0f Hz · âge %.2f s %s" % [dash.effective_hz(data.imu_times), age, "PÉRIMÉ" if stale else "OK"], 9,
 				Color("#e0a44a") if stale else Color("#a8d7ac"))
 			y += 12.0
@@ -644,6 +721,7 @@ class ImuWidget extends TelemetryWidget:
 
 
 class CamerasWidget extends TelemetryWidget:
+	const THUMB := Vector2(96, 54)
 	var rects := {}
 	var infos := {}
 
@@ -652,32 +730,49 @@ class CamerasWidget extends TelemetryWidget:
 		var column := VBoxContainer.new()
 		column.set_anchors_preset(Control.PRESET_FULL_RECT)
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_theme_constant_override("separation", 2)
 		add_child(column)
-		custom_minimum_size = Vector2(0, 178)
+		custom_minimum_size = Vector2(0, 2.0 * (THUMB.y + 2.0))
 		for camera_id in ["robot", "lateral"]:
+			var row := HBoxContainer.new()
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_theme_constant_override("separation", 4)
 			var rect := TextureRect.new()
 			rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			rect.custom_minimum_size = Vector2(0, 62)
+			rect.custom_minimum_size = THUMB
 			rect.mouse_filter = Control.MOUSE_FILTER_STOP
 			rect.gui_input.connect(func(event): dash._thumbnail_input(event, camera_id, team))
 			var info := Label.new()
-			info.add_theme_font_size_override("font_size", 9)
-			column.add_child(rect)
-			column.add_child(info)
+			info.add_theme_font_size_override("font_size", 8)
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			row.add_child(rect)
+			row.add_child(info)
+			column.add_child(row)
 			rects[camera_id] = rect
 			infos[camera_id] = info
 
 	func refresh() -> void:
+		var worst := "ok"
 		for camera_id in rects:
 			var entry: Dictionary = data.cameras.get(camera_id, {})
-			var title := "embarquée (robot)" if camera_id == "robot" else "latérale"
+			var title := "embarquée" if camera_id == "robot" else "latérale"
 			if entry.is_empty():
-				infos[camera_id].text = "%s · indisponible (aucune image)" % title
+				infos[camera_id].text = "%s\nindisponible\naucune image capturée" % title
+				infos[camera_id].add_theme_color_override("font_color", Color("#e0a44a"))
+				worst = "unavailable"
 				continue
 			rects[camera_id].texture = entry.output.get_texture()
 			var age := maxf(0.0, now() - entry.time)
 			var hz: float = dash.effective_hz(entry.times)
-			var stale := age > maxf(1.0, 3.0 / maxf(hz, 0.5))
-			infos[camera_id].text = "%s · %dx%d · %.1f Hz · âge %.2f s%s%s" % [title, entry.size.x, entry.size.y, hz, age,
-				" PÉRIMÉE" if stale else "", "" if entry.valid else " INVALIDE"]
+			var captured_stale := age > maxf(1.0, dash.STALE_FACTOR / maxf(hz, 0.5))
+			var delivery: Dictionary = dash.delivery_summary(data.camera_stats.get(camera_id, {}))
+			var camera_state: String = "stale" if captured_stale else str(delivery.state)
+			infos[camera_id].text = "%s %dx%d\ncapturée %.0f Hz #%d%s%s\n%s%s" % [title, entry.size.x, entry.size.y, hz, int(entry.seq),
+				" PÉRIMÉE" if captured_stale else "", "" if entry.valid else " INVALIDE", delivery.text,
+				"\n" + str(delivery.alert) if str(delivery.alert) != "" else ""]
+			infos[camera_id].add_theme_color_override("font_color", Color("#cbd5e1") if camera_state == "ok" else Color("#e0a44a"))
+			if camera_state != "ok" and worst == "ok":
+				worst = camera_state
+		state = worst

@@ -27,7 +27,7 @@ Prerequisites: **Godot 4.x** on your `PATH` (tested with 4.7.1), **Python 3.10+*
 ```sh
 git clone https://github.com/KRAF-T/the-matrix && cd the-matrix
 python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt numpy          # OpenCV + NumPy: only needed for camera processing and the reference program
+pip install -r requirements.txt                # OpenCV + NumPy: needed by the reference program and camera processing
 godot --headless --path . --import             # first run only: import assets
 python3 -m unittest discover -s tests/python   # sanity check (some tests skip without a running simulator)
 ```
@@ -234,8 +234,9 @@ scores (currently “—”, *score non évalué*), the official countdown on si
 the two program connections. Each team has a side panel with **LiDAR** (point cloud, rings, distances, valid /
 invalid counts, rate and age), **motors** (four wheels: command, encoder-measured speed, direction, active /
 stopped / saturated, gripper state), **IMU/odometry** (raw measures, encoder-based estimate, clearly marked
-simulator diagnostics) and **cameras** (on-board and lateral thumbnails with ID, source resolution, rate and age;
-click to enlarge). The central camera is shown once. **F1** hides everything, **F2** shows the field only,
+simulator diagnostics) and **cameras** (on-board and lateral thumbnails: the frame shown is the last one *captured* by the simulator, and the text
+also gives the last frame *delivered* to your program, with a loss count; click to enlarge). The central camera
+is shown once, with its delivery per team. At 1280×720 all five cameras fit without scrolling. **F1** hides everything, **F2** shows the field only,
 **Esc** closes a zoomed camera; sections fold individually. Widgets only read the data delivered to the
 programs and never alter it. Details and the scoring audit: [dashboard.md](dashboard.md).
 

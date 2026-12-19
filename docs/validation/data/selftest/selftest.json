@@ -1,0 +1,982 @@
+{
+  "checks": [
+    {
+      "detail": "",
+      "name": "F2 hides panels, top bar and central camera",
+      "passed": true
+    },
+    {
+      "detail": "",
+      "name": "F2 again restores the panels",
+      "passed": true
+    },
+    {
+      "detail": "",
+      "name": "F1 hides the whole dashboard",
+      "passed": true
+    },
+    {
+      "detail": "",
+      "name": "F1 again shows it",
+      "passed": true
+    },
+    {
+      "detail": "stale",
+      "name": "lidar of the frozen yellow robot is stale/unavailable",
+      "passed": true
+    },
+    {
+      "detail": "ok",
+      "name": "lidar of the live blue robot stays ok during the freeze",
+      "passed": true
+    },
+    {
+      "detail": "ok",
+      "name": "lidar of yellow recovers",
+      "passed": true
+    },
+    {
+      "detail": "stale",
+      "name": "motors of the frozen yellow robot is stale/unavailable",
+      "passed": true
+    },
+    {
+      "detail": "ok",
+      "name": "motors of the live blue robot stays ok during the freeze",
+      "passed": true
+    },
+    {
+      "detail": "ok",
+      "name": "motors of yellow recovers",
+      "passed": true
+    },
+    {
+      "detail": "stale",
+      "name": "imu of the frozen yellow robot is stale/unavailable",
+      "passed": true
+    },
+    {
+      "detail": "ok",
+      "name": "imu of the live blue robot stays ok during the freeze",
+      "passed": true
+    },
+    {
+      "detail": "ok",
+      "name": "imu of yellow recovers",
+      "passed": true
+    },
+    {
+      "detail": "stale",
+      "name": "cameras of the frozen yellow robot is stale/unavailable",
+      "passed": true
+    },
+    {
+      "detail": "ok",
+      "name": "cameras of the live blue robot stays ok during the freeze",
+      "passed": true
+    },
+    {
+      "detail": "ok",
+      "name": "cameras of yellow recovers",
+      "passed": true
+    },
+    {
+      "detail": "[1280.0, 720.0]: content 588 px for 624 px",
+      "name": "no panel needs scrolling at the current window size",
+      "passed": true
+    },
+    {
+      "detail": "5",
+      "name": "the five cameras (4 private thumbnails + shared central) are visible at once",
+      "passed": true
+    },
+    {
+      "detail": "",
+      "name": "nominal start has every widget ok",
+      "passed": true
+    },
+    {
+      "detail": "",
+      "name": "folding a section hides its widget",
+      "passed": true
+    },
+    {
+      "detail": "",
+      "name": "clicking a thumbnail opens the zoom, Esc closes it",
+      "passed": true
+    }
+  ],
+  "failed": 0,
+  "snapshots": {
+    "field_mode": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 225,
+            "captured_seq": 224,
+            "delivered": 224,
+            "last_delivered_seq": 224
+          },
+          "robot": {
+            "captured": 225,
+            "captured_seq": 224,
+            "delivered": 224,
+            "last_delivered_seq": 224
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #177\nlivrée 30 Hz #177 · perdues 1",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #177\nlivrée 30 Hz #177 · perdues 1"
+        },
+        "cameras": "ok",
+        "cameras_visible": false,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": false,
+        "lidar": "ok",
+        "lidar_visible": false,
+        "motors": "ok",
+        "motors_visible": false,
+        "needs_scroll": false,
+        "panel_visible": false,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 0,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #223\njaune : livrée 30 Hz #223 · perdues 1\nbleu : livrée 30 Hz #223 · perdues 1",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": false,
+        "field_mode": true,
+        "root_visible": true,
+        "top_bar_visible": false,
+        "zoom_open": false
+      },
+      "time_s": 7.50000000000016,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 225,
+            "captured_seq": 224,
+            "delivered": 224,
+            "last_delivered_seq": 224
+          },
+          "robot": {
+            "captured": 225,
+            "captured_seq": 224,
+            "delivered": 224,
+            "last_delivered_seq": 224
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #177\nlivrée 30 Hz #177 · perdues 1",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #177\nlivrée 30 Hz #177 · perdues 1"
+        },
+        "cameras": "ok",
+        "cameras_visible": false,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": false,
+        "lidar": "ok",
+        "lidar_visible": false,
+        "motors": "ok",
+        "motors_visible": false,
+        "needs_scroll": false,
+        "panel_visible": false,
+        "viewport_height": 624.0
+      }
+    },
+    "hidden_all": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 330,
+            "captured_seq": 329,
+            "delivered": 328,
+            "last_delivered_seq": 329
+          },
+          "robot": {
+            "captured": 330,
+            "captured_seq": 329,
+            "delivered": 328,
+            "last_delivered_seq": 329
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #298\nlivrée 30 Hz #298 · perdues 2",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #298\nlivrée 30 Hz #298 · perdues 2"
+        },
+        "cameras": "ok",
+        "cameras_visible": false,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": false,
+        "lidar": "ok",
+        "lidar_visible": false,
+        "motors": "ok",
+        "motors_visible": false,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 0,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #298\njaune : livrée 30 Hz #298 · perdues 2\nbleu : livrée 30 Hz #298 · perdues 2",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": false,
+        "top_bar_visible": true,
+        "zoom_open": false
+      },
+      "time_s": 11.0,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 330,
+            "captured_seq": 329,
+            "delivered": 328,
+            "last_delivered_seq": 329
+          },
+          "robot": {
+            "captured": 330,
+            "captured_seq": 329,
+            "delivered": 328,
+            "last_delivered_seq": 329
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #298\nlivrée 30 Hz #298 · perdues 2",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #298\nlivrée 30 Hz #298 · perdues 2"
+        },
+        "cameras": "ok",
+        "cameras_visible": false,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": false,
+        "lidar": "ok",
+        "lidar_visible": false,
+        "motors": "ok",
+        "motors_visible": false,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    },
+    "nominal": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 120,
+            "captured_seq": 119,
+            "delivered": 119,
+            "last_delivered_seq": 119
+          },
+          "robot": {
+            "captured": 120,
+            "captured_seq": 119,
+            "delivered": 119,
+            "last_delivered_seq": 119
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #116\nlivrée 30 Hz #116 · perdues 1",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #116\nlivrée 30 Hz #116 · perdues 1"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 5,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #116\njaune : livrée 30 Hz #116 · perdues 1\nbleu : livrée 30 Hz #116 · perdues 1",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": true,
+        "top_bar_visible": true,
+        "zoom_open": false
+      },
+      "time_s": 4.01666666666666,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 120,
+            "captured_seq": 119,
+            "delivered": 119,
+            "last_delivered_seq": 119
+          },
+          "robot": {
+            "captured": 120,
+            "captured_seq": 119,
+            "delivered": 119,
+            "last_delivered_seq": 119
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #116\nlivrée 30 Hz #116 · perdues 1",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #116\nlivrée 30 Hz #116 · perdues 1"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    },
+    "panels_back": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 270,
+            "captured_seq": 269,
+            "delivered": 269,
+            "last_delivered_seq": 269
+          },
+          "robot": {
+            "captured": 270,
+            "captured_seq": 269,
+            "delivered": 269,
+            "last_delivered_seq": 269
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #268\nlivrée 30 Hz #268 · perdues 1",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #268\nlivrée 30 Hz #268 · perdues 1"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 5,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #268\njaune : livrée 30 Hz #268 · perdues 1\nbleu : livrée 30 Hz #268 · perdues 1",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": true,
+        "top_bar_visible": true,
+        "zoom_open": false
+      },
+      "time_s": 9.00833333333346,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 270,
+            "captured_seq": 269,
+            "delivered": 269,
+            "last_delivered_seq": 269
+          },
+          "robot": {
+            "captured": 270,
+            "captured_seq": 269,
+            "delivered": 269,
+            "last_delivered_seq": 269
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #268\nlivrée 30 Hz #268 · perdues 1",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #268\nlivrée 30 Hz #268 · perdues 1"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    },
+    "section_folded": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 810,
+            "captured_seq": 809,
+            "delivered": 798,
+            "last_delivered_seq": 809
+          },
+          "robot": {
+            "captured": 810,
+            "captured_seq": 809,
+            "delivered": 798,
+            "last_delivered_seq": 809
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #807\nlivrée 30 Hz #807 · perdues 12",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #807\nlivrée 30 Hz #807 · perdues 12"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 5,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #807\njaune : livrée 30 Hz #807 · perdues 12\nbleu : livrée 30 Hz #807 · perdues 12",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": true,
+        "top_bar_visible": true,
+        "zoom_open": false
+      },
+      "time_s": 27.0083333333324,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 630,
+            "captured_seq": 629,
+            "delivered": 618,
+            "last_delivered_seq": 629
+          },
+          "robot": {
+            "captured": 630,
+            "captured_seq": 629,
+            "delivered": 618,
+            "last_delivered_seq": 629
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #627\nlivrée 30 Hz #627 · perdues 12",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #627\nlivrée 30 Hz #627 · perdues 12"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 446.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": false,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    },
+    "shown_again": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 375,
+            "captured_seq": 374,
+            "delivered": 373,
+            "last_delivered_seq": 374
+          },
+          "robot": {
+            "captured": 375,
+            "captured_seq": 374,
+            "delivered": 373,
+            "last_delivered_seq": 374
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #372\nlivrée 30 Hz #372 · perdues 2",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #372\nlivrée 30 Hz #372 · perdues 2"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 5,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #372\njaune : livrée 30 Hz #372 · perdues 2\nbleu : livrée 30 Hz #372 · perdues 2",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": true,
+        "top_bar_visible": true,
+        "zoom_open": false
+      },
+      "time_s": 12.5166666666666,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 375,
+            "captured_seq": 374,
+            "delivered": 373,
+            "last_delivered_seq": 374
+          },
+          "robot": {
+            "captured": 375,
+            "captured_seq": 374,
+            "delivered": 373,
+            "last_delivered_seq": 374
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #372\nlivrée 30 Hz #372 · perdues 2",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #372\nlivrée 30 Hz #372 · perdues 2"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    },
+    "yellow_frozen": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 570,
+            "captured_seq": 569,
+            "delivered": 568,
+            "last_delivered_seq": 569
+          },
+          "robot": {
+            "captured": 570,
+            "captured_seq": 569,
+            "delivered": 568,
+            "last_delivered_seq": 569
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #569\nlivrée 30 Hz #569 · perdues 2",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #569\nlivrée 30 Hz #569 · perdues 2"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 5,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #569\njaune : livrée 30 Hz #569 · perdues 2\nbleu : livrée 30 Hz #569 · perdues 2",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": true,
+        "top_bar_visible": true,
+        "zoom_open": false
+      },
+      "time_s": 19.0166666666662,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 420,
+            "captured_seq": 419,
+            "delivered": 418,
+            "last_delivered_seq": 419
+          },
+          "robot": {
+            "captured": 420,
+            "captured_seq": 419,
+            "delivered": 418,
+            "last_delivered_seq": 419
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #419 PÉRIMÉE\nlivrée 30 Hz #419 · perdues 2\nNON LIVRÉE depuis 5.0 s",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #419 PÉRIMÉE\nlivrée 30 Hz #419 · perdues 2\nNON LIVRÉE depuis 5.0 s"
+        },
+        "cameras": "stale",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "stale",
+        "imu_visible": true,
+        "lidar": "stale",
+        "lidar_visible": true,
+        "motors": "stale",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    },
+    "yellow_recovered": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 750,
+            "captured_seq": 749,
+            "delivered": 738,
+            "last_delivered_seq": 749
+          },
+          "robot": {
+            "captured": 750,
+            "captured_seq": 749,
+            "delivered": 738,
+            "last_delivered_seq": 749
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #747\nlivrée 30 Hz #747 · perdues 12",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #747\nlivrée 30 Hz #747 · perdues 12"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 5,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #747\njaune : livrée 30 Hz #747 · perdues 12\nbleu : livrée 30 Hz #747 · perdues 12",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": true,
+        "top_bar_visible": true,
+        "zoom_open": false
+      },
+      "time_s": 25.0166666666659,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 570,
+            "captured_seq": 569,
+            "delivered": 558,
+            "last_delivered_seq": 569
+          },
+          "robot": {
+            "captured": 570,
+            "captured_seq": 569,
+            "delivered": 558,
+            "last_delivered_seq": 569
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #567\nlivrée 30 Hz #567 · perdues 12",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #567\nlivrée 30 Hz #567 · perdues 12"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    },
+    "zoom_closed": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 930,
+            "captured_seq": 929,
+            "delivered": 917,
+            "last_delivered_seq": 929
+          },
+          "robot": {
+            "captured": 930,
+            "captured_seq": 929,
+            "delivered": 917,
+            "last_delivered_seq": 929
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #928\nlivrée 30 Hz #928 · perdues 13",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #928\nlivrée 30 Hz #928 · perdues 13"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 5,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #928\njaune : livrée 30 Hz #928 · perdues 13\nbleu : livrée 30 Hz #928 · perdues 13",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": true,
+        "top_bar_visible": true,
+        "zoom_open": false
+      },
+      "time_s": 31.0166666666655,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 750,
+            "captured_seq": 749,
+            "delivered": 737,
+            "last_delivered_seq": 749
+          },
+          "robot": {
+            "captured": 750,
+            "captured_seq": 749,
+            "delivered": 737,
+            "last_delivered_seq": 749
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #748\nlivrée 30 Hz #748 · perdues 13",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #748\nlivrée 30 Hz #748 · perdues 13"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    },
+    "zoom_open": {
+      "blue": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 885,
+            "captured_seq": 884,
+            "delivered": 872,
+            "last_delivered_seq": 884
+          },
+          "robot": {
+            "captured": 885,
+            "captured_seq": 884,
+            "delivered": 872,
+            "last_delivered_seq": 884
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #882\nlivrée 30 Hz #882 · perdues 13",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #882\nlivrée 30 Hz #882 · perdues 13"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      },
+      "camera_thumbnails_visible": 5,
+      "central_rect": [
+        515.0,
+        510.0,
+        250.0,
+        517.0
+      ],
+      "central_text": "centrale partagée 640x360 · capturée 30 Hz #882\njaune : livrée 30 Hz #882 · perdues 13\nbleu : livrée 30 Hz #882 · perdues 13",
+      "dashboard": {
+        "central_state": "ok",
+        "central_visible": true,
+        "field_mode": false,
+        "root_visible": true,
+        "top_bar_visible": true,
+        "zoom_open": true
+      },
+      "time_s": 29.5083333333323,
+      "window": [
+        1280.0,
+        720.0
+      ],
+      "yellow": {
+        "camera_stats": {
+          "lateral": {
+            "captured": 705,
+            "captured_seq": 704,
+            "delivered": 692,
+            "last_delivered_seq": 704
+          },
+          "robot": {
+            "captured": 705,
+            "captured_seq": 704,
+            "delivered": 692,
+            "last_delivered_seq": 704
+          }
+        },
+        "camera_text": {
+          "lateral": "latérale 640x360\ncapturée 30 Hz #702\nlivrée 30 Hz #702 · perdues 13",
+          "robot": "embarquée 640x360\ncapturée 30 Hz #702\nlivrée 30 Hz #702 · perdues 13"
+        },
+        "cameras": "ok",
+        "cameras_visible": true,
+        "content_height": 588.0,
+        "imu": "ok",
+        "imu_visible": true,
+        "lidar": "ok",
+        "lidar_visible": true,
+        "motors": "ok",
+        "motors_visible": true,
+        "needs_scroll": false,
+        "panel_visible": true,
+        "viewport_height": 624.0
+      }
+    }
+  }
+}

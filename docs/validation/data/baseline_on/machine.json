@@ -1,1 +1,1 @@
-{"before": {"loadavg": [7.4990234375, 6.71630859375, 5.5693359375], "foreign_godot_cpu_pct": 387.5, "total_cpu_pct": 626.5}, "after": {"loadavg": [7.576171875, 6.89892578125, 5.765625], "foreign_godot_cpu_pct": 399.2, "total_cpu_pct": 487.4}, "cpus": 12}
+{"before": {"loadavg": [2.90283203125, 3.0615234375, 2.9345703125], "foreign_godot_cpu_pct": 0.0, "total_cpu_pct": 411.0}, "after": {"loadavg": [7.67236328125, 3.93408203125, 3.24658203125], "foreign_godot_cpu_pct": 0, "total_cpu_pct": 189.5}, "cpus": 12}

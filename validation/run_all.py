@@ -55,6 +55,8 @@ def main():
         (out / name).mkdir(parents=True, exist_ok=True)
         config = make()
         subprocess.run([sys.executable, '-m', 'validation.run_scenario', name, '--config', str(config), '--out', str(out)])
+        if name != 'disconnect':
+            subprocess.run([sys.executable, '-m', 'validation.check_symmetry', str(out / name)])
 
 
 if __name__ == '__main__':

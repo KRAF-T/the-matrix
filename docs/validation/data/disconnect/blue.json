@@ -1,77 +1,77 @@
 {
  "team": "blue",
  "left_early": true,
- "clock_offset_error_ms": 3.18,
+ "clock_offset_error_ms": 3.6,
  "final_status": {
-  "time_s": 30.0666666666656,
+  "time_s": 30.0833333333323,
   "ended": false,
   "end_reason": ""
  },
  "error": null,
  "rates_hz": {
-  "wheel_encoders": 100.39,
-  "imu": 100.59,
-  "lateral": 30.2,
-  "robot": 30.2,
-  "lidar": 10.06
+  "lateral": 30.21,
+  "robot": 30.21,
+  "wheel_encoders": 100.44,
+  "imu": 100.64,
+  "lidar": 10.05
  },
  "window_rates_hz": {
-  "wheel_encoders": 97.89,
-  "imu": 97.89,
   "lateral": 30.0,
   "robot": 30.0,
+  "wheel_encoders": 100.54,
+  "imu": 100.54,
   "lidar": 9.97
  },
  "counts": {
-  "wheel_encoders": 2995,
-  "imu": 3001,
-  "lateral": 901,
-  "robot": 901,
+  "lateral": 902,
+  "robot": 902,
+  "wheel_encoders": 2999,
+  "imu": 3005,
   "lidar": 300
  },
  "sequence_gaps": {
-  "wheel_encoders": 6,
-  "imu": 0,
   "lateral": 0,
   "robot": 0,
+  "wheel_encoders": 6,
+  "imu": 0,
   "lidar": 0
  },
  "max_age_s": {
-  "wheel_encoders": 0.033,
-  "imu": 0.033,
   "lateral": 0.008,
   "robot": 0.008,
-  "lidar": 0.117
+  "wheel_encoders": 0.017,
+  "imu": 0.017,
+  "lidar": 0.108
  },
  "latency_wall_ms": {
-  "wheel_encoders": {
-   "mean": 39.3,
-   "max": 106.6,
-   "n": 2978
-  },
-  "imu": {
-   "mean": 39.3,
-   "max": 106.6,
-   "n": 2984
-  },
   "lateral": {
-   "mean": 16.1,
-   "max": 59.9,
-   "n": 896
+   "mean": 15.7,
+   "max": 53.2,
+   "n": 898
   },
   "robot": {
-   "mean": 16.1,
-   "max": 59.9,
-   "n": 896
+   "mean": 15.7,
+   "max": 53.2,
+   "n": 898
+  },
+  "wheel_encoders": {
+   "mean": 37.2,
+   "max": 85.3,
+   "n": 2987
+  },
+  "imu": {
+   "mean": 37.2,
+   "max": 85.3,
+   "n": 2993
   },
   "lidar": {
-   "mean": 42.9,
-   "max": 106.6,
+   "mean": 40.5,
+   "max": 77.2,
    "n": 299
   }
  },
  "camera_dropped_packets": 0,
- "wall_s": 29.858007499948144,
- "sim_s": 29.833333333332266,
- "left_at_sim_s": 30.0666666666656
+ "wall_s": 29.894574707956053,
+ "sim_s": 29.858333333332297,
+ "left_at_sim_s": 30.0833333333323
 }
