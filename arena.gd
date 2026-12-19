@@ -1047,10 +1047,11 @@ func build_other_robot() -> void:
 	add_child(other_robot)
 	if physics_mode:
 		(other_robot as CharacterBody3D).safe_margin = 0.001
-		add_box_shape(other_robot, Vector3(0.280, 0.22, 0.300), Vector3(0, 0.11, 0))
+		# Même gabarit que le robot jaune (chassis_dimensions_godot_m), pour un duel équitable.
+		add_box_shape(other_robot, chassis_dimensions, Vector3(0, chassis_dimensions.y / 2.0, 0))
 		other_robot.transform = scripted_other_pose(0.0)
 	var blue := material(Color("#3688ca"))
-	box(other_robot, Vector3(0.280, 0.074, 0.300), Vector3(0, 0.083, 0), blue)
+	box(other_robot, Vector3(chassis_dimensions.x, 0.074, chassis_dimensions.z), Vector3(0, 0.083, 0), blue)
 	box(other_robot, Vector3(0.195, 0.135, 0.175), Vector3(0, 0.1875, 0), material(Color("#283b50")))
 	build_mast(other_robot, true)
 
