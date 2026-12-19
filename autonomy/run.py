@@ -62,9 +62,9 @@ def wait_port(port, timeout=60.0):
     return False
 
 
-def launch_godot(sim_config_path, command_port, stream_port, log_path, evaluation=True, headless=False, extra=()):
+def launch_godot(sim_config_path, command_port, stream_port, log_path, evaluation=True, headless=False, extra=(), engine_args=()):
     godot = shutil.which("godot") or "godot"
-    args = [godot] + (["--headless"] if headless else []) + ["--path", str(REPO), "--", "--sensor-foundations", "--clean",
+    args = [godot] + (["--headless"] if headless else []) + list(engine_args) + ["--path", str(REPO), "--", "--sensor-foundations", "--clean",
             f"--sensor-config={sim_config_path}", f"--command-port={command_port}", f"--stream-port={stream_port}"]
     if evaluation:
         args.append("--evaluation")
@@ -92,6 +92,7 @@ def main(argv=None):
     ap.add_argument("--no-evaluation", action="store_true", help="do not collect ground truth")
     ap.add_argument("--no-record", action="store_true", help="do not record the sensor session")
     ap.add_argument("--godot-arg", action="append", default=[], help="extra simulator argument, e.g. --godot-arg=--dashboard (repeatable)")
+    ap.add_argument("--engine-arg", action="append", default=[], help="Godot engine argument placed before the project args, e.g. --engine-arg=--write-movie --engine-arg=out.avi (repeatable)")
     ap.add_argument("--max-wall-s", type=float, default=240.0)
     args = ap.parse_args(argv)
 
@@ -108,7 +109,7 @@ def main(argv=None):
     proc = log_file = None
     if args.launch_godot:
         proc, log_file = launch_godot(sim_cfg_path.resolve(), args.command_port, args.stream_port, out / "godot.log",
-                                      evaluation=not args.no_evaluation, extra=list(run_cfg["simulator"].get("extra_args", [])) + (["--dual-robot"] if args.dual_robot else []) + list(args.godot_arg))
+                                      evaluation=not args.no_evaluation, extra=list(run_cfg["simulator"].get("extra_args", [])) + (["--dual-robot"] if args.dual_robot else []) + list(args.godot_arg), engine_args=list(args.engine_arg))
     log = JsonlLog(out / "controller.jsonl")
     probe = recorder = controller = None
     status = "error"
