@@ -112,7 +112,21 @@ widgets are 14/6 px shorter; text is 8–9 px. Click a thumbnail to enlarge. Sho
 
 ## 8. Regressions and commands (this branch)
 
-CLEAN_CHECKOUT_RESULTS
+From a **clean clone** of the branch (new venv, `godot --headless --path . --import`), commit 54fe47b:
+
+```sh
+python3 tests/run_godot_regressions.py                                   # 55 passed; 0 failed (incl. dual_team_cameras)
+RUN_CAMERA_GRAPHICAL=1 PYTHONPATH=.:tests/python python3 -m unittest tests.python.test_dual_team_isolation   # OK (8.5 s)
+python3 -m unittest discover -s tests/python                             # 126 tests OK, 37 skipped (opt-in integration tests)
+python3 match_supervisor.py examples/match_starter/supervisor-symmetric.json   # the demo
+```
+
+Demo: the same `examples.match_starter.main` run for yellow and blue, both `12 passed, 0 failed` including
+`sensor central` (30 Hz, 640×360) next to `robot` and `lateral`; the match ran to `duration_elapsed` at 100 s
+(`dual-team/clean-checkout-demo.log`). Measurement scenarios (section 5) were run from the working tree of the same
+code with `python3 -m validation.dual_team_symmetry run OUT [scenario…]` then `analyze OUT` and
+`recording-check OUT`. Not run: the opt-in `RUN_GODOT_INTEGRATION` Python tests (37 skipped), the dashboard self-test
+(`--dashboard-selftest`) and the full autonomous reference match against the new profile.
 
 ## 9. Limitations
 
