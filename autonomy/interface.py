@@ -95,5 +95,12 @@ class RobotInterface:
         self._call(self._robot.status)
         return self.last_clock
 
+    def clock_offset(self):
+        """(offset_s, bound_s): this process's monotonic clock minus the simulator's (SDK ``clock_offset``)."""
+        return self._robot.clock_offset()
+
+    def transport_timing(self):
+        return self._robot.transport_timing()
+
     def gripper_feedback(self) -> GripperFeedback | None:
         return self.last_gripper

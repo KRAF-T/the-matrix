@@ -44,7 +44,12 @@ def main(argv=None):
     ap.add_argument("--config", default=str(DEFAULT_CONFIG), help="strategy/estimator tuning (JSON); same file for both teams")
     ap.add_argument("--log", help="write the controller decision log (JSONL) to this file")
     ap.add_argument("--start-timeout", type=float, default=60.0)
+    ap.add_argument("--metrics", help="write the controller summary (timing, loop and transport latency) to this JSON file")
     args = ap.parse_args(argv)
+    # The supervisor ends the controllers with SIGTERM once the match is over: unwind normally so that the robot
+    # is stopped, the sensor source closed and the metrics written.
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(0)))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     run_cfg = load_run_config(args.config)
     apply_bridge_limits(run_cfg)
@@ -65,7 +70,13 @@ def main(argv=None):
                                                                   "start_timeout_wall_s": args.start_timeout}),
             imu_mount=robot.imu_mount, gravity=robot.gravity_m_s2 or 9.8,
             strategy_factory=strategy_factory_from(run_cfg))
-        controller.run(max_wall_s=400.0)
+        try:
+            controller.run(max_wall_s=400.0)
+        finally:
+            if args.metrics:
+                import json
+                Path(args.metrics).parent.mkdir(parents=True, exist_ok=True)
+                Path(args.metrics).write_text(json.dumps(controller.summary(), indent=1, default=str))
         LOG.info("finished: state %s result %s", controller.strategy.state, controller.strategy.result)
     return 0
 

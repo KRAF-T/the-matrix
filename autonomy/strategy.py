@@ -139,7 +139,7 @@ class MatchStrategy:
     def goto(self, ctx, goal: Pose2D, limits=None, rotate_first=False):
         if self.ctrl.goal is None or self.ctrl.goal != goal:
             self.ctrl.set_goal(goal, rotate_first, limits or self.normal)
-        return self.ctrl.step(ctx.estimate.pose, ctx.t)
+        return self.ctrl.step(ctx.estimate.pose, ctx.t, ctx.estimate.time_s)
 
     # -- supervisor ----------------------------------------------------------------------
     def supervise(self, ctx: Context, proposed: BodyCommand) -> BodyCommand:

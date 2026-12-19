@@ -210,6 +210,51 @@ var encoder_ticks_per_revolution := 1024
 const ENCODER_QUEUE_LIMIT := 512
 
 
+## Loop timing (CONTROL-LOOP-STABILITY-001, docs/control-loop-stability.md). Configured by
+## simulation.loop_timing in the sensor configuration, overridden by --bridge-physics-poll=0|1,
+## --isolate-camera-draws=0|1 and --dashboard-hz=N.
+## * bridge_physics_poll: the command bridges are also served at every physics tick, and motion commands go through
+##   a bounded, timestamped queue applied at the start of the next tick (both robots before either moves).
+## * isolate_camera_draws: the camera captures of a physics tick (both teams) are rendered by a single forced draw
+##   that leaves out the main window (3D view and dashboard).
+## * dashboard_hz: the main window is drawn at this rate (0: every frame, the Godot default). Between two window
+##   frames the main loop runs physics, bridges and camera delivery without waiting for a render.
+var bridge_physics_poll := false
+var isolate_camera_draws := false
+var dashboard_hz := 0.0
+var physics_tick := 0
+var camera_draw_requested := false
+var next_window_draw_us := 0
+
+
+func configure_loop_timing(settings: Dictionary) -> bool:
+	var loop_timing: Variant = settings.get("loop_timing", {})
+	if not loop_timing is Dictionary:
+		push_error("Invalid loop_timing configuration")
+		return false
+	bridge_physics_poll = bool(loop_timing.get("bridge_physics_poll", bridge_physics_poll))
+	isolate_camera_draws = bool(loop_timing.get("isolate_camera_draws", isolate_camera_draws))
+	var hz: Variant = loop_timing.get("dashboard_hz", dashboard_hz)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--bridge-physics-poll="):
+			bridge_physics_poll = arg.trim_prefix("--bridge-physics-poll=") == "1"
+		elif arg.begins_with("--isolate-camera-draws="):
+			isolate_camera_draws = arg.trim_prefix("--isolate-camera-draws=") == "1"
+		elif arg.begins_with("--dashboard-hz="):
+			hz = float(arg.trim_prefix("--dashboard-hz="))
+	if not (hz is int or hz is float) or not is_finite(float(hz)) or float(hz) < 0.0 or float(hz) > 1000.0:
+		push_error("Invalid dashboard_hz")
+		return false
+	dashboard_hz = float(hz)
+	if dashboard_hz > 0.0 and DisplayServer.get_name() != "headless":
+		# The window is paced by dashboard_hz: waiting for the screen refresh would stall the bridges again, and
+		# an uncapped loop would spin a core between draws.
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		if Engine.max_fps == 0:
+			Engine.max_fps = 500
+	return true
+
+
 func _ready() -> void:
 	observe_lossless_cameras = "--lossless-cameras" in OS.get_cmdline_user_args()
 	observe_lossless = observe_lossless_cameras or "--lossless-observe" in OS.get_cmdline_user_args()
@@ -225,6 +270,9 @@ func _ready() -> void:
 	dual_idle_opponent = "--dual-idle" in OS.get_cmdline_user_args()
 	dual_robot = dual_idle_opponent or "--dual-robot" in OS.get_cmdline_user_args()
 	sensor_mode = "--sensor-foundations" in OS.get_cmdline_user_args()
+	if not sensor_mode and not configure_loop_timing({}):
+		get_tree().quit(1)
+		return
 	evaluation_enabled = sensor_mode and "--evaluation" in OS.get_cmdline_user_args()
 	camera_evaluation_enabled = evaluation_enabled and "--camera-evaluation" in OS.get_cmdline_user_args()
 	if sensor_mode:
@@ -245,6 +293,9 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 		ready_timeout_s = float(timeout_value)
+		if not configure_loop_timing(settings):
+			get_tree().quit(1)
+			return
 		robot_speed = float(settings.get("robot_max_speed_m_s", ROBOT_SPEED))
 		robot_turn_rate = float(settings.get("robot_max_turn_rad_s", ROBOT_TURN_RATE))
 		if not is_finite(robot_speed) or robot_speed <= 0.0 or not is_finite(robot_turn_rate) or robot_turn_rate <= 0.0:
@@ -780,6 +831,8 @@ func _ready() -> void:
 			perf_log_path = perf_arg.trim_prefix("--perf-log=")
 			if FileAccess.file_exists(perf_log_path):
 				DirAccess.remove_absolute(perf_log_path)
+			perf.enabled = true
+			RenderingServer.frame_post_draw.connect(perf_on_draw)
 	if "--dashboard" in OS.get_cmdline_user_args() and sensor_mode:
 		call_deferred("build_dashboard")
 	if show_hud:
@@ -797,6 +850,8 @@ func _ready() -> void:
 		update_lidar(0.0)
 	if stream_port > 0:
 		stream = CameraStream.new()
+		stream.perf = perf
+		stream.arena_draws = self
 		add_child(stream)
 		var stream_cameras := cameras.slice(2, 4) if dual_robot else cameras.slice(1, 5 if sensor_mode else 4)
 		var stream_camera_ids := ["lateral", "robot"] if dual_robot else CAMERA_IDS.slice(1, 5 if sensor_mode else 4)
@@ -818,6 +873,8 @@ func _ready() -> void:
 				get_tree().quit(1)
 				return
 			other_stream = CameraStream.new()
+			other_stream.perf = perf
+			other_stream.arena_draws = self
 			add_child(other_stream)
 			var blue_cameras: Array[Camera3D] = [other_lateral_camera, other_camera]
 			var blue_ids := ["lateral", "robot"]
@@ -1813,6 +1870,11 @@ func finish_match(reason: String) -> void:
 
 var perf_log_path := ""
 var perf_log_next_wall := 0.0
+## Control-loop instrumentation (CONTROL-LOOP-STABILITY-001), active only with --perf-log=.
+var perf = preload("res://perf_probe.gd").new()
+var perf_last_process_us := 0
+var perf_last_physics_us := 0
+var perf_last_flush_sim := 0.0
 
 
 func write_perf_log() -> void:
@@ -1822,19 +1884,62 @@ func write_perf_log() -> void:
 	perf_log_next_wall = wall + 1.0
 	var file := FileAccess.open(perf_log_path, FileAccess.READ_WRITE if FileAccess.file_exists(perf_log_path) else FileAccess.WRITE)
 	file.seek_end()
-	file.store_line(JSON.stringify({"wall_s": wall, "sim_s": simulation_time, "fps": Engine.get_frames_per_second(),
+	var line := {"wall_s": wall, "sim_s": simulation_time, "fps": Engine.get_frames_per_second(),
 		"static_mem_mb": OS.get_static_memory_usage() / 1048576.0, "video_mem_mb": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0,
-		"started": match_started, "ended": match_ended}))
+		"started": match_started, "ended": match_ended, "physics_hz": Engine.physics_ticks_per_second,
+		"max_physics_steps_per_frame": Engine.max_physics_steps_per_frame, "sim_advance_s": simulation_time - perf_last_flush_sim}
+	perf_last_flush_sim = simulation_time
+	line["perf"] = perf.flush()
+	file.store_line(JSON.stringify(line))
 	file.close()
 
 
 func _process(_delta: float) -> void:
+	if perf.enabled:
+		var now := Time.get_ticks_usec()
+		if perf_last_process_us > 0:
+			perf.add("frame_ms", (now - perf_last_process_us) / 1000.0)
+		perf_last_process_us = now
+		perf.count("frames")
+	gate_window_draw()
 	check_ready_timeout()
 	if not perf_log_path.is_empty():
 		write_perf_log()
 
 
+## dashboard_hz > 0: draw the main window only when due. The decision is taken in _process, before this
+## iteration's draw. Camera captures do not depend on it (forced draws).
+func gate_window_draw() -> void:
+	if dashboard_hz <= 0.0 or DisplayServer.get_name() == "headless":
+		return
+	var now := Time.get_ticks_usec()
+	var due := now >= next_window_draw_us
+	RenderingServer.render_loop_enabled = due
+	if due:
+		var period := roundi(1_000_000.0 / dashboard_hz)
+		next_window_draw_us = maxi(next_window_draw_us + period, now - period)
+
+
+func perf_on_draw() -> void:
+	perf.count("draws")
+
+
 func _physics_process(delta: float) -> void:
+	if not perf.enabled:
+		physics_step(delta)
+		return
+	var start := Time.get_ticks_usec()
+	if perf_last_physics_us > 0:
+		# Wall time between consecutive physics ticks: 1/physics_hz when the physics keeps pace with real time,
+		# ~0 inside a burst (several ticks run back to back to catch up after a long frame).
+		perf.add("physics_gap_ms", (start - perf_last_physics_us) / 1000.0)
+	perf_last_physics_us = start
+	perf.count("physics_ticks")
+	physics_step(delta)
+	perf.add("physics_step_ms", (Time.get_ticks_usec() - start) / 1000.0)
+
+
+func physics_step(delta: float) -> void:
 	if paused or (stream != null and not match_mode):
 		return
 	if match_mode:
@@ -1843,12 +1948,20 @@ func _physics_process(delta: float) -> void:
 		if simulation_time >= 100.0:
 			finish_match("duration_elapsed")
 			return
+	physics_tick += 1
+	# Motion commands received since the previous tick take effect now, for both robots before either moves.
+	if match_bridge != null:
+		match_bridge.apply_motion()
+	if other_bridge != null:
+		other_bridge.apply_motion()
 	var previous_robot_position := robot.global_position
 	var previous_opponent_position := other_robot.global_position
 	var previous_yaw := robot.global_rotation.y
 	simulation_time = minf(simulation_time + delta, 100.0) if match_mode else simulation_time + delta
 	if physics_mode:
 		drive_robot(delta)
+		if match_bridge != null:
+			match_bridge.note_applied()
 		gripper.advance(delta)
 		refresh_hud()
 	else:
@@ -1857,6 +1970,8 @@ func _physics_process(delta: float) -> void:
 	update_venue(simulation_time)
 	if dual_robot:
 		drive_other_robot(delta)
+		if other_bridge != null:
+			other_bridge.note_applied()
 		other_gripper.advance(delta)
 	else:
 		update_other_robot(simulation_time)
@@ -1963,6 +2078,31 @@ func _physics_process(delta: float) -> void:
 			stream.acquire_physics(simulation_time, camera_samples)
 		if dual_robot and other_stream != null and not other_camera_samples.is_empty():
 			other_stream.acquire_physics(simulation_time, other_camera_samples)
+		flush_camera_draw()
+
+
+## isolate_camera_draws: render every capture requested during this physics tick in one forced draw, without the
+## main window. The capture viewports keep their own update mode; only the root viewport is switched off.
+func request_camera_draw(_tag: String) -> void:
+	camera_draw_requested = true
+
+
+func flush_camera_draw() -> void:
+	if not camera_draw_requested:
+		return
+	camera_draw_requested = false
+	isolated_force_draw("capture")
+
+
+func isolated_force_draw(tag: String) -> void:
+	var start := Time.get_ticks_usec()
+	var root_rid := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_active(root_rid, false)
+	RenderingServer.force_draw(false)
+	RenderingServer.viewport_set_active(root_rid, true)
+	if perf.enabled:
+		perf.add("force_draw_ms." + tag, (Time.get_ticks_usec() - start) / 1000.0)
+		perf.count("force_draws")
 
 
 func add_box_shape(parent: CollisionObject3D, size: Vector3, center: Vector3) -> void:

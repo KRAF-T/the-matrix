@@ -11,6 +11,7 @@ import os
 import time
 import threading
 import queue
+from .timing import TimingStats
 from .contracts import (RobotCommand, WheelEncoderSample, CameraCalibration, CameraFrame, LidarScan, Metadata, ImuSample, from_json)
 
 
@@ -20,8 +21,15 @@ class SimulationConnection:
         if not isinstance(self.auth_token, str):
             raise ValueError("controller token must be a string")
         self.socket = socket.create_connection((host, port), timeout)
+        # Request/response protocol: a small command must leave at once, not wait for Nagle's algorithm.
+        # MATRIX_TCP_NODELAY=0 restores the previous behaviour (diagnostic comparison only).
+        if os.environ.get("MATRIX_TCP_NODELAY", "1") != "0":
+            self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.stream = self.socket.makefile("rb")
         self._lock = threading.Lock()
+        # Wall-time instrumentation, milliseconds: ``lock_wait.<action>`` (waiting for another request on this
+        # connection, e.g. the sensor poller) and ``rtt.<action>`` (send to complete response line).
+        self.timing = TimingStats()
         if self.auth_token:
             try:
                 self.request("authenticate", token=self.auth_token)
@@ -32,9 +40,16 @@ class SimulationConnection:
 
     def request(self, action, **values):
         message = json.dumps({"action": action, "sensor_only": True, **values}, allow_nan=False).encode() + b"\n"
+        waiting = time.perf_counter()
         with self._lock:
+            sent = time.perf_counter()
             self.socket.sendall(message)
             line = self.stream.readline(16_000_001)
+            received = time.perf_counter()
+        timing = getattr(self, "timing", None)
+        if timing is not None:
+            timing.add("lock_wait." + action, 1000.0 * (sent - waiting))
+            timing.add("rtt." + action, 1000.0 * (received - sent))
         if not line or len(line) > 16_000_000 or not line.endswith(b"\n"):
             raise ConnectionError("missing or oversized simulator response")
         result = json.loads(line)

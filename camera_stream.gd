@@ -74,6 +74,24 @@ var focus_distances: Array = []
 var focus_times: Array = []
 var focus_radii: Array = []
 var effect_phase := 0
+## Timing probe shared with the arena (perf_probe.gd); null outside the arena.
+var perf: RefCounted
+## Arena (isolate_camera_draws): captures are drawn once per physics tick without the main window.
+var arena_draws: Node
+
+
+func timed_force_draw(tag: String) -> void:
+	if arena_draws != null and arena_draws.isolate_camera_draws and tag in ["capture", "effects"]:
+		if tag == "capture":
+			arena_draws.request_camera_draw(tag)
+		else:
+			arena_draws.isolated_force_draw(tag)
+		return
+	var start := Time.get_ticks_usec()
+	RenderingServer.force_draw(false)
+	if perf != null and perf.enabled:
+		perf.add("force_draw_ms." + tag, (Time.get_ticks_usec() - start) / 1000.0)
+		perf.count("force_draws")
 
 
 func start(port: int, world: World3D, source_cameras: Array[Camera3D],
@@ -222,7 +240,7 @@ func render_physical_effects() -> void:
 		history_textures[index] = current
 		history_times[index] = capture_time
 		physical_outputs[index].render_target_update_mode = SubViewport.UPDATE_ONCE
-	RenderingServer.force_draw(false)
+	timed_force_draw("effects")
 
 
 func _process(_delta: float) -> void:
@@ -322,14 +340,14 @@ func _process(_delta: float) -> void:
 			var fraction := float(sample) / (samples_per_frame - 1)
 			seek.call(maxf(0.0, frame_time + (fraction - 0.5) * capture_span), true)
 			arm_capture(sample)
-			RenderingServer.force_draw(false)
+			timed_force_draw("legacy_sample")
 		seek.call(frame_time, true)
 		for output in sensor_outputs:
 			output.render_target_update_mode = SubViewport.UPDATE_ONCE
 	capturing = true
 	next_frame_usec = maxi(now, next_frame_usec + roundi(1_000_000.0 / FPS))
 	# Les sous-vues restent capturables quand une autre fenêtre masque Godot.
-	RenderingServer.force_draw(false)
+	timed_force_draw("legacy")
 
 
 func acquire_physics(time: float, sequences: Dictionary) -> void:
@@ -366,7 +384,7 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 		if stream_camera_ids[index] in capture_sequences and physical_outputs[index] != null:
 			effect_phase = 1
 			break
-	RenderingServer.force_draw(false)
+	timed_force_draw("capture")
 
 
 func update_focus(index: int, camera_transform: Transform3D, effects: Dictionary, time: float) -> void:
@@ -450,6 +468,13 @@ func encode_camera(output: SubViewport, id: String) -> PackedByteArray:
 
 
 func collect_versioned_frame() -> void:
+	var encode_start := Time.get_ticks_usec()
+	collect_versioned_frame_body()
+	if perf != null and perf.enabled:
+		perf.add("camera_collect_ms", (Time.get_ticks_usec() - encode_start) / 1000.0)
+
+
+func collect_versioned_frame_body() -> void:
 	var descriptors: Array[Dictionary] = []
 	var payloads: Array[PackedByteArray] = []
 	for index in range(sources.size()):

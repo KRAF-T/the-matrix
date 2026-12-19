@@ -61,6 +61,10 @@ class StackPlanConfig(PlanConfig):
     # ``gain_period_product / period`` and the speed, acceleration and turn rate are scaled down by
     # ``reference_period_s / period`` (never below the reference strategy's own limits), and the minimum speed and
     # turn rate are reduced so that one loop period at that command stays within half the goal tolerance.
+    # CONTROL-LOOP-STABILITY-001: the pose controller now bounds its gain by the measured period and brakes for the
+    # delay itself, without lowering the maximum speeds, so this strategy-level adaptation (which did lower them)
+    # is off by default.  Kept, with ``rate_adaptation: true``, to reproduce the earlier behaviour.
+    rate_adaptation: bool = False
     reference_period_s: float = 0.075
     gain_period_product: float = 0.4
     robot_radius_m: float = 0.28         # planner inflation (a carried stack reaches 0.34 m ahead of the centre)
@@ -207,7 +211,7 @@ class StackMatchStrategy(FullMatchStrategy):
 
     def _rate_limited(self, limits):
         period = getattr(self, "_period", None)
-        if period is None or period <= self.plan.reference_period_s:
+        if not self.plan.rate_adaptation or period is None or period <= self.plan.reference_period_s:
             return limits
         s = self.plan.reference_period_s / period
         out = replace(limits,

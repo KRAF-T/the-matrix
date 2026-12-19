@@ -9,6 +9,17 @@ var second_robot := false
 var auth_token := ""
 var authenticated := false
 var auth_deadline_us := 0
+# Instrumentation (perf_probe.gd, active with --perf-log=): poll gap, service time, reception-to-application latency.
+var last_poll_us := 0
+var pending_apply_us := 0
+var pending_apply_sim := 0.0
+## Motion commands waiting for the next physics tick (used when arena.bridge_physics_poll is on). Bounded: a
+## controller cannot queue more than MOTION_QUEUE_LIMIT commands between two ticks; the oldest are dropped (only
+## the latest matters, each one replaces the previous). Each entry keeps its reception stamps.
+const MOTION_QUEUE_LIMIT := 8
+var motion_queue: Array[Dictionary] = []
+var motion_dropped := 0
+var motion_superseded := 0
 
 
 func start(scene: Node, port: int, second := false, token := "") -> Error:
@@ -18,7 +29,101 @@ func start(scene: Node, port: int, second := false, token := "") -> Error:
 	return server.listen(port, "127.0.0.1")
 
 
+func team() -> String:
+	return "blue" if second_robot else "yellow"
+
+
+## Called by the arena right after the physics tick that used this robot's latest motion command.
+func note_applied() -> void:
+	if pending_apply_us == 0:
+		return
+	arena.perf.add("cmd_apply_ms." + team(), (Time.get_ticks_usec() - pending_apply_us) / 1000.0)
+	arena.perf.add("cmd_apply_sim_ms." + team(), (arena.simulation_time - pending_apply_sim) * 1000.0)
+	pending_apply_us = 0
+
+
+func _ready() -> void:
+	# Serve requests before the arena's physics step of the same tick, so that a command received during this
+	# tick is applied by it (see apply_motion).
+	process_physics_priority = -10
+
+
+func _physics_process(_delta: float) -> void:
+	if arena != null and arena.bridge_physics_poll:
+		poll()
+
+
 func _process(_delta: float) -> void:
+	poll()
+
+
+## Zero this robot's motion and forget queued commands (disconnect, oversized input).
+func clear_motion() -> void:
+	motion_queue.clear()
+	if second_robot:
+		arena.other_drive = Vector3.ZERO
+		arena.other_wheels = PackedFloat32Array()
+	else:
+		arena.remote_drive = Vector3.ZERO
+		arena.remote_wheels = PackedFloat32Array()
+
+
+## Store a validated motion command: queued for the next physics tick, or applied at once (legacy behaviour).
+func submit_motion(kind: String, drive: Vector3, wheels: PackedFloat32Array) -> void:
+	var entry := {"kind": kind, "drive": drive, "wheels": wheels, "rx_us": Time.get_ticks_usec(),
+		"rx_sim": arena.simulation_time, "rx_tick": arena.physics_tick}
+	if not arena.bridge_physics_poll:
+		write_motion(entry)
+		return
+	motion_queue.append(entry)
+	while motion_queue.size() > MOTION_QUEUE_LIMIT:
+		motion_queue.pop_front()
+		motion_dropped += 1
+		arena.perf.count("motion_dropped." + team())
+
+
+## Called by the arena at the start of every physics tick, for both robots before either moves: the latest
+## queued command takes effect at this tick; older ones received during the same interval are superseded.
+func apply_motion() -> void:
+	if motion_queue.is_empty():
+		return
+	if not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
+		motion_queue.clear()
+		return
+	motion_superseded += motion_queue.size() - 1
+	if motion_queue.size() > 1:
+		arena.perf.count("motion_superseded." + team(), motion_queue.size() - 1)
+	var entry: Dictionary = motion_queue.back()
+	motion_queue.clear()
+	write_motion(entry)
+	if arena.perf.enabled:
+		arena.perf.add("cmd_queue_ms." + team(), (Time.get_ticks_usec() - int(entry.rx_us)) / 1000.0)
+		arena.perf.add("cmd_queue_ticks." + team(), float(arena.physics_tick - int(entry.rx_tick)))
+
+
+func write_motion(entry: Dictionary) -> void:
+	var kind: String = entry.kind
+	var drive: Vector3 = entry.drive
+	var wheels: PackedFloat32Array = entry.wheels
+	if second_robot:
+		arena.other_drive = drive
+		arena.other_wheels = wheels
+		arena.other_deadline = 0.0 if kind == "stop" else arena.simulation_time + 0.5
+	else:
+		arena.remote_drive = drive
+		arena.remote_wheels = wheels
+		arena.remote_deadline = 0.0 if kind == "stop" else (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
+	if arena.perf.enabled:
+		pending_apply_us = int(entry.rx_us)
+		pending_apply_sim = float(entry.rx_sim)
+
+
+func poll() -> void:
+	if arena != null and arena.perf.enabled:
+		var now := Time.get_ticks_usec()
+		if last_poll_us > 0 and client != null:
+			arena.perf.add("bridge_poll_gap_ms." + team(), (now - last_poll_us) / 1000.0)
+		last_poll_us = now
 	if client == null:
 		if server.is_connection_available():
 			client = server.take_connection()
@@ -30,12 +135,7 @@ func _process(_delta: float) -> void:
 	if client.poll() != OK or client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		if authenticated:
 			arena.observe("match", "lifecycle", {"state": "controller_disconnected", "owner": "blue" if second_robot else "yellow"})
-		if second_robot:
-			arena.other_drive = Vector3.ZERO
-			arena.other_wheels = PackedFloat32Array()
-		else:
-			arena.remote_drive = Vector3.ZERO
-			arena.remote_wheels = PackedFloat32Array()
+		clear_motion()
 		if arena.dual_robot and not arena.match_started and not (second_robot and arena.dual_idle_opponent):
 			arena.controller_ready[1 if second_robot else 0] = false
 		if arena.recording_state == "active":
@@ -49,12 +149,7 @@ func _process(_delta: float) -> void:
 	var available := client.get_available_bytes()
 	if available > MAX_LINE - buffer.size():
 		client.disconnect_from_host()
-		if second_robot:
-			arena.other_drive = Vector3.ZERO
-			arena.other_wheels = PackedFloat32Array()
-		else:
-			arena.remote_drive = Vector3.ZERO
-			arena.remote_wheels = PackedFloat32Array()
+		clear_motion()
 		return
 	if available > 0:
 		var result := client.get_data(available)
@@ -64,12 +159,7 @@ func _process(_delta: float) -> void:
 		buffer.append_array(result[1])
 		if buffer.size() > MAX_LINE:
 			client.disconnect_from_host()
-			if second_robot:
-				arena.other_drive = Vector3.ZERO
-				arena.other_wheels = PackedFloat32Array()
-			else:
-				arena.remote_drive = Vector3.ZERO
-				arena.remote_wheels = PackedFloat32Array()
+			clear_motion()
 			return
 		while true:
 			var newline := buffer.find(10)
@@ -83,6 +173,14 @@ func _process(_delta: float) -> void:
 
 
 func handle(line: String) -> void:
+	var service_start := Time.get_ticks_usec()
+	handle_line(line)
+	if arena.perf.enabled:
+		arena.perf.add("bridge_service_ms." + team(), (Time.get_ticks_usec() - service_start) / 1000.0)
+		arena.perf.count("bridge_requests." + team())
+
+
+func handle_line(line: String) -> void:
 	arena.check_ready_timeout()
 	var parsed: Variant = JSON.parse_string(line)
 	if not authenticated:
@@ -136,14 +234,7 @@ func handle(line: String) -> void:
 					error = "match inactif"
 				else:
 					var drive := Vector3(clampf(float(right), -1, 1), clampf(float(forward), -1, 1), clampf(float(turn), -1, 1))
-					if second_robot:
-						arena.other_drive = drive
-						arena.other_wheels = PackedFloat32Array()
-						arena.other_deadline = arena.simulation_time + 0.5
-					else:
-						arena.remote_drive = drive
-						arena.remote_wheels = PackedFloat32Array()
-						arena.remote_deadline = (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
+					submit_motion("drive", drive, PackedFloat32Array())
 			"wheels":
 				var names := ["fl", "rl", "fr", "rr"]
 				var values := PackedFloat32Array()
@@ -156,14 +247,7 @@ func handle(line: String) -> void:
 				if error.is_empty() and (not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]):
 					error = "match inactif"
 				if error.is_empty():
-					if second_robot:
-						arena.other_wheels = values
-						arena.other_drive = Vector3.ZERO
-						arena.other_deadline = arena.simulation_time + 0.5
-					else:
-						arena.remote_wheels = values
-						arena.remote_drive = Vector3.ZERO
-						arena.remote_deadline = (arena.simulation_time if arena.sensor_mode else Time.get_ticks_msec() / 1000.0) + 0.5
+					submit_motion("wheels", Vector3.ZERO, values)
 			"gripper":
 				if not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
 					error = "match inactif"
@@ -178,14 +262,7 @@ func handle(line: String) -> void:
 						"level3": actuator.set_level(2)
 						_: error = "commande pince inconnue"
 			"stop":
-				if second_robot:
-					arena.other_drive = Vector3.ZERO
-					arena.other_wheels = PackedFloat32Array()
-					arena.other_deadline = 0.0
-				else:
-					arena.remote_drive = Vector3.ZERO
-					arena.remote_wheels = PackedFloat32Array()
-					arena.remote_deadline = 0.0
+				submit_motion("stop", Vector3.ZERO, PackedFloat32Array())
 			"recording_mode":
 				if not arena.sensor_mode or arena.stream == null or arena.stream.peer != null or arena.match_started or arena.recording_state != "inactive":
 					error = "recording mode unavailable"
@@ -211,6 +288,8 @@ func handle(line: String) -> void:
 			_: error = "action inconnue"
 	if error.is_empty() and parsed is Dictionary:
 		var recorded_action := str(parsed.get("action", ""))
+		if recorded_action in ["drive", "wheels", "stop"]:
+			arena.perf.count("motion_commands." + team())
 		if recorded_action in ["drive", "wheels", "stop", "gripper"]:
 			var recorded := {"action": recorded_action}
 			if recorded_action == "drive":
