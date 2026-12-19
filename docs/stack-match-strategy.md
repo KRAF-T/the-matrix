@@ -53,6 +53,24 @@ réelle reste à vérifier.**
 6. La pose de dépose est choisie du côté de la zone d'où le robot peut reculer sans sortir de la table.
 7. Garde-temps : 22 s par pile, retour estimé à 0,8 m/s ; le retour est forcé à 90 s.
 
+## Fréquence de la boucle de commande
+
+Les gains et vitesses sont réglés pour la boucle d'un programme seul (~14 Hz). Godot ne lit les commandes qu'une fois
+par image affichée : en match à deux robots actifs, avec le dashboard, la boucle de chaque programme tombe à ~8 Hz et
+les robots oscillaient autour de chaque objectif (5 et 0 points). La stratégie mesure donc la période de sa boucle ;
+au-delà de 75 ms, elle limite le gain de position à 0,4 / période, réduit vitesse, accélération et rotation en
+proportion, et diminue les commandes minimales pour qu'un pas de boucle reste dans la tolérance (événement
+`rate_adapted` dans le journal).
+
+Match miroir (`stack` des deux côtés, dashboard) :
+
+| Réglage du simulateur | Boucle | Jaune | Bleu |
+|---|---|---|---|
+| sans adaptation | 8 Hz | 5 | 0 |
+| adaptation | 8–9 Hz | 3–16 | 8–21 |
+| + caméras d'angle désactivées (`cameras.lateral.enabled: false`) | 10 Hz | 24 | 16 |
+| + Godot lancé avec `--disable-vsync` | 12 Hz | 34 | 29 |
+
 ## Tests
 
 * `godot --headless --path . --script res://tests/gripper_stack.gd -- --physics` : prise par le bas, levée,

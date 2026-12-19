@@ -55,6 +55,14 @@ class StackPlanConfig(PlanConfig):
     release_backoff_m: float = 0.20
     fast_followup: bool = False
     lift_tolerance_m: float = 0.002
+    # Control-rate adaptation.  The gains and speeds above are tuned for the ~14 Hz loop of a single program; with
+    # two programs and six rendered cameras on one machine the loop drops to ~8 Hz and the robot overshoots and
+    # oscillates around every goal.  Above ``reference_period_s`` the position gain is held to
+    # ``gain_period_product / period`` and the speed, acceleration and turn rate are scaled down by
+    # ``reference_period_s / period`` (never below the reference strategy's own limits), and the minimum speed and
+    # turn rate are reduced so that one loop period at that command stays within half the goal tolerance.
+    reference_period_s: float = 0.075
+    gain_period_product: float = 0.4
     robot_radius_m: float = 0.28         # planner inflation (a carried stack reaches 0.34 m ahead of the centre)
     turn_clearance_m: float = 0.40       # free radius needed to turn on the spot: open jaws or carried stack
     turn_search_m: float = 0.45          # how far to slide (heading kept) to find such a spot
@@ -187,6 +195,41 @@ class StackMatchStrategy(FullMatchStrategy):
             self.substep = 2                       # FullMatchStrategy: drive to the arrival pose
             self.ctrl.goal = None
         return super().state_return(ctx)
+
+    # -- control-rate adaptation -------------------------------------------------------------------------------------
+    def supervise(self, ctx, proposed):
+        last = getattr(self, "_tick_t", None)
+        if last is not None and 0.0 < ctx.t - last < 0.5:
+            dt = ctx.t - last
+            self._period = dt if getattr(self, "_period", None) is None else 0.9 * self._period + 0.1 * dt
+        self._tick_t = ctx.t
+        return super().supervise(ctx, proposed)
+
+    def _rate_limited(self, limits):
+        period = getattr(self, "_period", None)
+        if period is None or period <= self.plan.reference_period_s:
+            return limits
+        s = self.plan.reference_period_s / period
+        out = replace(limits,
+                      k_pos=min(limits.k_pos, self.plan.gain_period_product / period),
+                      k_yaw=min(limits.k_yaw, self.plan.gain_period_product / period),
+                      max_speed=min(limits.max_speed, max(0.35, self.plan.travel_speed_m_s * s)),
+                      accel=min(limits.accel, max(0.5, self.plan.travel_accel_m_s2 * s)),
+                      max_turn=min(limits.max_turn, max(1.2, self.plan.travel_turn_rad_s * s)),
+                      # the smallest command must not jump across the tolerance band in one loop period
+                      min_speed=min(limits.min_speed, 0.5 * limits.pos_tolerance / period),
+                      min_turn=min(limits.min_turn, 0.5 * limits.yaw_tolerance / period))
+        if not getattr(self, "_rate_logged", False) and out != limits:
+            self._rate_logged = True
+            self.log("rate_adapted", period=period, k_pos=out.k_pos, max_speed=out.max_speed, accel=out.accel)
+        return out
+
+    def goto(self, ctx, goal, limits=None, rotate_first=False):
+        limits = self._rate_limited(limits or self.normal)
+        cmd = super().goto(ctx, goal, limits, rotate_first)
+        if self.ctrl.goal == goal:
+            self.ctrl.limits = limits          # the controller only takes new limits with a new goal
+        return cmd
 
     # -- routing: never cut through a wall ---------------------------------------------------------------------------
     def _plan_route(self, ctx, goal, tracks):
