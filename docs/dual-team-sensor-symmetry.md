@@ -50,16 +50,24 @@ Team frame: world for yellow, world rotated by 180° about Z for blue (a **rotat
 
 * `robot`, `lidar`, `imu`, `wheel_encoders`: mounted on the robot, identical in each robot's own frame
   (checked: the two `robot` calibrations are equal).
-* `lateral`: **two masts, one per side**. The blue mount is the yellow mount **rotated by 180° about Z**:
-  Godot mount (1.59, 0.96, 0.72) → (−1.59, 0.96, −0.72). A program written in the team frame sees the same scene
-  from its own side. Checked: `parent_from_optical(blue) = Rz(180°) · parent_from_optical(yellow)`.
-* `central`: **one physical mast** on the back edge (two uprights at x = ±0.11 m, Godot z = −1.17). Both cameras are
-  on that mast, so the blue one is the **mirror image** of the yellow one about the plane x = 0:
-  (0.11, 1.44, −1.12) → (−0.11, 1.44, −1.12), both aiming at (0, 0, 0.08). A 180° rotation would have put the blue
-  camera at z = +1.12, on the audience side of the table, where no mast exists. The image is not mirrored:
-  position and viewing direction are mirrored, the optical +X axis is then flipped back so that the rotation stays
-  proper (determinant +1). Checked: `t(blue) = M·t(yellow)` and `R(blue) = M·R(yellow)·diag(−1,1,1)` with
-  `M = diag(1,−1,1)` in the standard frame, and the 180° relation does **not** hold for this pair.
+* **Cameras are assigned by colour.** The 2027 general rules (G.3) give each team its own fixed beacon supports,
+  "attribués à l'équipe", three along its **own** end edge, and G.4 puts the shared computing platform on the back edge
+  with one part per team colour (the accessory drawing shows a yellow and a blue piece). World +Y is the yellow side, so
+  yellow's mast cameras are on the yellow half and blue's on the blue half (an earlier revision of this PR had them
+  crossed over, each on the opponent's side).
+* `lateral`: **two masts, one per end edge**. Yellow: Godot (−1.59, 0.96, −0.72), world (0.72, 1.59); the blue mount is
+  the yellow mount **rotated by 180° about Z**: (1.59, 0.96, 0.72), world (−0.72, −1.59). A program written in the team
+  frame sees the same scene from its own side. Checked: `parent_from_optical(blue) = Rz(180°) · parent_from_optical(yellow)`.
+* `central`: **one physical mast** on the back edge (two uprights at x = ±0.11 m, Godot z = −1.17). Yellow uses the
+  upright over the yellow half, (−0.11, 1.44, −1.12) Godot, blue the other, (0.11, 1.44, −1.12), both aiming at
+  (0, 0, 0.08). A 180° rotation would have put the blue camera at z = +1.12, on the audience side of the table, where
+  no mast exists. The image is not mirrored: position and viewing direction are mirrored, the optical +X axis is then
+  flipped back so that the rotation stays proper (determinant +1). Checked: `t(blue) = M·t(yellow)` and
+  `R(blue) = M·R(yellow)·diag(−1,1,1)` with `M = diag(1,−1,1)` in the standard frame; the 180° relation does **not** hold.
+* These are the defaults when `central_camera_owner` is `per_team`; the legacy modes keep the prototype mounts
+  (yellow `central` at Godot x = +0.11, `lateral` at (1.59, 0.96, 0.72)). Open points: the real support positions
+  (the simulated lateral mast is at x = ±0.72 m, the rules' supports at about ±0.93 m and 0 m) and which platform half is
+  which colour on the real table are taken from the rules' drawings, not measured.
 
 Reflection and 180° rotation are therefore *not* interchangeable here, and the two pairs follow different rules on
 purpose. Consequence for strategies written in the team frame: `robot`, `lateral`, `lidar`, `imu`, `encoders` are

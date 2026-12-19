@@ -585,10 +585,12 @@ func _ready() -> void:
 		other_camera = cameras.pop_back()
 		camera_mounts.pop_back()
 		other_camera.fov = float(other_camera_settings["robot"].fov_deg)
-		var lateral_mount := configured_camera_vector(camera_mount_config, "lateral", Vector3(1.59, 0.96, 0.72))
-		var lateral_target := configured_camera_vector(camera_target_config, "lateral", Vector3(-0.15, 0.06, -0.15))
+		var lateral_mount := configured_camera_vector(camera_mount_config, "lateral", lateral_mount_default())
+		var lateral_target := configured_camera_vector(camera_target_config, "lateral", lateral_target_default())
 		add_camera(self, Vector3(-lateral_mount.x, lateral_mount.y, -lateral_mount.z), Vector3(-lateral_target.x, lateral_target.y, -lateral_target.z), 73)
 		other_lateral_camera = cameras.pop_back()
+		if team_mounts():
+			box(self, Vector3(0.075, 0.048, 0.046), camera_mounts.back().position, material(Color("#3a4856")))
 		camera_mounts.pop_back()
 		other_lateral_camera.fov = float(other_camera_settings["lateral"].fov_deg)
 	if sensor_mode:
@@ -1529,6 +1531,27 @@ func valid_lidar_parameters(p: Dictionary) -> bool:
 	return true
 
 
+## Mount defaults of the mast cameras. With one private central camera per team (per_team) each team's cameras sit
+## on its own colour, as the rules assign the supports (general rules G.3: fixed supports "attribués à l'équipe",
+## three per team along its own end edge; G.4: the shared platform on the back edge has one half per colour).
+## World +Y is the yellow side, i.e. Godot -X: yellow's lateral mast is on the yellow end edge and its central camera
+## on the upright over the yellow half of the platform. The blue camera is derived by the same rotation/mirror as before.
+func team_mounts() -> bool:
+	return central_camera_owner == "per_team"
+
+
+func central_mount_default(blue := false) -> Vector3:
+	return Vector3(0.11 if (blue == team_mounts()) else -0.11, 1.44, -1.12)
+
+
+func lateral_mount_default() -> Vector3:
+	return Vector3(-1.59, 0.96, -0.72) if team_mounts() else Vector3(1.59, 0.96, 0.72)
+
+
+func lateral_target_default() -> Vector3:
+	return Vector3(0.15, 0.06, 0.15) if team_mounts() else Vector3(-0.15, 0.06, -0.15)
+
+
 func configured_camera_vector(config: Dictionary, key: String, fallback: Vector3) -> Vector3:
 	var value: Variant = config.get(key, null)
 	if value is Array and value.size() == 3:
@@ -1538,18 +1561,18 @@ func configured_camera_vector(config: Dictionary, key: String, fallback: Vector3
 
 func build_cameras() -> void:
 	add_camera(self, Vector3(0, 2.58, 2.52), Vector3(0, 0.20, 0), 54)
-	add_camera(self, configured_camera_vector(camera_mount_config, "central", Vector3(0.11, 1.44, -1.12)), configured_camera_vector(camera_target_config, "central", Vector3(0, 0, 0.08)), 76)
-	add_camera(self, configured_camera_vector(camera_mount_config, "lateral", Vector3(1.59, 0.96, 0.72)), configured_camera_vector(camera_target_config, "lateral", Vector3(-0.15, 0.06, -0.15)), 73)
+	add_camera(self, configured_camera_vector(camera_mount_config, "central", central_mount_default()), configured_camera_vector(camera_target_config, "central", Vector3(0, 0, 0.08)), 76)
+	add_camera(self, configured_camera_vector(camera_mount_config, "lateral", lateral_mount_default()), configured_camera_vector(camera_target_config, "lateral", lateral_target_default()), 73)
 	add_camera(robot, configured_camera_vector(camera_mount_config, "robot", Vector3(0, 0.226, -0.103)), configured_camera_vector(camera_target_config, "robot", Vector3(0, 0.105, -0.95)), 66)
 	# Seconde caméra du mât central, pour l'équipe bleue : symétrique de la jaune par rapport à l'axe x = 0.
-	add_camera(self, configured_camera_vector(camera_mount_config, "central_blue", Vector3(-0.11, 1.44, -1.12)), configured_camera_vector(camera_target_config, "central_blue", Vector3(0, 0, 0.08)), 76)
+	add_camera(self, configured_camera_vector(camera_mount_config, "central_blue", central_mount_default(true)), configured_camera_vector(camera_target_config, "central_blue", Vector3(0, 0, 0.08)), 76)
 
 	var stand := material(Color("#3a4856"))
 	for support in [
 		[Vector3(0.045, 1.40, 0.043), Vector3(0.11, 0.70, -1.17)],
 		[Vector3(0.045, 1.40, 0.043), Vector3(-0.11, 0.70, -1.17)],
 		[Vector3(0.038, 0.92, 0.040), Vector3(1.65, 0.46, 0.72)]
-	]:
+	] + ([[Vector3(0.038, 0.92, 0.040), Vector3(-1.65, 0.46, -0.72)]] if team_mounts() and dual_robot else []):
 		var mast := box(self, support[0], support[1], stand)
 		lidar_obstacle(mast, support[0])
 	for index in [1, 2, 4]:

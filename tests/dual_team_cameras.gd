@@ -66,6 +66,10 @@ func run() -> void:
 	assert(close(blue.central.parent_from_optical, mirror_y(yellow.central.parent_from_optical)))
 	assert(not close(blue.central.parent_from_optical, rotate_z180(yellow.central.parent_from_optical)))
 	# Lateral cameras: separate masts on opposite sides, related by a 180 degree ROTATION of the field (team frame).
+	# Cameras are assigned by colour (general rules G.3/G.4): world +Y is the yellow side, so the yellow team's
+	# mast cameras are on its own half and the blue team's on the other. parent_from_optical[1][3] is world y.
+	assert(float(yellow.central.parent_from_optical[1][3]) > 0.0 and float(blue.central.parent_from_optical[1][3]) < 0.0)
+	assert(float(yellow.lateral.parent_from_optical[1][3]) > 1.5 and float(blue.lateral.parent_from_optical[1][3]) < -1.5)
 	assert(close(blue.lateral.parent_from_optical, rotate_z180(yellow.lateral.parent_from_optical)))
 	assert(not close(blue.lateral.parent_from_optical, mirror_y(yellow.lateral.parent_from_optical)))
 	# On-board cameras: identical in their own robot frames.
