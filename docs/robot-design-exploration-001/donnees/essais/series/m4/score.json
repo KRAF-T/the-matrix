@@ -1,0 +1,48 @@
+{
+ "yellow": {
+  "stones_in_zones": 3,
+  "walls": 1,
+  "arrival": 10,
+  "zones": {
+   "wall_diag_back": {
+    "stones": 3,
+    "levels": [
+     0,
+     1,
+     2
+    ],
+    "wall": true,
+    "z": [
+     0.272,
+     0.163,
+     0.054
+    ]
+   }
+  },
+  "total": 18,
+  "t": 100.0
+ },
+ "blue": {
+  "stones_in_zones": 3,
+  "walls": 1,
+  "arrival": 10,
+  "zones": {
+   "wall_diag_back": {
+    "stones": 3,
+    "levels": [
+     0,
+     1,
+     2
+    ],
+    "wall": true,
+    "z": [
+     0.271,
+     0.163,
+     0.054
+    ]
+   }
+  },
+  "total": 18,
+  "t": 100.0
+ }
+}

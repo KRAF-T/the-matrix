@@ -1,0 +1,14 @@
+{"t":0.0,"kind":"start"}
+{"t":0.500000000000001,"previous":"INIT","state":"DEPARTURE","reason":"sensors fresh, gyro bias estimated","kind":"transition"}
+{"t":1.30833333333333,"previous":"DEPARTURE","state":"TARGET_SELECTION","reason":"backed out of the throne room","kind":"transition"}
+{"t":1.34166666666666,"state":"TARGET_SELECTION","start":[-0.0003106846288572434,1.0260135472772642],"goal":[0.37,0.46500000000000014,-2.4492935982947064e-16],"waypoints":[[0.37,0.46500000000000014]],"length":0.672209939958427,"kind":"route"}
+{"t":4.44166666666668,"detail":"track 0 at robot (0.26,-0.68)","state":"TARGET_SELECTION","type":"obstacle","kind":"hold_start"}
+{"t":12.5083333333333,"state":"TARGET_SELECTION","detail":"held 8.0s: track 0 at robot (0.25,-0.63)","type":"obstacle","kind":"failure"}
+{"t":12.5083333333333,"previous":"TARGET_SELECTION","state":"RETURN","reason":"obstacle: held 8.0s: track 0 at robot (0.25,-0.63)","kind":"transition"}
+{"t":12.5666666666666,"state":"RETURN","start":[0.2892773861963863,0.5915677040918803],"goal":[0.0,1.32,-1.5707963267948966],"waypoints":[[0.0,1.32]],"length":0.7837697467283282,"kind":"route"}
+{"t":13.3583333333332,"reason":"track","tracks":[{"id":0,"x":0.621256943328009,"y":0.05578992054788956,"r":0.07339297441311483,"n":9,"seen":129,"missed":0}],"kind":"replan"}
+{"t":13.3583333333332,"state":"RETURN","start":[0.25957856276383556,0.6809646762256141],"goal":[0.0,1.32,-1.5707963267948966],"waypoints":[[0.0,1.32]],"length":0.689744282526483,"kind":"route"}
+{"t":13.7583333333332,"reason":"clear","tracks":[],"kind":"replan"}
+{"t":13.7583333333332,"state":"RETURN","start":[0.23789936496850933,0.742892542638051],"goal":[0.0,1.32,-1.5707963267948966],"waypoints":[[0.0,1.32]],"length":0.6242188119523424,"kind":"route"}
+{"t":17.833333333333,"previous":"RETURN","state":"SAFE_STOP","reason":"arrived (estimated fully inside: True)","kind":"transition"}
+{"t":100.0,"kind":"match_ended"}

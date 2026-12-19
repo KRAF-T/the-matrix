@@ -1,0 +1,13 @@
+# Empreintes SHA-256 des sources externes, téléchargées et vérifiées le 2026-12-19 (HTTP 200 pour toutes les URL).
+# Format : sha256  nom_local  url
+66ade85619c1bee774293ddf8baf340ef759b282632aa091dd68939138f4b928  Eurobot2027_Rules_FR.pdf  https://www.eurobot.org/wp-content/uploads/2026/10/Eurobot2027_Rules_FR.pdf
+ca628664d9576e966748cfcc009eb1e16bae99d646aae32286ed62410500f8c8  Eurobot_General_Rules_SR_FR.pdf  https://www.eurobot.org/wp-content/uploads/2026/10/Eurobot_General_Rules_SR_FR.pdf
+2ed517d82cca936b9feacbbeadcc7bfdf83216ad2d296f292d3399026c1c7d67  LDROBOT_LD06_Datasheet.pdf  https://enacrobotique.github.io/doc/datasheets/LDROBOT_LD06_Datasheet.pdf
+451dd782aa50ee6480529adc52daf9a0300abbcc9bd098604764cd833dc65ba5  LDROBOT_STL-19P_Datasheet_v1.0.pdf  https://files.waveshare.com/wiki/D500-LiDAR-Kit/LDROBOT_STL-19P_Datasheet_EN_v1.0(1).pdf
+d080033ececa32866ed9361ae04f6d25d8dbdcd478cd2961be0360b241249718  Benewake_TF-Luna_Datasheet_A05.pdf  https://en.benewake.com/uploadfiles/2025/04/20250430174501874.pdf
+d43cea54c971c519f4ce6db5409516508871dc2343b5f4fa2b1aafcb6ae9a4c0  Benewake_TF-Luna_User_Manual.pdf  https://en.benewake.com/uploadfiles/2024/08/20240814105818242.pdf
+55afcdae9cbb8403b016fd446e38768aec067a5442730c02196e1f0d2a1f06a1  Benewake_TFmini-S_Datasheet_A01.pdf  https://en.benewake.com/uploadfiles/2024/04/20240426140025367.pdf
+7d3868904d48ff20f2e83212bb65adac7a7618187a342c616ffb7d14a71b9988  Benewake_TFmini-Plus_Datasheet_A07.pdf  https://en.benewake.com/uploadfiles/2024/04/20240426135842086.pdf
+34999dcf5ea4483065c4245e6908e6529b46e31f26f1f40e124d3a453d65d6af  ST_VL53L5CX_DS13754.pdf  https://www.st.com/resource/en/datasheet/vl53l5cx.pdf
+a24f8bbc282bf04e28aa285b80fc165517f70704457a1b9546e8a18adfb3f844  ST_VL53L8CX_DS14161.pdf  https://www.st.com/resource/en/datasheet/vl53l8cx.pdf
+b7f4174afaff82a82b5af68746e2df6f946a0de6733608e376b320a8cee6034a  ST_VL53L1X_DS12385.pdf  https://www.st.com/resource/en/datasheet/vl53l1x.pdf

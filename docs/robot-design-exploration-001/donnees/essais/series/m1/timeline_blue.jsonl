@@ -1,0 +1,59 @@
+{"t":0.0,"kind":"start"}
+{"t":0.508333333333334,"previous":"INIT","state":"DEPARTURE","reason":"sensors fresh, gyro bias estimated","kind":"transition"}
+{"t":1.33333333333333,"previous":"DEPARTURE","state":"TARGET_SELECTION","reason":"backed out of the throne room","kind":"transition"}
+{"t":1.36666666666666,"state":"TARGET_SELECTION","start":[-0.0003293791195100135,1.0283903228389215],"goal":[0.37,0.46500000000000014,-2.4492935982947064e-16],"waypoints":[[0.37,0.46500000000000014]],"length":0.6742050911314642,"kind":"route"}
+{"t":6.3250000000001,"quarry":"q_-0.465_back","observations":366,"columns":[{"x":0.9200208374786539,"y":0.4589796541198304,"top_level":3,"n":366}],"kind":"selection"}
+{"t":6.36666666666677,"quarry":"q_-0.465_back","observations":405,"columns":[{"x":0.920007065260103,"y":0.4590192666252386,"top_level":3,"n":405}],"kind":"selection"}
+{"t":6.40000000000011,"quarry":"q_-0.465_back","observations":447,"columns":[{"x":0.9199907859703115,"y":0.459061034078916,"top_level":3,"n":447}],"kind":"selection"}
+{"t":6.43333333333344,"quarry":"q_-0.465_back","observations":495,"columns":[{"x":0.9199725546109884,"y":0.45910816972528196,"top_level":3,"n":495}],"kind":"selection"}
+{"t":6.47500000000011,"quarry":"q_-0.465_back","observations":546,"columns":[{"x":0.919955146621474,"y":0.45915268267759307,"top_level":3,"n":546}],"kind":"selection"}
+{"t":6.50833333333345,"quarry":"q_-0.465_back","observations":600,"columns":[{"x":0.9199386131623093,"y":0.45919457402854863,"top_level":3,"n":600}],"kind":"selection"}
+{"t":6.55000000000012,"quarry":"q_-0.465_back","observations":657,"columns":[{"x":0.9199235566599593,"y":0.45923340589918676,"top_level":3,"n":657}],"kind":"selection"}
+{"t":6.60000000000012,"quarry":"q_-0.465_back","observations":717,"columns":[{"x":0.9199087267311262,"y":0.45927143426393635,"top_level":3,"n":717}],"kind":"selection"}
+{"t":6.66666666666679,"quarry":"q_-0.465_back","observations":783,"columns":[{"x":0.9198950908131424,"y":0.4593200498606889,"top_level":3,"n":783}],"kind":"selection"}
+{"t":6.75000000000013,"quarry":"q_-0.465_back","observations":858,"columns":[{"x":0.9198837378301554,"y":0.45939709052037936,"top_level":3,"n":858}],"kind":"selection"}
+{"t":6.82500000000013,"quarry":"q_-0.465_back","observations":939,"columns":[{"x":0.9198738835672092,"y":0.45948426180358315,"top_level":3,"n":939}],"kind":"selection"}
+{"t":6.90000000000013,"quarry":"q_-0.465_back","observations":1026,"columns":[{"x":0.9198661084311728,"y":0.45957547447202934,"top_level":3,"n":1026}],"kind":"selection"}
+{"t":7.01666666666681,"quarry":"q_-0.465_back","observations":1125,"columns":[{"x":0.9198591601481763,"y":0.4596879812156205,"top_level":3,"n":1125}],"kind":"selection"}
+{"t":7.14166666666681,"quarry":"q_-0.465_back","observations":1236,"columns":[{"x":0.9198527657708931,"y":0.45981105952503293,"top_level":3,"n":1236}],"kind":"selection"}
+{"t":9.03333333333346,"quarry":"q_-0.465_back","observations":384,"columns":[{"x":0.9176273309340228,"y":0.45806664986749746,"top_level":3,"n":384}],"kind":"selection"}
+{"t":9.03333333333346,"quarry":"q_-0.465_back","center":[0.9180756482003017,0.45936935839629056,0.27196650643062364],"level":3,"long_axis_yaw":-1.52970671610568,"normal":[-0.9991559471118077,-0.041077893703386555],"observations":128,"kind":"target"}
+{"t":9.03333333333346,"previous":"TARGET_SELECTION","state":"APPROACH","reason":"top stone level 3 at (0.918,0.459)","kind":"transition"}
+{"t":10.4583333333334,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":14.7666666666665,"goal":[0.6723707406526119,0.4683428398051215,-2.4489211658592117e-05],"kind":"final_approach"}
+{"t":18.9166666666662,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":19.0333333333329,"success":true,"detail":"pierre saisie","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":19.0333333333329,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":19.1333333333329,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":26.0999999999992,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_diag_back level 1","kind":"transition"}
+{"t":29.7333333333323,"job":0,"level":1,"x":0.4275831783882296,"y":0.8187191964664304,"zone":"wall_diag_back","in_zone":true,"fully_in_zone":true,"placed_at":29.7333333333323,"kind":"release"}
+{"t":32.0333333333322,"job":1,"projected_drop":50.0333333333322,"ok":true,"kind":"time_guard"}
+{"t":32.0333333333322,"quarry":"q_-0.465_back","center":[0.9223707405776468,0.46833671750220746,0.165],"level":2,"long_axis_yaw":-1.5707963267948966,"normal":[-0.9999996885569326,0.0007892312956534909],"observations":0,"prior":true,"kind":"target"}
+{"t":32.0333333333322,"previous":"RELEASE","state":"APPROACH","reason":"follow-up stone, level 2, from the map","kind":"transition"}
+{"t":38.7999999999984,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":44.3666666666648,"goal":[0.6668097124849511,0.46742219694338794,0.00010039735370004008],"kind":"final_approach"}
+{"t":48.3583333333312,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":48.4499999999979,"success":true,"detail":"pierre saisie","holding":true,"attempt":1,"kind":"grasp_result"}
+{"t":48.4499999999979,"previous":"GRASP","state":"LIFT","reason":"grasp confirmed by actuator feedback","kind":"transition"}
+{"t":49.6583333333312,"previous":"LIFT","state":"TRANSPORT","reason":"stone lifted","kind":"transition"}
+{"t":56.3666666666641,"previous":"TRANSPORT","state":"RELEASE","reason":"at drop pose for wall_diag_back level 2","kind":"transition"}
+{"t":58.8999999999973,"job":1,"level":2,"x":0.4278007637006679,"y":0.8213978665024012,"zone":"wall_diag_back","in_zone":true,"fully_in_zone":true,"placed_at":58.8999999999973,"kind":"release"}
+{"t":60.1166666666639,"job":2,"projected_drop":78.1166666666639,"ok":true,"kind":"time_guard"}
+{"t":60.1166666666639,"quarry":"q_-0.465_back","center":[0.9168097112249975,0.4674472962817708,0.055],"level":1,"long_axis_yaw":-1.5707963267948966,"normal":[-0.9999943142923036,-0.0033721481381838647],"observations":0,"prior":true,"kind":"target"}
+{"t":60.1166666666639,"previous":"RELEASE","state":"APPROACH","reason":"follow-up stone, level 1, from the map","kind":"transition"}
+{"t":67.1416666666662,"previous":"APPROACH","state":"ALIGNMENT","reason":"reached alignment standoff","kind":"transition"}
+{"t":67.7333333333333,"goal":[0.6668097124851569,0.46742219489272285,0.00010040555636043128],"kind":"final_approach"}
+{"t":72.2333333333369,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":72.3083333333369,"shift":0.003,"detail":"mors bloqu\u00e9s","kind":"grasp_nudge"}
+{"t":73.5666666666713,"shift":-0.006,"detail":"mors bloqu\u00e9s","kind":"grasp_nudge"}
+{"t":75.4000000000061,"success":false,"detail":"aucune pierre align\u00e9e","holding":false,"attempt":1,"kind":"grasp_result"}
+{"t":75.4000000000061,"previous":"GRASP","state":"ALIGNMENT","reason":"grasp retry (aucune pierre align\u00e9e)","kind":"transition"}
+{"t":82.7166666666786,"goal":[0.6717210435654554,0.47208373935800246,-0.00010059025117984278],"kind":"final_approach"}
+{"t":88.316666666683,"previous":"ALIGNMENT","state":"GRASP","reason":"final approach complete","kind":"transition"}
+{"t":88.4000000000164,"success":false,"detail":"mors bloqu\u00e9s","holding":false,"attempt":2,"kind":"grasp_result"}
+{"t":88.4000000000164,"previous":"GRASP","state":"ALIGNMENT","reason":"grasp retry (mors bloqu\u00e9s)","kind":"transition"}
+{"t":90.008333333351,"state":"ALIGNMENT","detail":"return deadline reached before task completion","type":"time","kind":"failure"}
+{"t":90.008333333351,"previous":"ALIGNMENT","state":"RETURN","reason":"time: return deadline reached before task completion","kind":"transition"}
+{"t":90.0333333333511,"state":"RETURN","start":[0.6006769247904339,0.47152886680815725],"goal":[0.0,1.32,-1.5707963267948966],"waypoints":[[0.3200000000000012,0.4400000000000017],[0.30000000000000115,0.4400000000000017],[0.20000000000000107,0.5000000000000018],[0.120000000000001,0.5800000000000018],[0.08000000000000096,0.6200000000000019],[0.040000000000000924,0.720000000000002],[0.0,1.32]],"length":1.2978020329655928,"kind":"route"}
+{"t":98.0000000000241,"previous":"RETURN","state":"SAFE_STOP","reason":"match end guard","kind":"transition"}
+{"t":100.0,"kind":"match_ended"}
