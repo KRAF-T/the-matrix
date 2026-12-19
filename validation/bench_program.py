@@ -10,6 +10,7 @@ import collections
 import json
 import os
 import pathlib
+import signal
 import time
 
 from match_sdk import MatchRobot
@@ -29,6 +30,7 @@ def main():
     robot.wait_started(timeout=120)
     cache = robot.start_sensors()
     offset, offset_error = robot.clock_offset()
+    cache.set_clock_offset(offset)
     max_age = collections.defaultdict(float)
     gaps = collections.Counter()
     last_seq = {}
@@ -40,6 +42,28 @@ def main():
     clock_checks = []
     phase_t = 0.0
     result = {'team': args.team, 'left_early': False, 'clock_offset_error_ms': round(1000 * offset_error, 2)}
+    last_write = time.monotonic()
+    first_status = status
+
+    def write(final_status, error):
+        result['final_status'] = None if final_status is None else {'time_s': final_status.time_s, 'ended': final_status.ended, 'end_reason': final_status.end_reason}
+        result['error'] = error
+        result['rates_hz'] = {sid: round(cache.count(sid) / max(1e-9, (final_status.time_s - sim0)), 2) for sid in cache.ids()} if final_status else {}
+        result['window_rates_hz'] = {sid: round(cache.rate_hz(sid), 2) for sid in cache.ids()}
+        result['counts'] = {sid: cache.count(sid) for sid in cache.ids()}
+        result['sequence_gaps'] = {sid: cache.dropped(sid) for sid in cache.ids()}
+        result['max_age_s'] = {k: round(v, 3) for k, v in max_age.items()}
+        result['latency_wall_ms'] = {sid: {'mean': round(1000 * m, 1), 'max': round(1000 * w, 1), 'n': n}
+                                     for sid in cache.ids() for (m, w, n) in [cache.latency_s(sid) or (0, 0, 0)] if n}
+        result['camera_dropped_packets'] = robot.source.dropped_packets if hasattr(robot, 'source') else None
+        result['wall_s'] = time.monotonic() - wall0
+        result['sim_s'] = (final_status.time_s - sim0) if final_status else None
+        (out / f'{args.team}.json').write_text(json.dumps(result, indent=1))
+
+    def on_term(*_):
+        write(status, 'terminated by supervisor')
+        os._exit(0)
+    signal.signal(signal.SIGTERM, on_term)
     try:
         while True:
             status = robot.status()
@@ -54,25 +78,23 @@ def main():
                 age = cache.age_s(sid)
                 if age is not None:
                     max_age[sid] = max(max_age[sid], age)
-                s = cache.latest(sid)
-                seq = s.metadata.sequence
-                if seen_seq.get(sid) != seq:
-                    if sid in last_seq and seq != last_seq[sid] + 1:
-                        gaps[sid] += seq - last_seq[sid] - 1
-                    last_seq[sid] = seq
-                    seen_seq[sid] = seq
-                    mono = s.metadata.acquisition_monotonic_us
-                    if mono:
-                        latency[sid].append(time.monotonic() - (mono / 1e6 + offset))   # acquisition -> observed by this loop
+            if time.monotonic() - last_write > 5:
+                write(status, None)
+                last_write = time.monotonic()
             if not args.no_drive:
                 t = status.time_s
-                robot.drive(forward=-0.3 if int(t / 4) % 2 == 0 else 0.3, turn=0.0)
+                try:
+                    robot.drive(forward=-0.3 if int(t / 4) % 2 == 0 else 0.3, turn=0.0)
+                except RuntimeError:
+                    if not robot.status().ended:
+                        raise
+                    status = robot.status()
+                    break
             time.sleep(0.05)
-        result['final_status'] = {'time_s': status.time_s, 'ended': status.ended, 'end_reason': status.end_reason}
         if status.ended:
-            time.sleep(0.5)
+            time.sleep(0.3)
             enc = cache.latest('wheel_encoders')
-            time.sleep(0.5)
+            time.sleep(0.4)
             enc2 = cache.latest('wheel_encoders')
             result['encoders_after_end_delta_ticks'] = None if enc is None or enc2 is None else [b - a for a, b in zip(enc.cumulative_ticks, enc2.cumulative_ticks)]
             try:
@@ -80,17 +102,11 @@ def main():
                 result['drive_after_end'] = 'accepted'
             except RuntimeError as exc:
                 result['drive_after_end'] = 'refused: ' + str(exc)
+    except Exception as exc:
+        result['exception'] = repr(exc)
+        raise
     finally:
-        result['rates_hz'] = {sid: round(cache.rate_hz(sid), 2) for sid in cache.ids()}
-        result['counts'] = {sid: cache.count(sid) for sid in cache.ids()}
-        result['sequence_gaps'] = dict(gaps)
-        result['max_age_s'] = {k: round(v, 3) for k, v in max_age.items()}
-        result['latency_wall_ms'] = {k: {'mean': round(1000 * sum(v) / len(v), 1), 'max': round(1000 * max(v), 1), 'n': len(v)}
-                                     for k, v in latency.items() if v}
-        result['camera_dropped_packets'] = robot.source.dropped_packets
-        result['wall_s'] = time.monotonic() - wall0
-        result['sim_s'] = status.time_s - sim0
-        (out / f'{args.team}.json').write_text(json.dumps(result, indent=1))
+        write(status, result.get('exception'))
         try:
             robot.stop()
         except Exception:

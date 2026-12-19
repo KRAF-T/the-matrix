@@ -1,0 +1,86 @@
+{
+ "team": "blue",
+ "left_early": false,
+ "clock_offset_error_ms": 4.52,
+ "final_status": {
+  "time_s": 99.9916666666923,
+  "ended": false,
+  "end_reason": ""
+ },
+ "error": "terminated by supervisor",
+ "rates_hz": {
+  "wheel_encoders": 100.5,
+  "imu": 100.5,
+  "lateral": 7.77,
+  "robot": 7.77,
+  "lidar": 10.05,
+  "central": 7.75
+ },
+ "window_rates_hz": {
+  "wheel_encoders": 100.54,
+  "imu": 100.54,
+  "lateral": 7.88,
+  "robot": 7.88,
+  "lidar": 10.0,
+  "central": 7.75
+ },
+ "counts": {
+  "wheel_encoders": 10000,
+  "imu": 10000,
+  "lateral": 773,
+  "robot": 773,
+  "lidar": 1000,
+  "central": 771
+ },
+ "sequence_gaps": {
+  "wheel_encoders": 0,
+  "imu": 0,
+  "lateral": 2227,
+  "robot": 2227,
+  "lidar": 0,
+  "central": 229
+ },
+ "max_age_s": {
+  "wheel_encoders": 0.0,
+  "imu": 0.0,
+  "lateral": 0.092,
+  "robot": 0.092,
+  "lidar": 0.092,
+  "central": 0.092
+ },
+ "latency_wall_ms": {
+  "wheel_encoders": {
+   "mean": 131.3,
+   "max": 321.0,
+   "n": 9971
+  },
+  "imu": {
+   "mean": 131.3,
+   "max": 321.0,
+   "n": 9971
+  },
+  "lateral": {
+   "mean": 132.8,
+   "max": 181.9,
+   "n": 770
+  },
+  "robot": {
+   "mean": 132.8,
+   "max": 181.9,
+   "n": 770
+  },
+  "lidar": {
+   "mean": 182.2,
+   "max": 321.0,
+   "n": 998
+  },
+  "central": {
+   "mean": 147.9,
+   "max": 191.4,
+   "n": 769
+  }
+ },
+ "camera_dropped_packets": 0,
+ "wall_s": 176.67477337503806,
+ "sim_s": 99.50000000002564
+}

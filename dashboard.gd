@@ -87,6 +87,13 @@ func _ready() -> void:
 		if argument.begins_with("--dashboard-capture="):
 			capture_dir = argument.trim_prefix("--dashboard-capture=")
 			DirAccess.make_dir_recursive_absolute(capture_dir)
+		elif argument.begins_with("--dashboard-capture-every="):
+			var every := maxf(1.0, float(argument.trim_prefix("--dashboard-capture-every=")))
+			capture_times = []
+			var stamp_s := 0.0
+			while stamp_s <= 100.0:
+				capture_times.append(stamp_s)
+				stamp_s += every
 	wall_prev = Time.get_ticks_msec() / 1000.0
 	sim_prev = arena.simulation_time
 

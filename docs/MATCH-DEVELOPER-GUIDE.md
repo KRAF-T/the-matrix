@@ -255,7 +255,7 @@ programs and never alter it. Details and the scoring audit: [dashboard.md](dashb
 * **Starter** `examples/match_starter/main.py`: waits for the start, reads every sensor, tests backward, forward,
   lateral and rotation moves against encoder/gyro expectations, drives each motor alone, cycles the gripper,
   handles time and stops. It prints PASS/FAIL per interface and exits nonzero on failure. Verified for both
-  teams: 11/11 checks (see the validation report).
+  teams: 11/11 checks (see the [validation report](validation/REPORT.md)).
 * **Reference autonomous match** `examples/reference_match/main.py` (`autonomy/`): odometry + gyro + LiDAR
   landmarks estimator, ArUco camera processing, LiDAR obstacle tracking, motion control, a state machine
   (departure, target selection, alignment, grasp, lift, transport, release, return, safe stop) and one stone

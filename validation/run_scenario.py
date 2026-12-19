@@ -5,6 +5,7 @@ Writes DIR/NAME/{supervisor.log, perf.jsonl (Godot), procs.jsonl (ps samples), s
 """
 import argparse
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -19,8 +20,8 @@ def sample_processes(stop, path):
             rows = []
             for line in ps:
                 parts = line.split(None, 4)
-                if len(parts) == 5 and ('godot' in parts[4].lower() or 'examples.' in parts[4] or 'validation.bench' in parts[4] or 'autonomy.program' in parts[4]) and 'ps -axo' not in parts[4]:
-                    kind = 'godot' if 'godot' in parts[4].lower() else 'program'
+                if len(parts) == 5 and ('--sensor-foundations' in parts[4] or 'examples.' in parts[4] or 'validation.bench' in parts[4] or 'autonomy.program' in parts[4]) and 'ps -axo' not in parts[4]:
+                    kind = 'godot' if '--sensor-foundations' in parts[4] else 'program'
                     rows.append({'pid': int(parts[0]), 'kind': kind, 'cpu': float(parts[2]), 'rss_mb': int(parts[3]) / 1024})
             f.write(json.dumps({'t': time.time(), 'procs': rows}) + '\n')
             f.flush()
@@ -43,11 +44,17 @@ def main():
     stop = threading.Event()
     sampler = threading.Thread(target=sample_processes, args=(stop, out / 'procs.jsonl'), daemon=True)
     sampler.start()
+    def machine_state():
+        ps = subprocess.run(['ps', '-axo', 'pcpu=,command='], capture_output=True, text=True).stdout.splitlines()
+        foreign = sum(float(l.split(None, 1)[0]) for l in ps if 'godot' in l.lower() and '--sensor-foundations' not in l and 'ps -axo' not in l)
+        return {'loadavg': os.getloadavg(), 'foreign_godot_cpu_pct': round(foreign, 1), 'total_cpu_pct': round(sum(float(l.split(None, 1)[0]) for l in ps if l.strip()), 1)}
+    before = machine_state()
     t0 = time.time()
     with open(out / 'supervisor.log', 'w') as log:
         proc = subprocess.run([sys.executable, 'match_supervisor.py', str(cfg_path)], stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout)
     stop.set()
     sampler.join()
+    (out / 'machine.json').write_text(json.dumps({'before': before, 'after': machine_state(), 'cpus': os.cpu_count()}))
     print(args.name, 'exit', proc.returncode, 'wall', round(time.time() - t0, 1))
     return proc.returncode
 

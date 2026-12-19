@@ -9,6 +9,7 @@ match clock keeps running (use ``MatchRobot.status().time_s`` for the clock).
 """
 import collections
 import threading
+import time
 
 from sensor_foundations.contracts import CameraFrame, ImuSample, LidarScan, WheelEncoderSample
 
@@ -27,6 +28,10 @@ class SensorCache:
         self._times = collections.defaultdict(lambda: collections.deque(maxlen=HISTORY))
         self._counts = collections.Counter()
         self._newest = 0.0
+        self._last_sequence = {}
+        self._dropped = collections.Counter()
+        self._latency = {}
+        self._offset_s = None
         self.error = None
         self._stream = robot.sensor_stream()
         self._thread = threading.Thread(target=self._run, daemon=True, name='match-sensor-cache')
@@ -37,7 +42,18 @@ class SensorCache:
             for sample in self._stream.measurements():
                 key = sample.metadata.sensor_id
                 t = sample.metadata.acquisition_time_s
+                received = time.monotonic()
+                sequence = sample.metadata.sequence
                 with self._lock:
+                    previous = self._last_sequence.get(key)
+                    if previous is not None and sequence > previous + 1:
+                        self._dropped[key] += sequence - previous - 1
+                    self._last_sequence[key] = sequence
+                    mono_us = sample.metadata.acquisition_monotonic_us
+                    if self._offset_s is not None and mono_us:
+                        delay = received - (mono_us / 1e6 + self._offset_s)
+                        n, total, worst = self._latency.get(key, (0, 0.0, 0.0))
+                        self._latency[key] = (n + 1, total + delay, max(worst, delay))
                     self._latest[key] = sample
                     self._times[key].append(t)
                     self._counts[key] += 1
@@ -72,6 +88,22 @@ class SensorCache:
             if not times or len(times) < 2 or times[-1] <= times[0]:
                 return 0.0
             return (len(times) - 1) / (times[-1] - times[0])
+
+    def dropped(self, sensor_id):
+        """Samples missing from the stream (sequence gaps seen by the consumer thread, which reads every delivered sample)."""
+        with self._lock:
+            return self._dropped[sensor_id]
+
+    def set_clock_offset(self, offset_s):
+        """Enable delivery-latency statistics, from ``MatchRobot.clock_offset()[0]``."""
+        with self._lock:
+            self._offset_s = offset_s
+
+    def latency_s(self, sensor_id):
+        """``(mean, max, n)`` wall seconds from acquisition to reception by this process; ``None`` without offset."""
+        with self._lock:
+            entry = self._latency.get(sensor_id)
+            return None if entry is None else (entry[1] / entry[0], entry[2], entry[0])
 
     def count(self, sensor_id):
         with self._lock:
