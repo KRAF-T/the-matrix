@@ -117,7 +117,7 @@ Les pertes de m1 jaune sont probablement corrigées par `363d159`, mais ce n'est
 | Sélection de cible (trajet + observation) | 5,3 | — | |
 | Approche | 15,2 | 5,1 | très régulier |
 | **Alignement** | **24,7** (18,3–37,6) | **8,2** | poste le plus long et le plus variable : tolérance latérale de 2,5 mm |
-| Prise (dont reprises) | 2,9 (0,3–6,3) | 1,0 | 4 reprises sur 31 prises |
+| Prise (dont reprises) | 2,9 (0,3–6,3) | 1,0 | 4 échecs sur 33 tentatives de prise |
 | Levage | 3,4 | 1,1 | |
 | **Transport** | **19,1** | **6,4** | pour 0,19 m de distance : recul de 0,40 m, rotation de 135° en un point dégagé, approche de dépose |
 | Dépose | 12,4 | 4,1 | dont attente fixe de 1,3 s à l'ouverture et descente |

@@ -31,8 +31,20 @@ def load_run_config(path):
 
 def strategy_factory_from(run_cfg):
     """Strategy factory selected by the run configuration (``"strategy_class": "full"`` + optional ``"plan"``)."""
-    if run_cfg.get("strategy_class") != "full":
+    strategy_class = run_cfg.get("strategy_class")
+    if strategy_class not in ("full", "stack_experimental", "stack_staged_experimental", "stack_staged_v2_experimental"):
         return None
     from .full_match import FullMatchStrategy, PlanConfig
+    if strategy_class == "stack_staged_v2_experimental":
+        from hardware_lab.stack_staged_v2_strategy import StagedStackV2Strategy
+        selected = StagedStackV2Strategy
+    elif strategy_class == "stack_staged_experimental":
+        from hardware_lab.stack_staged_strategy import StagedStackStrategy
+        selected = StagedStackStrategy
+    elif strategy_class == "stack_experimental":
+        from hardware_lab.stack_strategy import StackStrategy
+        selected = StackStrategy
+    else:
+        selected = FullMatchStrategy
     plan = _dataclass_from(PlanConfig, run_cfg.get("plan"))
-    return lambda strategy_config, log: FullMatchStrategy(strategy_config, log, plan)
+    return lambda strategy_config, log: selected(strategy_config, log, plan)
