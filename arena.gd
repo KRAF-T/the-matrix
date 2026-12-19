@@ -471,14 +471,21 @@ func _ready() -> void:
 			sensor_scheduler.configure("camera_" + camera_id, frequency, bool(entry.get("enabled", true)))
 		other_camera_settings = camera_settings_by_id.duplicate(true)
 		central_camera_owner = str(settings.get("central_camera_owner", "none"))
-		if central_camera_owner not in ["none", "yellow", "blue", "both"]:
+		# "per_team" : chaque équipe a sa propre caméra "central" (jaune : mât central, bleue : seconde caméra du mât,
+		# identifiant interne central_blue). Aucune acquisition partagée.
+		if central_camera_owner not in ["none", "yellow", "blue", "both", "per_team"]:
 			push_error("Invalid central camera owner")
 			get_tree().quit(1)
 			return
-		if central_camera_owner == "blue":
+		if central_camera_owner in ["blue", "per_team"]:
 			other_sensor_scheduler.configure("camera_central", int(camera_settings_by_id.central.hz), bool(camera_settings_by_id.central.get("enabled", true)))
 		var blue_cameras: Dictionary = settings.get("blue_cameras", {})
-		for camera_id in ["lateral", "robot"]:
+		var blue_camera_ids := ["lateral", "robot"]
+		if central_camera_owner == "per_team":
+			blue_camera_ids.push_front("central")
+			# La caméra bleue "central" est rendue par la caméra du mât central_blue : son calibration_id le dit.
+			other_camera_settings["central"]["calibration_label"] = "central_blue"
+		for camera_id in blue_camera_ids:
 			var blue_camera: Dictionary = blue_cameras.get(camera_id, {})
 			var blue_profile_name := str(blue_camera.get("profile", ""))
 			if not blue_profile_name.is_empty():
@@ -585,6 +592,8 @@ func _ready() -> void:
 	if sensor_mode:
 		for i in range(1, 5):
 			cameras[i].fov = float(camera_settings_by_id[CAMERA_IDS[i]].fov_deg)
+		if dual_robot and central_camera_owner == "per_team":
+			cameras[4].fov = float(other_camera_settings["central"].fov_deg)
 	if camera_evaluation_enabled:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--camera-benchmark-occlusion="):
@@ -711,7 +720,7 @@ func _ready() -> void:
 					push_error("Lossless nonvisual profile requires all cameras disabled")
 					get_tree().quit(1)
 					return
-			for id in ["camera_lateral", "camera_robot"]:
+			for id in ["camera_lateral", "camera_robot"] + (["camera_central"] if central_camera_owner == "per_team" else []):
 				if other_sensor_scheduler.sensors[id].enabled:
 					push_error("Lossless nonvisual profile requires both robots' cameras disabled")
 					get_tree().quit(1)
@@ -752,7 +761,7 @@ func _ready() -> void:
 		add_child(stream)
 		var stream_cameras := cameras.slice(2, 4) if dual_robot else cameras.slice(1, 5 if sensor_mode else 4)
 		var stream_camera_ids := ["lateral", "robot"] if dual_robot else CAMERA_IDS.slice(1, 5 if sensor_mode else 4)
-		if dual_robot and central_camera_owner in ["yellow", "both"]:
+		if dual_robot and central_camera_owner in ["yellow", "both", "per_team"]:
 			stream_cameras.push_front(cameras[1])
 			stream_camera_ids.push_front("central")
 		var error := stream.start(stream_port, get_world_3d(), stream_cameras,
@@ -772,6 +781,10 @@ func _ready() -> void:
 			var blue_ids := ["lateral", "robot"]
 			if central_camera_owner == "blue":
 				blue_cameras.push_front(cameras[1])
+				blue_ids.push_front("central")
+			elif central_camera_owner == "per_team":
+				# Caméra du mât bleu (central_blue) servie sous l'identifiant SDK "central" au seul programme bleu.
+				blue_cameras.push_front(cameras[4])
 				blue_ids.push_front("central")
 			var other_stream_error := other_stream.start(stream_port + 3, get_world_3d(), blue_cameras, set_stream_time, false, Callable(), get_match_time, true, blue_ids, sensor_session_id + "-blue", camera_resolution, other_camera_settings, Callable(), sensor_session_id, "blue", blue_controller_token)
 			if other_stream_error != OK:
@@ -1094,9 +1107,13 @@ func sensor_calibrations(second := false) -> Dictionary:
 		var camera: Camera3D = cameras[i]
 		var id: String = CAMERA_IDS[i]
 		var settings := camera_settings_by_id
+		var label := id
 		if second and dual_robot:
 			if id == "lateral": camera = other_lateral_camera
 			if id == "robot": camera = other_camera
+			if id == "central" and central_camera_owner == "per_team":
+				camera = cameras[4]
+				label = str(other_camera_settings.central.get("calibration_label", "central_blue"))
 			settings = other_camera_settings
 		var dimensions: Array = settings.get(id, {}).get("resolution_px", [camera_resolution.x, camera_resolution.y])
 		var width: int = int(dimensions[0])
@@ -1116,7 +1133,7 @@ func sensor_calibrations(second := false) -> Dictionary:
 		var sy := float(height) / float(rect[3])
 		var effects: Dictionary = settings.get(id, {}).get("effects", {})
 		var coefficients: Array = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0]) if bool(effects.get("enabled", false)) else []
-		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [id, width, height, settings.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
+		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [label, width, height, settings.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
 			"intrinsic_matrix": [[focal * sx, 0, (float(ref[0]) / 2.0 - float(rect[0])) * sx], [0, focal * sy, (float(ref[1]) / 2.0 - float(rect[1])) * sy], [0, 0, 1]],
 			"distortion_model": "brown_conrady" if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else "none", "distortion_coefficients": coefficients if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else [], "parent_frame": parent,
 			"parent_from_optical": [[rotation.x.x, rotation.y.x, rotation.z.x, translation.x],
@@ -1320,7 +1337,12 @@ func observation_barrier() -> Dictionary:
 				var state: Dictionary = pair[1].sensors["camera_" + id]
 				if state.enabled:
 					expected.append({"owner": pair[0], "sensor": id, "count": int(state.sequence)})
-		if central_camera_owner != "none":
+		if central_camera_owner == "per_team":
+			for pair in [["yellow", sensor_scheduler], ["blue", other_sensor_scheduler]]:
+				var team_central: Dictionary = pair[1].sensors.camera_central
+				if team_central.enabled:
+					expected.append({"owner": pair[0], "sensor": "central", "count": int(team_central.sequence)})
+		elif central_camera_owner != "none":
 			var central_scheduler = other_sensor_scheduler if central_camera_owner == "blue" else sensor_scheduler
 			var central_state: Dictionary = central_scheduler.sensors.camera_central
 			if central_state.enabled:
@@ -1798,10 +1820,11 @@ func _physics_process(delta: float) -> void:
 				pair[1].append(delivered)
 				observe(pair[2], "measurement", delivered)
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
-		if dual_robot and central_camera_owner not in ["yellow", "both"]:
+		if dual_robot and central_camera_owner not in ["yellow", "both", "per_team"]:
 			camera_samples.erase("central")
 		if dual_robot:
-			# La caméra centrale bleue n'est pas diffusée en mode dual-robot : la caméra centrale partagée y est gérée par central_camera_owner.
+			# En dual-robot, central_blue n'est jamais servie sous son nom interne : en mode per_team elle l'est au programme
+			# bleu sous l'identifiant "central" (ordonnanceur bleu), sinon la caméra partagée suit central_camera_owner.
 			camera_samples.erase("central_blue")
 		if observe_lossless_cameras:
 			observation_camera_pending = int(not camera_samples.is_empty()) + int(not other_camera_samples.is_empty())

@@ -280,7 +280,7 @@ func handle(line: String) -> void:
 			var camera_settings: Dictionary = arena.other_camera_settings if second_robot else arena.camera_settings_by_id
 			response["calibrations"] = {}
 			var permitted := ["robot", "lateral"]
-			if arena.central_camera_owner == "both" or arena.central_camera_owner == ("blue" if second_robot else "yellow"):
+			if arena.central_camera_owner in ["both", "per_team"] or arena.central_camera_owner == ("blue" if second_robot else "yellow"):
 				permitted.append("central")
 			for id in permitted:
 				if bool(camera_settings[id].get("enabled", true)):

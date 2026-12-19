@@ -121,7 +121,13 @@ func _process(_delta: float) -> void:
 						calibrations.yellow[id] = yellow_cal[id]
 					if arena.other_sensor_scheduler.sensors["camera_" + id].enabled:
 						calibrations.blue[id] = blue_cal[id]
-				if arena.central_camera_owner != "none":
+				if arena.central_camera_owner == "per_team":
+					# Une caméra "central" privée par équipe ; le bleu est rendu par la caméra du mât central_blue.
+					if arena.sensor_scheduler.sensors.camera_central.enabled:
+						calibrations.yellow["central"] = yellow_cal.central
+					if arena.other_sensor_scheduler.sensors.camera_central.enabled:
+						calibrations.blue["central"] = blue_cal.central
+				elif arena.central_camera_owner != "none":
 					var central_scheduler = arena.other_sensor_scheduler if arena.central_camera_owner == "blue" else arena.sensor_scheduler
 					if central_scheduler.sensors.camera_central.enabled:
 						if arena.central_camera_owner == "both":

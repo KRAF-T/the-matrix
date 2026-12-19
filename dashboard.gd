@@ -120,6 +120,12 @@ func on_measurement(owner_id: String, sample: Dictionary) -> void:
 		_update_encoder_rates(data, sample, time)
 
 
+## True when each team owns a private "central" camera (central_camera_owner = "per_team"): the central camera is
+## then an ordinary camera of the team panel, with its own captured/delivered counters, not a shared one.
+func per_team_central() -> bool:
+	return arena.central_camera_owner == "per_team"
+
+
 func _stats(container: Dictionary, camera_id: String) -> Dictionary:
 	if not container.has(camera_id):
 		container[camera_id] = {"captured": 0, "delivered": 0, "captured_seq": -1, "last_seq": -1, "last_time": 0.0, "times": []}
@@ -130,7 +136,7 @@ func _stats(container: Dictionary, camera_id: String) -> Dictionary:
 func on_camera(owner_id: String, camera_id: String, descriptor: Dictionary, output: SubViewport) -> void:
 	var entry := {"output": output, "size": output.size, "seq": descriptor.sequence,
 		"time": float(descriptor.acquisition_time_s), "valid": bool(descriptor.valid), "id": camera_id}
-	if camera_id == "central":
+	if camera_id == "central" and not per_team_central():
 		var times: Array = central.get("times", [])
 		_push(times, entry.time)
 		entry.times = times
@@ -158,7 +164,7 @@ func on_delivery(owner_id: String, metas: Array) -> void:
 		return
 	for meta in metas:
 		var stats: Dictionary
-		if meta.id == "central":
+		if meta.id == "central" and not per_team_central():
 			stats = _stats(central_stats[owner_id], "central")
 		else:
 			stats = _stats(teams[owner_id].camera_stats, str(meta.id))
@@ -309,7 +315,8 @@ func _build_panel(team: String) -> void:
 	var motors := MotorsWidget.new(self, team)
 	var imu := ImuWidget.new(self, team)
 	var cameras := CamerasWidget.new(self, team)
-	for item in [["LIDAR", lidar, "lidar"], ["MOTEURS · PRÉHENSEUR", motors, "motors"], ["IMU · ODOMÉTRIE", imu, "imu"], ["CAMÉRAS", cameras, "cameras"]]:
+	var camera_title := "CAMÉRAS · 3 · ÉQUIPE %s" % ("JAUNE" if team == "yellow" else "BLEUE") if per_team_central() else "CAMÉRAS"
+	for item in [["LIDAR", lidar, "lidar"], ["MOTEURS · PRÉHENSEUR", motors, "motors"], ["IMU · ODOMÉTRIE", imu, "imu"], [camera_title, cameras, "cameras"]]:
 		item[1].kind = item[2]
 		column.add_child(_section(item[0], item[1], team))
 		widgets.append(item[1])
@@ -398,7 +405,7 @@ func close_zoom() -> void:
 func _refresh_zoom() -> void:
 	if zoom_source.is_empty():
 		return
-	var entry: Dictionary = central if zoom_source.id == "central" else teams[zoom_source.team].cameras.get(zoom_source.id, {})
+	var entry: Dictionary = central if zoom_source.id == "central" and zoom_source.team == "" else teams[zoom_source.team].cameras.get(zoom_source.id, {})
 	if entry.is_empty():
 		zoom_label.text = "Aucune image reçue (clic pour fermer)"
 		return
@@ -424,6 +431,7 @@ func _layout() -> void:
 		panel.size = Vector2(panel_width, window.y - bar_height - 26)
 		panel.position = Vector2(10 if team == "yellow" else window.x - panel_width - 10, bar_height + 16)
 	var central_width := 250.0 if not compact else 200.0
+	central_panel.visible = not per_team_central() and not field_mode
 	central_panel.size = Vector2(central_width, 200)
 	central_panel.position = Vector2((window.x - central_width) / 2.0, window.y - 210)
 
@@ -440,7 +448,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			for team in TEAMS:
 				panels[team].visible = not field_mode
 			top_bar.visible = not field_mode
-			central_panel.visible = not field_mode
+			central_panel.visible = not field_mode and not per_team_central()
 		KEY_ESCAPE:
 			close_zoom()
 
@@ -471,7 +479,8 @@ func _process(delta: float) -> void:
 	for widget in widgets:
 		if widget.is_visible_in_tree():
 			widget.refresh()
-	_refresh_central()
+	if not per_team_central():
+		_refresh_central()
 	_refresh_zoom()
 
 
@@ -567,7 +576,7 @@ class TelemetryWidget extends Control:
 class LidarWidget extends TelemetryWidget:
 	func _init(owner_dash, owner_team: String) -> void:
 		super(owner_dash, owner_team)
-		custom_minimum_size = Vector2(0, 138)
+		custom_minimum_size = Vector2(0, 124)
 
 	func _draw() -> void:
 		var side := minf(size.x, size.y - 30.0)
@@ -676,7 +685,7 @@ class MotorsWidget extends TelemetryWidget:
 class ImuWidget extends TelemetryWidget:
 	func _init(owner_dash, owner_team: String) -> void:
 		super(owner_dash, owner_team)
-		custom_minimum_size = Vector2(0, 118)
+		custom_minimum_size = Vector2(0, 112)
 
 	func _draw() -> void:
 		var arena = dash.arena
@@ -721,7 +730,7 @@ class ImuWidget extends TelemetryWidget:
 
 
 class CamerasWidget extends TelemetryWidget:
-	const THUMB := Vector2(96, 54)
+	const THUMB := Vector2(88, 50)   # 3 rows per team at 1280 x 720 (was 96 x 54 with 2 rows)
 	var rects := {}
 	var infos := {}
 
@@ -732,8 +741,11 @@ class CamerasWidget extends TelemetryWidget:
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_theme_constant_override("separation", 2)
 		add_child(column)
-		custom_minimum_size = Vector2(0, 2.0 * (THUMB.y + 2.0))
-		for camera_id in ["robot", "lateral"]:
+		var camera_ids := ["robot", "lateral"]
+		if dash.per_team_central():
+			camera_ids.append("central")     # the team's own mast camera (blue: internal id central_blue)
+		custom_minimum_size = Vector2(0, float(camera_ids.size()) * (THUMB.y + 2.0))
+		for camera_id in camera_ids:
 			var row := HBoxContainer.new()
 			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_theme_constant_override("separation", 4)
@@ -757,7 +769,7 @@ class CamerasWidget extends TelemetryWidget:
 		var worst := "ok"
 		for camera_id in rects:
 			var entry: Dictionary = data.cameras.get(camera_id, {})
-			var title := "embarquée" if camera_id == "robot" else "latérale"
+			var title: String = {"robot": "embarquée", "lateral": "latérale", "central": "centrale (mât)"}[camera_id]
 			if entry.is_empty():
 				infos[camera_id].text = "%s\nindisponible\naucune image capturée" % title
 				infos[camera_id].add_theme_color_override("font_color", Color("#e0a44a"))
