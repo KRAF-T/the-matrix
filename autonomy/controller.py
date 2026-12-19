@@ -19,7 +19,7 @@ from .control import BodyCommand
 from .estimator import EstimatorConfig, StateEstimator
 from .field import YELLOW_START_POSE
 from .imu import GyroHeading
-from .field import LIDAR_LANDMARKS
+from .field import team_landmarks
 from .lidar import LandmarkLocalizer, LidarConfig, LidarPerception
 from .manipulation import GripperSequencer
 from .odometry import MecanumOdometry, WheelGeometry
@@ -34,7 +34,9 @@ class ControllerConfig:
     estimate_log_period_s: float = 0.05
     beacon_cameras: list = field(default_factory=list)   # e.g. ["central"]; empty disables
     beacon_period_s: float = 0.2
-    robot_tag_id: int = 6
+    start_timeout_wall_s: float = 60.0   # wait for the other controller before the clock starts
+    team: str = "yellow"           # frame in which the strategy works; same code plays both teams
+    robot_tag_id: int = 6           # identification plate of this robot (SDK: MatchRobot.marker_id)
     observation_memory_s: float = 1.5
     lidar_landmarks: bool = True
 
@@ -56,7 +58,7 @@ class AutonomousController:
         self.gyro = GyroHeading(imu_mount, gravity)
         self.estimator = StateEstimator(YELLOW_START_POSE, self.odometry, self.gyro, estimator_config)
         self.lidar = LidarPerception(lidar_config)
-        self.landmarks = LandmarkLocalizer(LIDAR_LANDMARKS)
+        self.landmarks = LandmarkLocalizer(team_landmarks(self.cfg.team))
         self._last_stationary = None
         self.detector = MarkerDetector()
         self.beacon = BeaconLocalizer(self.cfg.robot_tag_id)
@@ -111,6 +113,12 @@ class AutonomousController:
         elif isinstance(item, CameraFrame):
             self._camera(item)
 
+    def _fix_to_team_frame(self, fix):
+        """World-frame absolute fixes (world-mounted camera) into the team frame."""
+        from match_sdk.frames import team_to_world, team_yaw_to_world
+        x, y, z = team_to_world((fix["x"], fix["y"], fix["z"]), self.cfg.team)
+        return {**fix, "x": x, "y": y, "z": z, "yaw": team_yaw_to_world(fix["yaw"], self.cfg.team)}
+
     def _pose_at(self, t):
         return self.estimator.pose_at(t)
 
@@ -153,6 +161,7 @@ class AutonomousController:
                 fix = self.beacon.estimate(d, cal)
                 if fix is None:
                     continue
+                fix = self._fix_to_team_frame(fix)
                 accepted = self.estimator.apply_absolute(t, fix["x"], fix["y"], fix["yaw"], fix["sigma_xy"], fix["sigma_yaw"])
                 if accepted:
                     self.beacon_fix_time = t
@@ -162,6 +171,7 @@ class AutonomousController:
     def run(self, max_wall_s=200.0):
         self.pump.start()
         self.robot.start()
+        self.robot.wait_started(timeout=self.cfg.start_timeout_wall_s)
         self.log("start", t=0.0)
         wall0 = time.monotonic()
         next_log = 0.0

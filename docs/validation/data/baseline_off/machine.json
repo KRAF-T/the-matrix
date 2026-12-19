@@ -1,0 +1,1 @@
+{"before": {"loadavg": [3.47802734375, 3.23388671875, 2.97998046875], "foreign_godot_cpu_pct": 0.0, "total_cpu_pct": 424.3}, "after": {"loadavg": [2.90283203125, 3.0615234375, 2.9345703125], "foreign_godot_cpu_pct": 0.0, "total_cpu_pct": 114.8}, "cpus": 12}

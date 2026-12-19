@@ -67,6 +67,10 @@ var blue_controller_token := ""
 var other_gripper: Gripper
 var other_drive := Vector3.ZERO
 var other_deadline := 0.0
+## Independent wheel commands, normalized to +/-1 of max wheel speed; empty when chassis drive is used.
+## Order: FL, RL, FR, RR (same as drivetrain).
+var other_wheels := PackedFloat32Array()
+var remote_wheels := PackedFloat32Array()
 var other_encoder_angles := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var other_encoder_samples: Array[Dictionary] = []
 var other_imu_samples: Array[Dictionary] = []
@@ -76,6 +80,12 @@ var other_imu_current := {}
 var other_camera: Camera3D
 var other_lateral_camera: Camera3D
 var other_stream: CameraStream
+## Optional live dashboard (--dashboard). Read-only consumers of delivered samples.
+var dashboard: CanvasLayer
+var telemetry_tap := Callable()
+## Authoritative score by team, e.g. {"yellow": 12, "blue": 8, "partial": true}. Empty until a scoring
+## system exists; the dashboard then shows the score as not evaluated. See docs/dashboard.md.
+var match_score: Dictionary = {}
 var other_rolling_distances := PackedFloat32Array()
 var other_rolling_times: Array[float] = []
 var other_rolling_start := 0.0
@@ -715,6 +725,13 @@ func _ready() -> void:
 	if venue_enabled:
 		build_venue()
 		update_venue(0.0)
+	for perf_arg in OS.get_cmdline_user_args():
+		if perf_arg.begins_with("--perf-log="):
+			perf_log_path = perf_arg.trim_prefix("--perf-log=")
+			if FileAccess.file_exists(perf_log_path):
+				DirAccess.remove_absolute(perf_log_path)
+	if "--dashboard" in OS.get_cmdline_user_args() and sensor_mode:
+		call_deferred("build_dashboard")
 	if show_hud:
 		build_hud()
 		if lidar_enabled:
@@ -1131,6 +1148,7 @@ func abort_recording(reason: String) -> void:
 	push_warning("Recording aborted: " + reason)
 	paused = true
 	remote_drive = Vector3.ZERO
+	remote_wheels = PackedFloat32Array()
 	get_tree().paused = true
 	if stream != null and stream.recording_failure.is_empty():
 		stream.abort_recording(reason)
@@ -1144,6 +1162,7 @@ func recording_barrier() -> Dictionary:
 	stream.recording_terminal = true
 	get_tree().paused = true
 	remote_drive = Vector3.ZERO
+	remote_wheels = PackedFloat32Array()
 	# Drain already acquired samples even when their simulated delivery time is
 	# in the future: simulation time will no longer advance after the freeze.
 	for pair in [[pending_encoders, encoder_samples], [pending_imu, imu_samples]]:
@@ -1171,6 +1190,8 @@ func recording_barrier() -> Dictionary:
 # Best-effort observer is independent of robot queues. Overflow is explicit;
 # it is diagnostic only and never constitutes a lossless completion barrier.
 func observe(owner: String, kind: String, value: Dictionary) -> void:
+	if kind == "measurement" and telemetry_tap.is_valid() and not value.has("camera_id"):
+		telemetry_tap.call(owner, value)
 	if not observe_dual or observation_terminal:
 		return
 	if observation_queue.size() >= OBSERVATION_QUEUE_LIMIT:
@@ -1631,14 +1652,35 @@ func finish_match(reason: String) -> void:
 			observation_terminal = true
 	remote_drive = Vector3.ZERO
 	other_drive = Vector3.ZERO
+	remote_wheels = PackedFloat32Array()
+	other_wheels = PackedFloat32Array()
 	remote_deadline = 0.0
 	other_deadline = 0.0
 	if evaluation_enabled:
 		evaluation_events.append({"type": "match_ended", "time_s": simulation_time, "reason": reason})
 
 
+var perf_log_path := ""
+var perf_log_next_wall := 0.0
+
+
+func write_perf_log() -> void:
+	var wall := Time.get_ticks_msec() / 1000.0
+	if wall < perf_log_next_wall:
+		return
+	perf_log_next_wall = wall + 1.0
+	var file := FileAccess.open(perf_log_path, FileAccess.READ_WRITE if FileAccess.file_exists(perf_log_path) else FileAccess.WRITE)
+	file.seek_end()
+	file.store_line(JSON.stringify({"wall_s": wall, "sim_s": simulation_time, "fps": Engine.get_frames_per_second(),
+		"static_mem_mb": OS.get_static_memory_usage() / 1048576.0, "video_mem_mb": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0,
+		"started": match_started, "ended": match_ended}))
+	file.close()
+
+
 func _process(_delta: float) -> void:
 	check_ready_timeout()
+	if not perf_log_path.is_empty():
+		write_perf_log()
 
 
 func _physics_process(delta: float) -> void:
@@ -1799,6 +1841,38 @@ func update_wheel_surfaces(body: Node3D, model) -> void:
 				factor = clampf(float(zone.traction), 0.0, 1.0)
 		model.surface_traction[i] = factor
 
+func lidar_mount_yaw(team: String) -> float:
+	var parameters := lidar_parameters if team == "yellow" else other_lidar_parameters
+	return configured_camera_vector(parameters, "mount_rotation_godot_rad", Vector3.ZERO).y
+
+
+func build_dashboard() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	dashboard = preload("res://dashboard.gd").new(self)
+	add_child(dashboard)
+	telemetry_tap = Callable(dashboard, "on_measurement")
+	if stream != null:
+		stream.frame_tap = Callable(dashboard, "on_camera")
+		stream.tap_owner = "yellow"
+		stream.delivery_tap = Callable(dashboard, "on_delivery")
+	if other_stream != null:
+		other_stream.frame_tap = Callable(dashboard, "on_camera")
+		other_stream.tap_owner = "blue"
+		other_stream.delivery_tap = Callable(dashboard, "on_delivery")
+	for selftest_arg in OS.get_cmdline_user_args():
+		if selftest_arg.begins_with("--dashboard-selftest="):
+			add_child(preload("res://dashboard_selftest.gd").new(self, dashboard, selftest_arg.trim_prefix("--dashboard-selftest=")))
+
+
+func wheel_command_speeds(normalized: PackedFloat32Array) -> PackedFloat32Array:
+	var max_rad_s := ROBOT_SPEED / wheel_radius
+	var out := PackedFloat32Array([0, 0, 0, 0])
+	for i in range(4):
+		out[i] = clampf(normalized[i], -1.0, 1.0) * max_rad_s
+	return out
+
+
 func drive_robot(delta: float) -> void:
 	# Physical key codes use QWERTY positions: W/A/Q correspond to Z/Q/A on AZERTY.
 	var turn := float(Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_Q)) - float(Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_E))
@@ -1812,6 +1886,8 @@ func drive_robot(delta: float) -> void:
 		turn = drive.z
 	var speeds := Mecanum.wheel_speeds(forward * ROBOT_SPEED, right * ROBOT_SPEED,
 		turn * ROBOT_TURN_RATE, wheel_radius, (wheel_half_track + wheel_half_wheelbase), ROBOT_SPEED)
+	if match_mode and remote_wheels.size() == 4 and (simulation_time if sensor_mode else Time.get_ticks_msec() / 1000.0) < remote_deadline:
+		speeds = wheel_command_speeds(remote_wheels)
 	var command := Mecanum.body_velocity(speeds, wheel_radius, (wheel_half_track + wheel_half_wheelbase))
 	if sensor_mode:
 		update_wheel_surfaces(robot, drivetrain)
@@ -2013,6 +2089,8 @@ func drive_other_robot(delta: float) -> void:
 	var drive := other_drive if simulation_time < other_deadline else Vector3.ZERO
 	var speeds := Mecanum.wheel_speeds(drive.y * ROBOT_SPEED, drive.x * ROBOT_SPEED,
 		drive.z * ROBOT_TURN_RATE, wheel_radius, wheel_half_track + wheel_half_wheelbase, ROBOT_SPEED)
+	if other_wheels.size() == 4 and simulation_time < other_deadline:
+		speeds = wheel_command_speeds(other_wheels)
 	var command := Mecanum.body_velocity(speeds, wheel_radius, wheel_half_track + wheel_half_wheelbase)
 	if sensor_mode:
 		update_wheel_surfaces(other_robot, other_drivetrain)
