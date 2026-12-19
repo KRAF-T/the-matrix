@@ -80,8 +80,8 @@ class DualCameraTest(unittest.TestCase):
         self.assertNotEqual(ys, bs)
         if os.environ.get('DUAL_CAMERA_HAWKEYE') == '1':
             self.assertEqual((bc['lateral'].width, bc['lateral'].height), (4624, 3472))
-        expected_yellow = {'robot', 'lateral'} | ({'central'} if owner in ('yellow', 'both') else set())
-        expected_blue = {'robot', 'lateral'} | ({'central'} if owner in ('blue', 'both') else set())
+        expected_yellow = {'robot', 'lateral'} | ({'central'} if owner in ('yellow', 'both', 'per_team') else set())
+        expected_blue = {'robot', 'lateral'} | ({'central'} if owner in ('blue', 'both', 'per_team') else set())
         self.assertEqual(set(yc), expected_yellow)
         self.assertEqual(set(bc), expected_blue)
         with ThreadPoolExecutor(max_workers=2) as pool:

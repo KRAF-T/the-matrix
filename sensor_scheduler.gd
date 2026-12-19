@@ -27,9 +27,14 @@ func advance() -> Array[Dictionary]:
 		var sensor: Dictionary = sensors[id]
 		if not sensor.enabled:
 			continue
-		sensor.phase += sensor.frequency
-		if sensor.phase >= tick_rate:
-			sensor.phase -= tick_rate
+		# Phase-locked to the global tick (not accumulated while enabled): a sensor that is disabled and later
+		# re-enabled rejoins the grid shared by the others. With an accumulated phase, two sensors of the same
+		# rate could end up on opposite ticks, so their frames no longer travel in the same camera packet and the
+		# latest-packet slot starved one of them.
+		var previous: int = ((tick - 1) * int(sensor.frequency)) / tick_rate
+		var current: int = (tick * int(sensor.frequency)) / tick_rate
+		sensor.phase = (tick * int(sensor.frequency)) % tick_rate
+		if current > previous:
 			due.append({"sensor_id": id, "sequence": sensor.sequence, "acquisition_time_s": float(tick) / tick_rate})
 			sensor.sequence += 1
 	return due

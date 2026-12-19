@@ -1,0 +1,1340 @@
+{
+ "nominal": {
+  "sim_s": {
+   "yellow": 99.55000000002563,
+   "blue": 99.55833333335897
+  },
+  "wall_s": {
+   "yellow": 99.8,
+   "blue": 99.9
+  },
+  "final": {
+   "yellow": {
+    "time_s": 99.9916666666923,
+    "ended": false,
+    "end_reason": ""
+   },
+   "blue": {
+    "time_s": 99.9666666666923,
+    "ended": false,
+    "end_reason": ""
+   }
+  },
+  "left_early": {
+   "yellow": false,
+   "blue": false
+  },
+  "stats": {
+   "yellow": {
+    "central": {
+     "rate_hz": 27.43,
+     "window_rate_hz": 28.18,
+     "delivered": 2731,
+     "gaps": 269,
+     "loss_pct": 8.97,
+     "latency_mean_ms": 36.8,
+     "latency_max_ms": 134.9,
+     "max_age_s": 0.008
+    },
+    "lateral": {
+     "rate_hz": 27.43,
+     "window_rate_hz": 28.18,
+     "delivered": 2731,
+     "gaps": 269,
+     "loss_pct": 8.97,
+     "latency_mean_ms": 36.8,
+     "latency_max_ms": 134.9,
+     "max_age_s": 0.008
+    },
+    "robot": {
+     "rate_hz": 27.43,
+     "window_rate_hz": 28.18,
+     "delivered": 2731,
+     "gaps": 269,
+     "loss_pct": 8.97,
+     "latency_mean_ms": 36.8,
+     "latency_max_ms": 134.9,
+     "max_age_s": 0.008
+    },
+    "lidar": {
+     "rate_hz": 10.04,
+     "window_rate_hz": 10.03,
+     "delivered": 999,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 52.8,
+     "latency_max_ms": 189.0,
+     "max_age_s": 0.142
+    },
+    "imu": {
+     "rate_hz": 100.43,
+     "window_rate_hz": 100.54,
+     "delivered": 9998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 53.0,
+     "latency_max_ms": 194.4,
+     "max_age_s": 0.05
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.32,
+     "window_rate_hz": 97.89,
+     "delivered": 9987,
+     "gaps": 11,
+     "loss_pct": 0.11,
+     "latency_mean_ms": 53.0,
+     "latency_max_ms": 194.4,
+     "max_age_s": 0.05
+    }
+   },
+   "blue": {
+    "central": {
+     "rate_hz": 27.43,
+     "window_rate_hz": 28.18,
+     "delivered": 2731,
+     "gaps": 269,
+     "loss_pct": 8.97,
+     "latency_mean_ms": 27.3,
+     "latency_max_ms": 127.2,
+     "max_age_s": 0.008
+    },
+    "lateral": {
+     "rate_hz": 27.43,
+     "window_rate_hz": 28.18,
+     "delivered": 2731,
+     "gaps": 269,
+     "loss_pct": 8.97,
+     "latency_mean_ms": 27.3,
+     "latency_max_ms": 127.2,
+     "max_age_s": 0.008
+    },
+    "robot": {
+     "rate_hz": 27.43,
+     "window_rate_hz": 28.18,
+     "delivered": 2731,
+     "gaps": 269,
+     "loss_pct": 8.97,
+     "latency_mean_ms": 27.3,
+     "latency_max_ms": 127.2,
+     "max_age_s": 0.008
+    },
+    "lidar": {
+     "rate_hz": 10.03,
+     "window_rate_hz": 9.97,
+     "delivered": 999,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 50.4,
+     "latency_max_ms": 186.9,
+     "max_age_s": 0.133
+    },
+    "imu": {
+     "rate_hz": 100.41,
+     "window_rate_hz": 100.54,
+     "delivered": 9997,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 53.0,
+     "latency_max_ms": 193.4,
+     "max_age_s": 0.05
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.31,
+     "window_rate_hz": 100.54,
+     "delivered": 9987,
+     "gaps": 10,
+     "loss_pct": 0.1,
+     "latency_mean_ms": 53.0,
+     "latency_max_ms": 193.4,
+     "max_age_s": 0.05
+    }
+   }
+  },
+  "symmetry": {
+   "central": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 9.5
+   },
+   "lateral": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 9.5
+   },
+   "robot": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 9.5
+   },
+   "lidar": {
+    "rate_diff_pct": 0.1,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 2.4
+   },
+   "imu": {
+    "rate_diff_pct": 0.02,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 0.0
+   },
+   "wheel_encoders": {
+    "rate_diff_pct": 0.01,
+    "gap_diff": 1,
+    "latency_mean_diff_ms": 0.0
+   }
+  },
+  "resources": {
+   "godot_cpu_mean_pct": 95.8,
+   "godot_rss_peak_mb": 325
+  },
+  "camera_packets_dropped_by_sdk": {
+   "yellow": 0,
+   "blue": 0
+  },
+  "isolation_problems": [],
+  "image_sizes": {
+   "yellow": {
+    "central": [
+     640,
+     360
+    ],
+    "lateral": [
+     640,
+     360
+    ],
+    "robot": [
+     640,
+     360
+    ]
+   },
+   "blue": {
+    "central": [
+     640,
+     360
+    ],
+    "lateral": [
+     640,
+     360
+    ],
+    "robot": [
+     640,
+     360
+    ]
+   }
+  }
+ },
+ "nominal_nodash": {
+  "sim_s": {
+   "yellow": 99.75,
+   "blue": 99.75
+  },
+  "wall_s": {
+   "yellow": 99.9,
+   "blue": 99.9
+  },
+  "final": {
+   "yellow": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   },
+   "blue": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   }
+  },
+  "left_early": {
+   "yellow": false,
+   "blue": false
+  },
+  "stats": {
+   "yellow": {
+    "central": {
+     "rate_hz": 30.04,
+     "window_rate_hz": 30.0,
+     "delivered": 2996,
+     "gaps": 4,
+     "loss_pct": 0.13,
+     "latency_mean_ms": 27.8,
+     "latency_max_ms": 91.6,
+     "max_age_s": 0.008
+    },
+    "lateral": {
+     "rate_hz": 30.04,
+     "window_rate_hz": 30.0,
+     "delivered": 2996,
+     "gaps": 4,
+     "loss_pct": 0.13,
+     "latency_mean_ms": 27.8,
+     "latency_max_ms": 91.6,
+     "max_age_s": 0.008
+    },
+    "robot": {
+     "rate_hz": 30.04,
+     "window_rate_hz": 30.0,
+     "delivered": 2996,
+     "gaps": 4,
+     "loss_pct": 0.13,
+     "latency_mean_ms": 27.8,
+     "latency_max_ms": 91.6,
+     "max_age_s": 0.008
+    },
+    "lidar": {
+     "rate_hz": 10.03,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 48.0,
+     "latency_max_ms": 91.0,
+     "max_age_s": 0.117
+    },
+    "imu": {
+     "rate_hz": 100.23,
+     "window_rate_hz": 100.54,
+     "delivered": 9998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 48.0,
+     "latency_max_ms": 120.7,
+     "max_age_s": 0.033
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.12,
+     "window_rate_hz": 97.89,
+     "delivered": 9987,
+     "gaps": 11,
+     "loss_pct": 0.11,
+     "latency_mean_ms": 48.0,
+     "latency_max_ms": 120.7,
+     "max_age_s": 0.033
+    }
+   },
+   "blue": {
+    "central": {
+     "rate_hz": 30.04,
+     "window_rate_hz": 30.0,
+     "delivered": 2996,
+     "gaps": 4,
+     "loss_pct": 0.13,
+     "latency_mean_ms": 18.3,
+     "latency_max_ms": 82.0,
+     "max_age_s": 0.008
+    },
+    "lateral": {
+     "rate_hz": 30.04,
+     "window_rate_hz": 30.0,
+     "delivered": 2996,
+     "gaps": 4,
+     "loss_pct": 0.13,
+     "latency_mean_ms": 18.3,
+     "latency_max_ms": 82.0,
+     "max_age_s": 0.008
+    },
+    "robot": {
+     "rate_hz": 30.04,
+     "window_rate_hz": 30.0,
+     "delivered": 2996,
+     "gaps": 4,
+     "loss_pct": 0.13,
+     "latency_mean_ms": 18.3,
+     "latency_max_ms": 82.0,
+     "max_age_s": 0.008
+    },
+    "lidar": {
+     "rate_hz": 10.02,
+     "window_rate_hz": 9.97,
+     "delivered": 999,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 48.1,
+     "latency_max_ms": 109.1,
+     "max_age_s": 0.117
+    },
+    "imu": {
+     "rate_hz": 100.23,
+     "window_rate_hz": 100.54,
+     "delivered": 9998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 48.3,
+     "latency_max_ms": 121.1,
+     "max_age_s": 0.033
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.13,
+     "window_rate_hz": 100.54,
+     "delivered": 9988,
+     "gaps": 10,
+     "loss_pct": 0.1,
+     "latency_mean_ms": 48.3,
+     "latency_max_ms": 121.1,
+     "max_age_s": 0.033
+    }
+   }
+  },
+  "symmetry": {
+   "central": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 9.5
+   },
+   "lateral": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 9.5
+   },
+   "robot": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 9.5
+   },
+   "lidar": {
+    "rate_diff_pct": 0.1,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": -0.1
+   },
+   "imu": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": -0.3
+   },
+   "wheel_encoders": {
+    "rate_diff_pct": -0.01,
+    "gap_diff": 1,
+    "latency_mean_diff_ms": -0.3
+   }
+  },
+  "resources": {
+   "godot_cpu_mean_pct": 87.0,
+   "godot_rss_peak_mb": 285
+  },
+  "camera_packets_dropped_by_sdk": {
+   "yellow": 0,
+   "blue": 0
+  },
+  "isolation_problems": [],
+  "image_sizes": {
+   "yellow": {
+    "central": [
+     640,
+     360
+    ],
+    "lateral": [
+     640,
+     360
+    ],
+    "robot": [
+     640,
+     360
+    ]
+   },
+   "blue": {
+    "central": [
+     640,
+     360
+    ],
+    "lateral": [
+     640,
+     360
+    ],
+    "robot": [
+     640,
+     360
+    ]
+   }
+  }
+ },
+ "reduced": {
+  "sim_s": {
+   "yellow": 99.83333333333333,
+   "blue": 99.83333333333333
+  },
+  "wall_s": {
+   "yellow": 99.9,
+   "blue": 99.9
+  },
+  "final": {
+   "yellow": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   },
+   "blue": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   }
+  },
+  "left_early": {
+   "yellow": false,
+   "blue": false
+  },
+  "stats": {
+   "yellow": {
+    "central": {
+     "rate_hz": 30.05,
+     "window_rate_hz": 30.0,
+     "delivered": 3000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 18.8,
+     "latency_max_ms": 44.1,
+     "max_age_s": 0.008
+    },
+    "lateral": {
+     "rate_hz": 30.05,
+     "window_rate_hz": 30.0,
+     "delivered": 3000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 18.8,
+     "latency_max_ms": 44.1,
+     "max_age_s": 0.008
+    },
+    "robot": {
+     "rate_hz": 30.05,
+     "window_rate_hz": 30.0,
+     "delivered": 3000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 18.8,
+     "latency_max_ms": 44.1,
+     "max_age_s": 0.008
+    },
+    "lidar": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 999,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 37.6,
+     "latency_max_ms": 99.9,
+     "max_age_s": 0.125
+    },
+    "imu": {
+     "rate_hz": 100.15,
+     "window_rate_hz": 100.54,
+     "delivered": 9998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 35.9,
+     "latency_max_ms": 98.9,
+     "max_age_s": 0.033
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.04,
+     "window_rate_hz": 97.89,
+     "delivered": 9987,
+     "gaps": 11,
+     "loss_pct": 0.11,
+     "latency_mean_ms": 35.9,
+     "latency_max_ms": 98.9,
+     "max_age_s": 0.033
+    }
+   },
+   "blue": {
+    "central": {
+     "rate_hz": 30.05,
+     "window_rate_hz": 30.0,
+     "delivered": 3000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 12.1,
+     "latency_max_ms": 37.2,
+     "max_age_s": 0.008
+    },
+    "lateral": {
+     "rate_hz": 30.05,
+     "window_rate_hz": 30.0,
+     "delivered": 3000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 12.1,
+     "latency_max_ms": 37.2,
+     "max_age_s": 0.008
+    },
+    "robot": {
+     "rate_hz": 30.05,
+     "window_rate_hz": 30.0,
+     "delivered": 3000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 12.1,
+     "latency_max_ms": 37.2,
+     "max_age_s": 0.008
+    },
+    "lidar": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 9.97,
+     "delivered": 999,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 36.4,
+     "latency_max_ms": 99.4,
+     "max_age_s": 0.142
+    },
+    "imu": {
+     "rate_hz": 100.15,
+     "window_rate_hz": 100.54,
+     "delivered": 9998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 35.9,
+     "latency_max_ms": 99.3,
+     "max_age_s": 0.025
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.05,
+     "window_rate_hz": 100.54,
+     "delivered": 9988,
+     "gaps": 10,
+     "loss_pct": 0.1,
+     "latency_mean_ms": 35.9,
+     "latency_max_ms": 99.3,
+     "max_age_s": 0.033
+    }
+   }
+  },
+  "symmetry": {
+   "central": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 6.7
+   },
+   "lateral": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 6.7
+   },
+   "robot": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 6.7
+   },
+   "lidar": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 1.2
+   },
+   "imu": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 0.0
+   },
+   "wheel_encoders": {
+    "rate_diff_pct": -0.01,
+    "gap_diff": 1,
+    "latency_mean_diff_ms": 0.0
+   }
+  },
+  "resources": {
+   "godot_cpu_mean_pct": 71.9,
+   "godot_rss_peak_mb": 272
+  },
+  "camera_packets_dropped_by_sdk": {
+   "yellow": 0,
+   "blue": 0
+  },
+  "isolation_problems": [],
+  "image_sizes": {
+   "yellow": {
+    "central": [
+     320,
+     180
+    ],
+    "lateral": [
+     320,
+     180
+    ],
+    "robot": [
+     320,
+     180
+    ]
+   },
+   "blue": {
+    "central": [
+     320,
+     180
+    ],
+    "lateral": [
+     320,
+     180
+    ],
+    "robot": [
+     320,
+     180
+    ]
+   }
+  }
+ },
+ "hawkeye16": {
+  "sim_s": {
+   "yellow": 99.90833333333333,
+   "blue": 99.90833333333333
+  },
+  "wall_s": {
+   "yellow": 571.4,
+   "blue": 571.4
+  },
+  "final": {
+   "yellow": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   },
+   "blue": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   }
+  },
+  "left_early": {
+   "yellow": false,
+   "blue": false
+  },
+  "stats": {
+   "yellow": {
+    "central": {
+     "rate_hz": 0.58,
+     "window_rate_hz": 0.66,
+     "delivered": 58,
+     "gaps": 915,
+     "loss_pct": 94.04,
+     "latency_mean_ms": 922.8,
+     "latency_max_ms": 1138.1,
+     "max_age_s": 9.483
+    },
+    "lateral": {
+     "rate_hz": 0.58,
+     "window_rate_hz": 0.66,
+     "delivered": 58,
+     "gaps": 915,
+     "loss_pct": 94.04,
+     "latency_mean_ms": 922.8,
+     "latency_max_ms": 1138.1,
+     "max_age_s": 9.483
+    },
+    "robot": {
+     "rate_hz": 0.58,
+     "window_rate_hz": 0.66,
+     "delivered": 58,
+     "gaps": 915,
+     "loss_pct": 94.04,
+     "latency_mean_ms": 922.8,
+     "latency_max_ms": 1138.1,
+     "max_age_s": 9.483
+    },
+    "lidar": {
+     "rate_hz": 10.0,
+     "window_rate_hz": 10.05,
+     "delivered": 999,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 447.8,
+     "latency_max_ms": 1172.4,
+     "max_age_s": 0.092
+    },
+    "imu": {
+     "rate_hz": 100.07,
+     "window_rate_hz": 100.54,
+     "delivered": 9998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 530.5,
+     "latency_max_ms": 1520.4,
+     "max_age_s": 0.0
+    },
+    "wheel_encoders": {
+     "rate_hz": 99.96,
+     "window_rate_hz": 97.89,
+     "delivered": 9987,
+     "gaps": 11,
+     "loss_pct": 0.11,
+     "latency_mean_ms": 530.6,
+     "latency_max_ms": 1520.4,
+     "max_age_s": 0.0
+    }
+   },
+   "blue": {
+    "central": {
+     "rate_hz": 0.41,
+     "window_rate_hz": 0.42,
+     "delivered": 41,
+     "gaps": 923,
+     "loss_pct": 95.75,
+     "latency_mean_ms": 579.9,
+     "latency_max_ms": 877.6,
+     "max_age_s": 11.583
+    },
+    "lateral": {
+     "rate_hz": 0.41,
+     "window_rate_hz": 0.42,
+     "delivered": 41,
+     "gaps": 923,
+     "loss_pct": 95.75,
+     "latency_mean_ms": 579.9,
+     "latency_max_ms": 877.6,
+     "max_age_s": 11.583
+    },
+    "robot": {
+     "rate_hz": 0.41,
+     "window_rate_hz": 0.42,
+     "delivered": 41,
+     "gaps": 923,
+     "loss_pct": 95.75,
+     "latency_mean_ms": 579.9,
+     "latency_max_ms": 877.6,
+     "max_age_s": 11.583
+    },
+    "lidar": {
+     "rate_hz": 9.99,
+     "window_rate_hz": 9.97,
+     "delivered": 998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 571.6,
+     "latency_max_ms": 1496.3,
+     "max_age_s": 0.1
+    },
+    "imu": {
+     "rate_hz": 100.07,
+     "window_rate_hz": 100.54,
+     "delivered": 9998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 528.5,
+     "latency_max_ms": 1496.3,
+     "max_age_s": 0.008
+    },
+    "wheel_encoders": {
+     "rate_hz": 99.97,
+     "window_rate_hz": 100.54,
+     "delivered": 9988,
+     "gaps": 10,
+     "loss_pct": 0.1,
+     "latency_mean_ms": 528.8,
+     "latency_max_ms": 1496.3,
+     "max_age_s": 0.008
+    }
+   }
+  },
+  "symmetry": {
+   "central": {
+    "rate_diff_pct": 29.31,
+    "gap_diff": -8,
+    "latency_mean_diff_ms": 342.9
+   },
+   "lateral": {
+    "rate_diff_pct": 29.31,
+    "gap_diff": -8,
+    "latency_mean_diff_ms": 342.9
+   },
+   "robot": {
+    "rate_diff_pct": 29.31,
+    "gap_diff": -8,
+    "latency_mean_diff_ms": 342.9
+   },
+   "lidar": {
+    "rate_diff_pct": 0.1,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": -123.8
+   },
+   "imu": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 2.0
+   },
+   "wheel_encoders": {
+    "rate_diff_pct": -0.01,
+    "gap_diff": 1,
+    "latency_mean_diff_ms": 1.8
+   }
+  },
+  "resources": {
+   "godot_cpu_mean_pct": 117.7,
+   "godot_rss_peak_mb": 761
+  },
+  "camera_packets_dropped_by_sdk": {
+   "yellow": 0,
+   "blue": 0
+  },
+  "isolation_problems": [],
+  "image_sizes": {
+   "yellow": {
+    "central": [
+     4624,
+     3472
+    ],
+    "lateral": [
+     4624,
+     3472
+    ],
+    "robot": [
+     4624,
+     3472
+    ]
+   },
+   "blue": {
+    "central": [
+     4624,
+     3472
+    ],
+    "lateral": [
+     4624,
+     3472
+    ],
+    "robot": [
+     4624,
+     3472
+    ]
+   }
+  }
+ },
+ "disconnect": {
+  "sim_s": {
+   "yellow": 29.741666666665633,
+   "blue": 99.73333333333333
+  },
+  "wall_s": {
+   "yellow": 30.3,
+   "blue": 100.3
+  },
+  "final": {
+   "yellow": {
+    "time_s": 30.0333333333323,
+    "ended": false,
+    "end_reason": ""
+   },
+   "blue": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   }
+  },
+  "left_early": {
+   "yellow": true,
+   "blue": false
+  },
+  "stats": {
+   "yellow": {
+    "central": {
+     "rate_hz": 28.65,
+     "window_rate_hz": 30.0,
+     "delivered": 852,
+     "gaps": 48,
+     "loss_pct": 5.33,
+     "latency_mean_ms": 25.0,
+     "latency_max_ms": 133.4,
+     "max_age_s": 0.0
+    },
+    "lateral": {
+     "rate_hz": 28.65,
+     "window_rate_hz": 30.0,
+     "delivered": 852,
+     "gaps": 48,
+     "loss_pct": 5.33,
+     "latency_mean_ms": 25.0,
+     "latency_max_ms": 133.5,
+     "max_age_s": 0.0
+    },
+    "robot": {
+     "rate_hz": 28.65,
+     "window_rate_hz": 30.0,
+     "delivered": 852,
+     "gaps": 48,
+     "loss_pct": 5.33,
+     "latency_mean_ms": 25.0,
+     "latency_max_ms": 133.5,
+     "max_age_s": 0.0
+    },
+    "lidar": {
+     "rate_hz": 10.05,
+     "window_rate_hz": 10.03,
+     "delivered": 299,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 41.5,
+     "latency_max_ms": 174.8,
+     "max_age_s": 0.1
+    },
+    "imu": {
+     "rate_hz": 100.8,
+     "window_rate_hz": 100.54,
+     "delivered": 2998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 49.2,
+     "latency_max_ms": 420.7,
+     "max_age_s": 0.017
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.73,
+     "window_rate_hz": 100.54,
+     "delivered": 2996,
+     "gaps": 2,
+     "loss_pct": 0.07,
+     "latency_mean_ms": 49.2,
+     "latency_max_ms": 420.7,
+     "max_age_s": 0.017
+    }
+   },
+   "blue": {
+    "central": {
+     "rate_hz": 29.6,
+     "window_rate_hz": 30.0,
+     "delivered": 2952,
+     "gaps": 48,
+     "loss_pct": 1.6,
+     "latency_mean_ms": 12.9,
+     "latency_max_ms": 123.9,
+     "max_age_s": 0.008
+    },
+    "lateral": {
+     "rate_hz": 29.6,
+     "window_rate_hz": 30.0,
+     "delivered": 2952,
+     "gaps": 48,
+     "loss_pct": 1.6,
+     "latency_mean_ms": 12.9,
+     "latency_max_ms": 123.9,
+     "max_age_s": 0.008
+    },
+    "robot": {
+     "rate_hz": 29.6,
+     "window_rate_hz": 30.0,
+     "delivered": 2952,
+     "gaps": 48,
+     "loss_pct": 1.6,
+     "latency_mean_ms": 12.9,
+     "latency_max_ms": 123.9,
+     "max_age_s": 0.008
+    },
+    "lidar": {
+     "rate_hz": 10.02,
+     "window_rate_hz": 10.0,
+     "delivered": 999,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 45.3,
+     "latency_max_ms": 422.0,
+     "max_age_s": 0.117
+    },
+    "imu": {
+     "rate_hz": 100.25,
+     "window_rate_hz": 100.54,
+     "delivered": 9998,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 44.5,
+     "latency_max_ms": 422.0,
+     "max_age_s": 0.017
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.15,
+     "window_rate_hz": 100.54,
+     "delivered": 9988,
+     "gaps": 10,
+     "loss_pct": 0.1,
+     "latency_mean_ms": 44.5,
+     "latency_max_ms": 422.0,
+     "max_age_s": 0.017
+    }
+   }
+  },
+  "symmetry": {
+   "central": {
+    "rate_diff_pct": -3.21,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 12.1
+   },
+   "lateral": {
+    "rate_diff_pct": -3.21,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 12.1
+   },
+   "robot": {
+    "rate_diff_pct": -3.21,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 12.1
+   },
+   "lidar": {
+    "rate_diff_pct": 0.3,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": -3.8
+   },
+   "imu": {
+    "rate_diff_pct": 0.55,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 4.7
+   },
+   "wheel_encoders": {
+    "rate_diff_pct": 0.58,
+    "gap_diff": -8,
+    "latency_mean_diff_ms": 4.7
+   }
+  },
+  "resources": {
+   "godot_cpu_mean_pct": 85.1,
+   "godot_rss_peak_mb": 285
+  },
+  "camera_packets_dropped_by_sdk": {
+   "yellow": 0,
+   "blue": 0
+  },
+  "isolation_problems": null,
+  "image_sizes": {
+   "yellow": {
+    "central": [
+     640,
+     360
+    ],
+    "lateral": [
+     640,
+     360
+    ],
+    "robot": [
+     640,
+     360
+    ]
+   },
+   "blue": {
+    "central": [
+     640,
+     360
+    ],
+    "lateral": [
+     640,
+     360
+    ],
+    "robot": [
+     640,
+     360
+    ]
+   }
+  }
+ },
+ "recording": {
+  "sim_s": {
+   "yellow": 99.9,
+   "blue": 99.9
+  },
+  "wall_s": {
+   "yellow": 262.1,
+   "blue": 262.1
+  },
+  "final": {
+   "yellow": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   },
+   "blue": {
+    "time_s": 100.0,
+    "ended": true,
+    "end_reason": "duration_elapsed"
+   }
+  },
+  "left_early": {
+   "yellow": false,
+   "blue": false
+  },
+  "stats": {
+   "yellow": {
+    "central": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 19.4,
+     "latency_max_ms": 37.6,
+     "max_age_s": 0.092
+    },
+    "lateral": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 19.4,
+     "latency_max_ms": 37.6,
+     "max_age_s": 0.092
+    },
+    "robot": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 19.4,
+     "latency_max_ms": 37.6,
+     "max_age_s": 0.092
+    },
+    "lidar": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 22.0,
+     "latency_max_ms": 39.8,
+     "max_age_s": 0.1
+    },
+    "imu": {
+     "rate_hz": 100.1,
+     "window_rate_hz": 100.54,
+     "delivered": 10000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 17.2,
+     "latency_max_ms": 60.5,
+     "max_age_s": 0.008
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.1,
+     "window_rate_hz": 100.54,
+     "delivered": 10000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 17.2,
+     "latency_max_ms": 60.4,
+     "max_age_s": 0.008
+    }
+   },
+   "blue": {
+    "central": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 12.6,
+     "latency_max_ms": 30.4,
+     "max_age_s": 0.092
+    },
+    "lateral": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 12.6,
+     "latency_max_ms": 30.4,
+     "max_age_s": 0.092
+    },
+    "robot": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 12.6,
+     "latency_max_ms": 30.4,
+     "max_age_s": 0.092
+    },
+    "lidar": {
+     "rate_hz": 10.01,
+     "window_rate_hz": 10.0,
+     "delivered": 1000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 22.4,
+     "latency_max_ms": 39.9,
+     "max_age_s": 0.1
+    },
+    "imu": {
+     "rate_hz": 100.1,
+     "window_rate_hz": 100.54,
+     "delivered": 10000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 18.6,
+     "latency_max_ms": 84.5,
+     "max_age_s": 0.008
+    },
+    "wheel_encoders": {
+     "rate_hz": 100.1,
+     "window_rate_hz": 100.54,
+     "delivered": 10000,
+     "gaps": 0,
+     "loss_pct": 0.0,
+     "latency_mean_ms": 18.6,
+     "latency_max_ms": 84.5,
+     "max_age_s": 0.008
+    }
+   }
+  },
+  "symmetry": {
+   "central": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 6.8
+   },
+   "lateral": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 6.8
+   },
+   "robot": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": 6.8
+   },
+   "lidar": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": -0.4
+   },
+   "imu": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": -1.4
+   },
+   "wheel_encoders": {
+    "rate_diff_pct": 0.0,
+    "gap_diff": 0,
+    "latency_mean_diff_ms": -1.4
+   }
+  },
+  "resources": {
+   "godot_cpu_mean_pct": 38.6,
+   "godot_rss_peak_mb": 280
+  },
+  "camera_packets_dropped_by_sdk": {
+   "yellow": 0,
+   "blue": 0
+  },
+  "isolation_problems": [],
+  "image_sizes": {
+   "yellow": {
+    "central": [
+     320,
+     240
+    ],
+    "lateral": [
+     320,
+     240
+    ],
+    "robot": [
+     320,
+     240
+    ]
+   },
+   "blue": {
+    "central": [
+     320,
+     240
+    ],
+    "lateral": [
+     320,
+     240
+    ],
+    "robot": [
+     320,
+     240
+    ]
+   }
+  }
+ }
+}

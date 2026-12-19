@@ -71,7 +71,9 @@ class Starter:
     # -- phases ---------------------------------------------------------------------------------
     def read_sensors(self):
         self.run_for(1.0, lambda: None)
-        for sensor_id in ('lidar', 'imu', 'wheel_encoders', 'robot', 'lateral'):
+        # 'central' is present only when the configuration gives each team its own mast camera (central_camera_owner).
+        cameras = tuple(self.robot.inventory()['cameras'])
+        for sensor_id in ('lidar', 'imu', 'wheel_encoders', 'robot', 'lateral') + (('central',) if 'central' in cameras else ()):
             sample = self.sensors.latest(sensor_id)
             if sample is None:
                 self.check('sensor ' + sensor_id, False, 'no sample received')
@@ -80,7 +82,7 @@ class Starter:
             if sensor_id == 'lidar':
                 valid = [d for d, ok in zip(sample.distances_m, sample.valid_points) if ok]
                 detail += f', {len(valid)}/{len(sample.distances_m)} valid points'
-            elif sensor_id in ('robot', 'lateral'):
+            elif sensor_id in ('robot', 'lateral', 'central'):
                 detail += f', {sample.width}x{sample.height} {sample.encoding}, {len(sample.image)} bytes'
             self.check('sensor ' + sensor_id, True, detail)
 

@@ -1,0 +1,37 @@
+{
+ "errors": [],
+ "counts": {
+  "blue/central": 1000,
+  "blue/imu": 10000,
+  "blue/lateral": 1000,
+  "blue/lidar": 1000,
+  "blue/robot": 1000,
+  "blue/wheel_encoders": 10000,
+  "yellow/central": 1000,
+  "yellow/imu": 10000,
+  "yellow/lateral": 1000,
+  "yellow/lidar": 1000,
+  "yellow/robot": 1000,
+  "yellow/wheel_encoders": 10000
+ },
+ "camera_calibration_ids": {
+  "blue/central": [
+   "sim_central_blue_320x240_v1"
+  ],
+  "blue/lateral": [
+   "sim_lateral_320x240_v1"
+  ],
+  "blue/robot": [
+   "sim_robot_320x240_v1"
+  ],
+  "yellow/central": [
+   "sim_central_320x240_v1"
+  ],
+  "yellow/lateral": [
+   "sim_lateral_320x240_v1"
+  ],
+  "yellow/robot": [
+   "sim_robot_320x240_v1"
+  ]
+ }
+}

@@ -202,10 +202,13 @@ bounded. Larger or invalid latencies are rejected at startup.
 
 ## Sensor configuration keys (dual mode)
 
-The central camera is hidden unless `simulation.central_camera_owner` is `yellow`, `blue` or `both` (`both`
-shares one physical acquisition; observations have owner `shared`). Optional blue overrides inherit the yellow
+The central camera is hidden unless `simulation.central_camera_owner` is `yellow`, `blue`, `both` or `per_team`
+(`both` shares one physical acquisition; observations have owner `shared`; **`per_team`** gives each team its own
+`central` camera, no shared acquisition: the blue one is rendered by the second mast camera, internal name
+`central_blue`, served to the blue program under the SDK ID `central` with calibration ID `sim_central_blue_…`; see
+[dual-team-sensor-symmetry.md](dual-team-sensor-symmetry.md)). Optional blue overrides inherit the yellow
 settings: `simulation.blue_cameras` (per camera `hz`, `enabled`, `noise_seed`, `profile`, `resolution_px`,
-`jpeg_quality` for `lateral` and `robot`), `blue_lidar` (`hz`, `enabled`, `random_seed`, `overrides`),
+`jpeg_quality` for `lateral` and `robot`, and `central` in `per_team` mode), `blue_lidar` (`hz`, `enabled`, `random_seed`, `overrides`),
 `blue_dynamics_overrides` (`drivetrain`, `encoder`, `imu`), `blue_sensors` (`encoder_hz`, `imu_hz`,
 `encoders_enabled`, `imu_enabled`), `blue_encoder_random_seed`, `blue_imu_random_seed`. The provisional
 4624×3472 10 Hz `hawkeye_reference` camera profile can be selected per camera with `profile`.

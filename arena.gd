@@ -36,8 +36,17 @@ const ROBOT_SPEED := 0.35
 
 const ROBOT_TURN_RATE := 1.6
 const LOOP_DURATION := 18.0
-const CAMERA_IDS := ["overview", "central", "lateral", "robot", "central_blue"]
-const SENSOR_CAMERA_IDS := ["central", "lateral", "robot", "central_blue"]
+## Fixed beacon supports (general rules G.3, figure 2): each end edge carries three, two of the owning team's colour
+## in the corners and one of the other colour in the middle; a team's three sites are therefore its two corners on its
+## own end edge and the centre of the opponent's end edge. The `lateral` camera sits on the own-end corner at world
+## x = +0.93 m; `support_a` (own-end corner at x = -0.93 m) and `support_b` (centre of the opponent's end edge) are
+## optional cameras, disabled by default: a disabled site is not built, not rendered, not streamed and has no SDK ID.
+## Blue's sites are the yellow ones rotated by 180 degrees about the vertical. Only with central_camera_owner = "per_team".
+const SUPPORT_IDS := ["support_a", "support_b"]
+const SUPPORT_WORLD_XY := {"support_a": [-0.93, 1.594], "support_b": [0.0, -1.594]}   # yellow frame; 1.594 = 1.5 + 0.044 + 0.05
+const LATERAL_WORLD_XY := [0.93, 1.594]
+const CAMERA_IDS := ["overview", "central", "lateral", "robot", "central_blue", "support_a", "support_b"]
+const SENSOR_CAMERA_IDS := ["central", "lateral", "robot", "central_blue", "support_a", "support_b"]
 const CAMERA_LABELS := ["Vue générale", "Balise centrale", "Balise latérale", "Caméra embarquée", "Balise centrale bleue"]
 
 var robot: Node3D
@@ -80,6 +89,7 @@ var other_imu_model
 var other_imu_current := {}
 var other_camera: Camera3D
 var other_lateral_camera: Camera3D
+var other_support_cameras := {}
 var other_stream: CameraStream
 ## Optional live dashboard (--dashboard). Read-only consumers of delivered samples.
 var dashboard: CanvasLayer
@@ -87,6 +97,8 @@ var telemetry_tap := Callable()
 ## Authoritative score by team, e.g. {"yellow": 12, "blue": 8, "partial": true}. Empty until a scoring
 ## system exists; the dashboard then shows the score as not evaluated. See docs/dashboard.md.
 var match_score: Dictionary = {}
+## Per-team breakdown shown on the end-of-match screen (filled by the supervisor, see supervisor_bridge.gd).
+var match_score_detail: Dictionary = {}
 var other_rolling_distances := PackedFloat32Array()
 var other_rolling_times: Array[float] = []
 var other_rolling_start := 0.0
@@ -365,7 +377,7 @@ func _ready() -> void:
 			return
 		for camera_id in SENSOR_CAMERA_IDS:
 			# La caméra bleue est optionnelle : absente de la configuration, elle reste désactivée.
-			var overrides: Dictionary = camera_settings.get(camera_id, {"hz": 30, "enabled": false} if camera_id == "central_blue" else {})
+			var overrides: Dictionary = camera_settings.get(camera_id, {"hz": 30, "enabled": false} if camera_id == "central_blue" or camera_id in SUPPORT_IDS else {})
 			var camera_profiles: Dictionary = settings.get("camera_profiles", {})
 			var camera_profile_name := str(overrides.get("profile", "hawkeye_reference" if camera_id == mast_id else ""))
 			if not camera_profile_name.is_empty() and not camera_profiles.has(camera_profile_name):
@@ -375,7 +387,7 @@ func _ready() -> void:
 			var entry: Dictionary = camera_profiles.get(camera_profile_name, {}).duplicate(true)
 			entry.merge(overrides, true)
 			var dimensions: Variant = entry.get("resolution_px", [camera_resolution.x, camera_resolution.y])
-			var default_fov: float = [76.0, 73.0, 66.0, 76.0][SENSOR_CAMERA_IDS.find(camera_id)]
+			var default_fov: float = [76.0, 73.0, 66.0, 76.0, 73.0, 73.0][SENSOR_CAMERA_IDS.find(camera_id)]
 			var fov := float(entry.get("fov_deg", default_fov))
 			var quality := float(entry.get("jpeg_quality", 0.85))
 			if not dimensions is Array or dimensions.size() != 2 or int(dimensions[0]) < 16 or int(dimensions[1]) < 16 or int(dimensions[0]) > 8192 or int(dimensions[1]) > 8192 or fov <= 1.0 or fov >= 179.0 or quality < 0.0 or quality > 1.0:
@@ -471,14 +483,22 @@ func _ready() -> void:
 			sensor_scheduler.configure("camera_" + camera_id, frequency, bool(entry.get("enabled", true)))
 		other_camera_settings = camera_settings_by_id.duplicate(true)
 		central_camera_owner = str(settings.get("central_camera_owner", "none"))
-		if central_camera_owner not in ["none", "yellow", "blue", "both"]:
+		# "per_team" : chaque équipe a sa propre caméra "central" (jaune : mât central, bleue : seconde caméra du mât,
+		# identifiant interne central_blue). Aucune acquisition partagée.
+		if central_camera_owner not in ["none", "yellow", "blue", "both", "per_team"]:
 			push_error("Invalid central camera owner")
 			get_tree().quit(1)
 			return
-		if central_camera_owner == "blue":
+		if central_camera_owner in ["blue", "per_team"]:
 			other_sensor_scheduler.configure("camera_central", int(camera_settings_by_id.central.hz), bool(camera_settings_by_id.central.get("enabled", true)))
 		var blue_cameras: Dictionary = settings.get("blue_cameras", {})
-		for camera_id in ["lateral", "robot"]:
+		var blue_camera_ids := ["lateral", "robot"]
+		if central_camera_owner == "per_team":
+			blue_camera_ids.push_front("central")
+			blue_camera_ids.append_array(SUPPORT_IDS)
+			# La caméra bleue "central" est rendue par la caméra du mât central_blue : son calibration_id le dit.
+			other_camera_settings["central"]["calibration_label"] = "central_blue"
+		for camera_id in blue_camera_ids:
 			var blue_camera: Dictionary = blue_cameras.get(camera_id, {})
 			var blue_profile_name := str(blue_camera.get("profile", ""))
 			if not blue_profile_name.is_empty():
@@ -576,15 +596,32 @@ func _ready() -> void:
 		other_camera = cameras.pop_back()
 		camera_mounts.pop_back()
 		other_camera.fov = float(other_camera_settings["robot"].fov_deg)
-		var lateral_mount := configured_camera_vector(camera_mount_config, "lateral", Vector3(1.59, 0.96, 0.72))
-		var lateral_target := configured_camera_vector(camera_target_config, "lateral", Vector3(-0.15, 0.06, -0.15))
+		var lateral_mount := configured_camera_vector(camera_mount_config, "lateral", lateral_mount_default())
+		var lateral_target := configured_camera_vector(camera_target_config, "lateral", lateral_target_default())
 		add_camera(self, Vector3(-lateral_mount.x, lateral_mount.y, -lateral_mount.z), Vector3(-lateral_target.x, lateral_target.y, -lateral_target.z), 73)
 		other_lateral_camera = cameras.pop_back()
+		if team_mounts():
+			box(self, Vector3(0.075, 0.048, 0.046), camera_mounts.back().position, stand_material(camera_mounts.back().position, material(Color("#3a4856"))))
 		camera_mounts.pop_back()
 		other_lateral_camera.fov = float(other_camera_settings["lateral"].fov_deg)
+		if team_mounts():
+			# Blue's candidate supports: the yellow sites rotated by 180 degrees about the vertical (one camera each).
+			for id in SUPPORT_IDS:
+				var mount := configured_camera_vector(camera_mount_config, id, support_mount_default(id))
+				var target := configured_camera_vector(camera_target_config, id, support_target_default())
+				if bool(other_camera_settings[id].get("enabled", false)):
+					add_support_mast(Vector3(-mount.x, mount.y, -mount.z), "blue")
+				add_camera(self, Vector3(-mount.x, mount.y, -mount.z), Vector3(-target.x, target.y, -target.z), 73)
+				other_support_cameras[id] = cameras.pop_back()
+				camera_mounts.pop_back()
+				other_support_cameras[id].fov = float(other_camera_settings[id].fov_deg)
 	if sensor_mode:
 		for i in range(1, 5):
 			cameras[i].fov = float(camera_settings_by_id[CAMERA_IDS[i]].fov_deg)
+		if dual_robot and central_camera_owner == "per_team":
+			cameras[4].fov = float(other_camera_settings["central"].fov_deg)
+			for i in range(5, 7):
+				cameras[i].fov = float(camera_settings_by_id[CAMERA_IDS[i]].fov_deg)
 	if camera_evaluation_enabled:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--camera-benchmark-occlusion="):
@@ -706,12 +743,12 @@ func _ready() -> void:
 				push_error("Lossless nonvisual profile requires headless mode")
 				get_tree().quit(1)
 				return
-			for id in ["camera_central", "camera_lateral", "camera_robot"]:
+			for id in ["camera_central", "camera_lateral", "camera_robot", "camera_support_a", "camera_support_b"]:
 				if sensor_scheduler.sensors[id].enabled:
 					push_error("Lossless nonvisual profile requires all cameras disabled")
 					get_tree().quit(1)
 					return
-			for id in ["camera_lateral", "camera_robot"]:
+			for id in ["camera_lateral", "camera_robot"] + (["camera_central", "camera_support_a", "camera_support_b"] if central_camera_owner == "per_team" else []):
 				if other_sensor_scheduler.sensors[id].enabled:
 					push_error("Lossless nonvisual profile requires both robots' cameras disabled")
 					get_tree().quit(1)
@@ -752,9 +789,12 @@ func _ready() -> void:
 		add_child(stream)
 		var stream_cameras := cameras.slice(2, 4) if dual_robot else cameras.slice(1, 5 if sensor_mode else 4)
 		var stream_camera_ids := ["lateral", "robot"] if dual_robot else CAMERA_IDS.slice(1, 5 if sensor_mode else 4)
-		if dual_robot and central_camera_owner in ["yellow", "both"]:
+		if dual_robot and central_camera_owner in ["yellow", "both", "per_team"]:
 			stream_cameras.push_front(cameras[1])
 			stream_camera_ids.push_front("central")
+		for id in enabled_support_ids():
+			stream_cameras.append(cameras[CAMERA_IDS.find(id)])
+			stream_camera_ids.append(id)
 		var error := stream.start(stream_port, get_world_3d(), stream_cameras,
 			set_stream_time, sensor_effects, get_lidar_scan if lidar_enabled or sensor_mode else Callable(),
 			get_match_time if match_mode else Callable(), sensor_mode, stream_camera_ids, sensor_session_id, camera_resolution, camera_settings_by_id, capture_camera_truth if camera_evaluation_enabled else Callable(), sensor_session_id if dual_robot else "", "yellow" if dual_robot else "", yellow_controller_token)
@@ -773,6 +813,13 @@ func _ready() -> void:
 			if central_camera_owner == "blue":
 				blue_cameras.push_front(cameras[1])
 				blue_ids.push_front("central")
+			elif central_camera_owner == "per_team":
+				# Caméra du mât bleu (central_blue) servie sous l'identifiant SDK "central" au seul programme bleu.
+				blue_cameras.push_front(cameras[4])
+				blue_ids.push_front("central")
+			for id in enabled_support_ids(true):
+				blue_cameras.append(other_support_cameras[id])
+				blue_ids.append(id)
 			var other_stream_error := other_stream.start(stream_port + 3, get_world_3d(), blue_cameras, set_stream_time, false, Callable(), get_match_time, true, blue_ids, sensor_session_id + "-blue", camera_resolution, other_camera_settings, Callable(), sensor_session_id, "blue", blue_controller_token)
 			if other_stream_error != OK:
 				push_error("Second camera port unavailable: " + error_string(other_stream_error))
@@ -1090,13 +1137,22 @@ func sensor_calibrations(second := false) -> Dictionary:
 	var result := {}
 	var godot_to_standard := Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0))
 	var optical_to_godot := Basis(Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, -1))
-	for i in range(1, 5):
+	var calibrated := range(1, 5)
+	if team_mounts() and dual_robot:
+		calibrated.append_array([5, 6])
+	for i in calibrated:
 		var camera: Camera3D = cameras[i]
 		var id: String = CAMERA_IDS[i]
 		var settings := camera_settings_by_id
+		var label := id
 		if second and dual_robot:
 			if id == "lateral": camera = other_lateral_camera
 			if id == "robot": camera = other_camera
+			if id in SUPPORT_IDS:
+				camera = other_support_cameras[id]
+			if id == "central" and central_camera_owner == "per_team":
+				camera = cameras[4]
+				label = str(other_camera_settings.central.get("calibration_label", "central_blue"))
 			settings = other_camera_settings
 		var dimensions: Array = settings.get(id, {}).get("resolution_px", [camera_resolution.x, camera_resolution.y])
 		var width: int = int(dimensions[0])
@@ -1116,7 +1172,7 @@ func sensor_calibrations(second := false) -> Dictionary:
 		var sy := float(height) / float(rect[3])
 		var effects: Dictionary = settings.get(id, {}).get("effects", {})
 		var coefficients: Array = effects.get("distortion", [0.0, 0.0, 0.0, 0.0, 0.0]) if bool(effects.get("enabled", false)) else []
-		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [id, width, height, settings.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
+		result[id] = {"calibration_id": "sim_%s_%dx%d_v1%s" % [label, width, height, settings.get(id, {}).get("calibration_suffix", "")], "width": width, "height": height,
 			"intrinsic_matrix": [[focal * sx, 0, (float(ref[0]) / 2.0 - float(rect[0])) * sx], [0, focal * sy, (float(ref[1]) / 2.0 - float(rect[1])) * sy], [0, 0, 1]],
 			"distortion_model": "brown_conrady" if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else "none", "distortion_coefficients": coefficients if not coefficients.is_empty() and coefficients.any(func(x): return float(x) != 0.0) else [], "parent_frame": parent,
 			"parent_from_optical": [[rotation.x.x, rotation.y.x, rotation.z.x, translation.x],
@@ -1134,7 +1190,7 @@ func enable_lossless_recording() -> void:
 	recording_state = "active"
 	stream.recording_failure_callback = abort_recording
 	stream.recording_cameras_enabled = false
-	for camera_id in ["camera_central", "camera_lateral", "camera_robot", "camera_central_blue"]:
+	for camera_id in ["camera_central", "camera_lateral", "camera_robot", "camera_central_blue", "camera_support_a", "camera_support_b"]:
 		if sensor_scheduler.sensors[camera_id].enabled:
 			stream.recording_cameras_enabled = true
 	if stream.recording_cameras_enabled and DisplayServer.get_name() != "headless":
@@ -1320,7 +1376,16 @@ func observation_barrier() -> Dictionary:
 				var state: Dictionary = pair[1].sensors["camera_" + id]
 				if state.enabled:
 					expected.append({"owner": pair[0], "sensor": id, "count": int(state.sequence)})
-		if central_camera_owner != "none":
+		if central_camera_owner == "per_team":
+			for pair in [["yellow", sensor_scheduler], ["blue", other_sensor_scheduler]]:
+				var team_central: Dictionary = pair[1].sensors.camera_central
+				if team_central.enabled:
+					expected.append({"owner": pair[0], "sensor": "central", "count": int(team_central.sequence)})
+				for id in SUPPORT_IDS:
+					var support_state: Dictionary = pair[1].sensors["camera_" + id]
+					if support_state.enabled:
+						expected.append({"owner": pair[0], "sensor": id, "count": int(support_state.sequence)})
+		elif central_camera_owner != "none":
 			var central_scheduler = other_sensor_scheduler if central_camera_owner == "blue" else sensor_scheduler
 			var central_state: Dictionary = central_scheduler.sensors.camera_central
 			if central_state.enabled:
@@ -1505,6 +1570,70 @@ func valid_lidar_parameters(p: Dictionary) -> bool:
 	return true
 
 
+## Mount defaults of the mast cameras. With one private central camera per team (per_team) each team's cameras sit
+## on its own colour, as the rules assign the supports (general rules G.3: fixed supports "attribués à l'équipe",
+## three per team along its own end edge; G.4: the shared platform on the back edge has one half per colour).
+## World +Y is the yellow side, i.e. Godot -X: yellow's lateral mast is on the yellow end edge and its central camera
+## on the upright over the yellow half of the platform. The blue camera is derived by the same rotation/mirror as before.
+func team_mounts() -> bool:
+	return central_camera_owner == "per_team"
+
+
+## Camera masts and mounts are painted in the colour of the team they belong to (per_team): Godot -X is the yellow
+## side. Otherwise (legacy modes, one camera set) they keep the neutral grey.
+var team_stand_materials := {}
+
+
+func stand_material(position: Vector3, neutral: Material, owner_team := "") -> Material:
+	if not (team_mounts() and dual_robot):
+		return neutral
+	var team := owner_team if not owner_team.is_empty() else ("yellow" if position.x < 0.0 else "blue")
+	if not team_stand_materials.has(team):
+		team_stand_materials[team] = material(Color("#eac750") if team == "yellow" else Color("#559cff"))
+	return team_stand_materials[team]
+
+
+func support_mount_default(id: String) -> Vector3:
+	# Yellow team frame, Godot axes (world +Y is Godot -X, world +X is Godot -Z): on the yellow end edge, 0.96 m high.
+	var site: Array = SUPPORT_WORLD_XY[id]
+	return Vector3(-float(site[1]), 0.96, -float(site[0]))
+
+
+func support_target_default() -> Vector3:
+	return Vector3(0.0, 0.05, 0.0)
+
+
+## Active candidate cameras of the team ids in a two-robot per_team match, in a fixed order.
+func enabled_support_ids(second := false) -> Array:
+	var result := []
+	if not (team_mounts() and dual_robot):
+		return result
+	for id in SUPPORT_IDS:
+		if bool((other_camera_settings if second else camera_settings_by_id)[id].get("enabled", false)):
+			result.append(id)
+	return result
+
+
+func add_support_mast(mount: Vector3, owner_team: String) -> void:
+	var stand := material(Color("#3a4856"))
+	var size := Vector3(0.038, mount.y - 0.024, 0.040)   # up to the underside of the camera box, directly below it
+	var centre := Vector3(mount.x, size.y / 2.0, mount.z)
+	lidar_obstacle(box(self, size, centre, stand_material(mount, stand, owner_team)), size)
+	box(self, Vector3(0.075, 0.048, 0.046), mount, stand_material(mount, stand, owner_team))
+
+
+func central_mount_default(blue := false) -> Vector3:
+	return Vector3(0.11 if (blue == team_mounts()) else -0.11, 1.44, -1.12)
+
+
+func lateral_mount_default() -> Vector3:
+	return Vector3(-float(LATERAL_WORLD_XY[1]), 0.96, -float(LATERAL_WORLD_XY[0])) if team_mounts() else Vector3(1.59, 0.96, 0.72)
+
+
+func lateral_target_default() -> Vector3:
+	return Vector3(0.15, 0.06, 0.15) if team_mounts() else Vector3(-0.15, 0.06, -0.15)
+
+
 func configured_camera_vector(config: Dictionary, key: String, fallback: Vector3) -> Vector3:
 	var value: Variant = config.get(key, null)
 	if value is Array and value.size() == 3:
@@ -1514,22 +1643,28 @@ func configured_camera_vector(config: Dictionary, key: String, fallback: Vector3
 
 func build_cameras() -> void:
 	add_camera(self, Vector3(0, 2.58, 2.52), Vector3(0, 0.20, 0), 54)
-	add_camera(self, configured_camera_vector(camera_mount_config, "central", Vector3(0.11, 1.44, -1.12)), configured_camera_vector(camera_target_config, "central", Vector3(0, 0, 0.08)), 76)
-	add_camera(self, configured_camera_vector(camera_mount_config, "lateral", Vector3(1.59, 0.96, 0.72)), configured_camera_vector(camera_target_config, "lateral", Vector3(-0.15, 0.06, -0.15)), 73)
+	add_camera(self, configured_camera_vector(camera_mount_config, "central", central_mount_default()), configured_camera_vector(camera_target_config, "central", Vector3(0, 0, 0.08)), 76)
+	add_camera(self, configured_camera_vector(camera_mount_config, "lateral", lateral_mount_default()), configured_camera_vector(camera_target_config, "lateral", lateral_target_default()), 73)
 	add_camera(robot, configured_camera_vector(camera_mount_config, "robot", Vector3(0, 0.226, -0.103)), configured_camera_vector(camera_target_config, "robot", Vector3(0, 0.105, -0.95)), 66)
 	# Seconde caméra du mât central, pour l'équipe bleue : symétrique de la jaune par rapport à l'axe x = 0.
-	add_camera(self, configured_camera_vector(camera_mount_config, "central_blue", Vector3(-0.11, 1.44, -1.12)), configured_camera_vector(camera_target_config, "central_blue", Vector3(0, 0, 0.08)), 76)
+	add_camera(self, configured_camera_vector(camera_mount_config, "central_blue", central_mount_default(true)), configured_camera_vector(camera_target_config, "central_blue", Vector3(0, 0, 0.08)), 76)
 
+	if team_mounts() and dual_robot:
+		for id in SUPPORT_IDS:
+			var mount := configured_camera_vector(camera_mount_config, id, support_mount_default(id))
+			add_camera(self, mount, configured_camera_vector(camera_target_config, id, support_target_default()), 73)
+			if bool(camera_settings_by_id[id].get("enabled", false)):
+				add_support_mast(mount, "yellow")
 	var stand := material(Color("#3a4856"))
 	for support in [
 		[Vector3(0.045, 1.40, 0.043), Vector3(0.11, 0.70, -1.17)],
 		[Vector3(0.045, 1.40, 0.043), Vector3(-0.11, 0.70, -1.17)],
-		[Vector3(0.038, 0.92, 0.040), Vector3(1.65, 0.46, 0.72)]
-	]:
-		var mast := box(self, support[0], support[1], stand)
+		[Vector3(0.038, 0.936, 0.040), Vector3(1.594, 0.468, 0.93) if team_mounts() and dual_robot else Vector3(1.65, 0.46, 0.72)]
+	] + ([[Vector3(0.038, 0.936, 0.040), Vector3(-1.594, 0.468, -0.93)]] if team_mounts() and dual_robot else []):
+		var mast := box(self, support[0], support[1], stand_material(support[1], stand))
 		lidar_obstacle(mast, support[0])
 	for index in [1, 2, 4]:
-		box(self, Vector3(0.075, 0.048, 0.046), camera_mounts[index].position, stand)
+		box(self, Vector3(0.075, 0.048, 0.046), camera_mounts[index].position, stand_material(camera_mounts[index].position, stand))
 
 
 func add_camera(parent: Node3D, mount_position: Vector3, local_target: Vector3,
@@ -1798,10 +1933,11 @@ func _physics_process(delta: float) -> void:
 				pair[1].append(delivered)
 				observe(pair[2], "measurement", delivered)
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
-		if dual_robot and central_camera_owner not in ["yellow", "both"]:
+		if dual_robot and central_camera_owner not in ["yellow", "both", "per_team"]:
 			camera_samples.erase("central")
 		if dual_robot:
-			# La caméra centrale bleue n'est pas diffusée en mode dual-robot : la caméra centrale partagée y est gérée par central_camera_owner.
+			# En dual-robot, central_blue n'est jamais servie sous son nom interne : en mode per_team elle l'est au programme
+			# bleu sous l'identifiant "central" (ordonnanceur bleu), sinon la caméra partagée suit central_camera_owner.
 			camera_samples.erase("central_blue")
 		if observe_lossless_cameras:
 			observation_camera_pending = int(not camera_samples.is_empty()) + int(not other_camera_samples.is_empty())

@@ -44,7 +44,7 @@ python3 match_supervisor.py examples/match_starter/supervisor.json
 ```
 
 Edit that JSON to choose programs, e.g. `"yellow": [".venv/bin/python", "-m", "examples.reference_match.main"]`.
-Useful keys: `"headless": false` (needed for cameras), `"dashboard": true` (see [Dashboard](#11-dashboard)),
+Useful keys: `"headless": false` (needed for cameras), `"dashboard": true` (see [Dashboard](#11-dashboard)), `"hold_after_match": true` (keep the window open on a partial end-of-match score screen, Enter quits),
 `"mode": "idle"` (your yellow program against an idle blue robot, for development), `"match_timeout_wall_s"`.
 Each program receives `MATRIX_TEAM`, `MATRIX_COMMAND_PORT`, `MATRIX_CAMERA_PORT` and a private
 `MATRIX_ROBOT_TOKEN` in its environment; the SDK reads them automatically.
@@ -88,13 +88,16 @@ programs have called `ready()`.
 
 ## 4. Sensors and actuators
 
-Identical for both teams (blue's mounts are the 180°-rotated equivalents).
+Identical for both teams: every program sees the same IDs (`robot`, `lateral`, `central`, `lidar`, `imu`,
+`wheel_encoders`), each fed by **its own team's** instance of the sensor. Inventory, ownership and the geometry of
+the mounts (the lateral mounts are 180°-rotated equivalents, the two central cameras are mirror images on the one
+mast) are in [dual-team-sensor-symmetry.md](dual-team-sensor-symmetry.md).
 
 | Item | ID | Rate (nominal) | Data | Notes |
 |---|---|---|---|---|
 | On-board camera | `robot` | 30 Hz | JPEG 640×360 | on the robot, frame `robot_base`, ≈0.226 m high, 0.103 m ahead of the centre |
 | Lateral camera | `lateral` | 30 Hz | JPEG 640×360 | one per team, fixed to the table (frame `world`); see its calibration |
-| Central camera | `central` | 30 Hz | JPEG | **shared**, hidden unless `central_camera_owner` is set; one acquisition for both teams |
+| Central camera | `central` | 30 Hz | JPEG 640×360 | on the central mast (frame `world`). With `central_camera_owner: "per_team"` (demo profile) **each team gets its own** (yellow: mast camera; blue: the second mast camera, internal name `central_blue`). Legacy values: hidden by default (`none`), one team (`yellow`/`blue`), or **shared** (`both`: one acquisition for both teams) |
 | LiDAR | `lidar` | 10 Hz | 450 points/scan (4500 pts/s), 0.02–12 m | 360° progressive scan, 0.39 m above the table |
 | IMU | `imu` | 100 Hz | gyro rad/s + specific force m/s² | frame `imu` (x forward, y left, z up) |
 | Wheel encoders | `wheel_encoders` | 100 Hz | cumulative ticks, 1024/rev | order FL, RL, FR, RR (use `wheel_ids`) |
@@ -217,8 +220,14 @@ zeroes both robots' commands: **motors stop automatically**. Programs should sti
 ## 10. Two independent programs
 
 Run the same program twice with different `--team`, or two different programs; each process opens its own
-`MatchRobot`. They share only the simulator clock (and the optional shared central camera). Example with the
-reference program (needs OpenCV/NumPy):
+`MatchRobot`. They share only the simulator clock (and the central camera only in the legacy `both` mode; the
+`per_team` profile shares no sensor). Ready-to-run demo, the same starter for both teams, six cameras, dashboard:
+
+```sh
+python3 match_supervisor.py examples/match_starter/supervisor-symmetric.json
+```
+
+Example with the reference program (needs OpenCV/NumPy):
 
 ```sh
 python3 match_supervisor.py my-supervisor.json   # "yellow"/"blue": [".venv/bin/python","-m","examples.reference_match.main"]
@@ -234,9 +243,10 @@ scores (currently “—”, *score non évalué*), the official countdown on si
 the two program connections. Each team has a side panel with **LiDAR** (point cloud, rings, distances, valid /
 invalid counts, rate and age), **motors** (four wheels: command, encoder-measured speed, direction, active /
 stopped / saturated, gripper state), **IMU/odometry** (raw measures, encoder-based estimate, clearly marked
-simulator diagnostics) and **cameras** (on-board and lateral thumbnails: the frame shown is the last one *captured* by the simulator, and the text
-also gives the last frame *delivered* to your program, with a loss count; click to enlarge). The central camera
-is shown once, with its delivery per team. At 1280×720 all five cameras fit without scrolling. **F1** hides everything, **F2** shows the field only,
+simulator diagnostics) and **cameras** (on-board, lateral and, with `per_team`, central thumbnails: the frame shown is the last one *captured* by the simulator, and the text
+also gives the last frame *delivered* to your program, with a loss count; click to enlarge). With `per_team` the six
+cameras are grouped by team (three per panel); in the legacy shared modes the central camera is shown once, with its
+delivery per team. At 1280×720 all six (or five) cameras fit without scrolling. **F1** hides everything, **F2** shows the field only,
 **Esc** closes a zoomed camera; sections fold individually. Widgets only read the data delivered to the
 programs and never alter it. Details and the scoring audit: [dashboard.md](dashboard.md).
 
