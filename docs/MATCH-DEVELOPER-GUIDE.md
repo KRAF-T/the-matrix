@@ -44,7 +44,7 @@ python3 match_supervisor.py examples/match_starter/supervisor.json
 ```
 
 Edit that JSON to choose programs, e.g. `"yellow": [".venv/bin/python", "-m", "examples.reference_match.main"]`.
-Useful keys: `"headless": false` (needed for cameras), `"dashboard": true` (see [Dashboard](#11-dashboard)),
+Useful keys: `"headless": false` (needed for cameras), `"dashboard": true` (see [Dashboard](#11-dashboard)), `"hold_after_match": true` (keep the window open on a partial end-of-match score screen, Enter quits),
 `"mode": "idle"` (your yellow program against an idle blue robot, for development), `"match_timeout_wall_s"`.
 Each program receives `MATRIX_TEAM`, `MATRIX_COMMAND_PORT`, `MATRIX_CAMERA_PORT` and a private
 `MATRIX_ROBOT_TOKEN` in its environment; the SDK reads them automatically.

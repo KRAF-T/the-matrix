@@ -26,13 +26,31 @@ the other modes keep two thumbnails per team plus the central panel (see
 | IMU / odometry | delivered IMU and encoder samples | “MESURE BRUTE” vs “ESTIMATION” (Mecanum forward kinematics of measured wheel speeds) vs “DIAG SIMULATEUR” (privileged: drivetrain model velocity vs encoder estimate; never given to programs) |
 | Cameras | `CameraStream.frame_tap` (captured) and `CameraStream.delivery_tap` (delivered) | The thumbnail is the GPU texture of the capture viewport, no CPU image copy: it shows the **last frame rendered by the simulator**, not necessarily the last one the program received. Each camera therefore shows two lines: `capturée <Hz> #<seq>` (rendered) and `livrée <Hz> #<seq> · perdues <n>` (completely written to the program's camera socket). Orange text means delivery is behind the capture (`en retard de n`) or has stopped (`NON LIVRÉE depuis x s`); `PÉRIMÉE` means nothing was captured recently; `INVALIDE` marks `valid=false` frames. In the legacy `both` mode the shared central camera is rendered once and its delivery is reported separately for each team; in `per_team` mode the central camera is an ordinary camera of each team, with its own counters. "Delivered" ends at the program's socket: frames the program's own SDK queue later discards (`robot.source.dropped_packets`) are not counted as lost here. Hawkeye 16 MP (4624×3472) targets are unchanged by thumbnail size |
 | Clock | `simulation_time` | countdown from 100 s of simulated time; “×r” = simulated/real speed |
-| Score | `Arena.match_score` | **not implemented**: shows “—” and “SCORE NON ÉVALUÉ” |
+| Score | `Arena.match_score`, filled by the supervisor after a two-robot match | during the match: “—” and “SCORE NON ÉVALUÉ”. At the end the supervisor scores the final table state (see *End-of-match screen*) and the bar shows “SCORE PARTIEL” |
 
 The UI refreshes at 10 Hz independently of sensor rates.
 
+## End-of-match screen
+
+With `"dashboard": true` in a two-robot match the supervisor, once the match has ended (`duration_elapsed`), asks the
+simulator for the final table state (a supervisor-only request, protected by the supervisor nonce, never offered on a
+controller endpoint and independent of `--evaluation`), scores it with `autonomy.scoring` (stones in construction
+zones, walls, throne-room arrival), sends the result back and prints one JSON line
+`{"event": "score", "yellow": n, "blue": n, "partial": true, "detail": {...}}`. The dashboard then shows a
+"MATCH TERMINÉ" screen with both scores and their breakdown.
+
+* The score is **partial and informative**: graal, PAMI, bombardment and vertical constructions (towers, door) are not
+  modelled and count 0. It is not an official score and a scoring failure never turns a finished match into an error
+  (a warning is printed and the bar keeps “SCORE NON ÉVALUÉ”).
+* `"final_score": false` disables it; `"hold_after_match": true` (needs the dashboard) keeps the window open instead of
+  closing it as soon as the match ends: **Enter** quits, **Esc** or a click hides the screen, **F3** shows it again,
+  closing the window also quits. Without it the supervisor stops the simulator right after printing the score.
+* The screen is saved as `dashboard_result_<n>.png` when `dashboard_capture` is set
+  (`docs/validation/dual-team/end-screen-score.png`).
+
 ## Scoring audit
 
-The simulator contains no authoritative scoring system. The evaluation tooling in `validation/` infers
+The simulator contains no authoritative scoring system (the end-of-match score above is computed by the supervisor from the final state). The evaluation tooling in `validation/` infers
 zone occupancy offline from a snapshot and is explicitly provisional. Events a scorer would need and that
 are not produced today: stone placement per construction zone/level (with who placed it), tower and wall
 completion, throne-room occupancy at end of match, penalties and contacts. No competition rules have been

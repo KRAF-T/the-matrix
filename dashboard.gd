@@ -38,6 +38,11 @@ var central_panel: PanelContainer
 var central_rect: TextureRect
 var central_label: Label
 var zoom_layer: Control
+var result_layer: Control
+var result_labels := {}
+var result_note: Label
+var result_dismissed := false
+var result_shown_frames := 0
 var zoom_rect: TextureRect
 var zoom_label: Label
 var zoom_source := {}
@@ -84,6 +89,7 @@ func _ready() -> void:
 		_build_panel(team)
 	_build_central()
 	_build_zoom()
+	_build_result()
 	get_tree().root.size_changed.connect(_layout)
 	_layout()
 	for argument in OS.get_cmdline_user_args():
@@ -414,6 +420,86 @@ func _refresh_zoom() -> void:
 		zoom_source.team if zoom_source.team != "" else "partagée", entry.id, entry.size.x, entry.size.y,
 		effective_hz(entry.times), maxf(0.0, arena.simulation_time - entry.time)]
 
+# -- end-of-match screen --------------------------------------------------------------------------
+
+## Shown once the supervisor has scored the finished match (Arena.match_score). The simulator itself keeps
+## running so the window stays open; Enter quits, Esc or a click hides the screen, F3 brings it back.
+func _build_result() -> void:
+	result_layer = Control.new()
+	result_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	result_layer.visible = false
+	result_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(result_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.78)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	result_layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	result_layer.add_child(center)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	center.add_child(column)
+	var title := _label("MATCH TERMINÉ", 30, Color.WHITE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 60)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(row)
+	for team in TEAMS:
+		var box := VBoxContainer.new()
+		box.custom_minimum_size = Vector2(300, 0)
+		row.add_child(box)
+		var name := _label("ÉQUIPE JAUNE" if team == "yellow" else "ÉQUIPE BLEUE", 16, COLORS[team])
+		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(name)
+		var score := _label("—", 72, COLORS[team])
+		score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(score)
+		var detail := _label("", 13)
+		detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(detail)
+		result_labels[team] = {"score": score, "detail": detail}
+	result_note = _label("", 12, Color("#e0a44a"))
+	result_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result_note.custom_minimum_size = Vector2(700, 0)
+	column.add_child(result_note)
+	var hint := _label("Entrée : quitter · Échap ou clic : masquer · F3 : réafficher", 12, Color("#9ca3af"))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(hint)
+	result_layer.gui_input.connect(func(event):
+		if event is InputEventMouseButton and event.pressed:
+			result_dismissed = true
+			result_layer.visible = false)
+
+
+func _detail_text(detail: Dictionary) -> String:
+	if detail.is_empty():
+		return ""
+	return "%d pierre(s) en zone · %d mur(s) · arrivée %d pt" % [int(detail.get("stones_in_zones", 0)), int(detail.get("walls", 0)), int(detail.get("arrival", 0))]
+
+
+func _refresh_result() -> void:
+	var scored: bool = arena.match_ended and not arena.match_score.is_empty()
+	result_layer.visible = scored and not result_dismissed
+	if not scored:
+		return
+	if result_layer.visible and not capture_dir.is_empty():
+		# Validation aid: with --dashboard-capture the end screen is saved too, once it has been drawn.
+		result_shown_frames += 1
+		if result_shown_frames in [3, 15, 40]:
+			RenderingServer.force_draw()   # an occluded window is not redrawn by itself once the cameras stop rendering
+			get_viewport().get_texture().get_image().save_png("%s/dashboard_result_%d.png" % [capture_dir, result_shown_frames])
+			print("DASHBOARD_RESULT_CAPTURE frame=%d state=%s sim=%.2f" % [result_shown_frames, match_state(), arena.simulation_time])
+	for team in TEAMS:
+		result_labels[team].score.text = str(arena.match_score.get(team, "—"))
+		result_labels[team].detail.text = _detail_text(arena.match_score_detail.get(team, {}))
+	result_note.text = "SCORE PARTIEL, calculé par le superviseur d'après l'état final de la table : graal, PAMI, bombardement et constructions verticales ne sont pas modélisés et comptent 0. Ce n'est pas un score officiel." if bool(arena.match_score.get("partial", true)) else ""
+
 
 # -- layout, keys, refresh ---------------------------------------------------------------------
 
@@ -450,7 +536,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			top_bar.visible = not field_mode
 			central_panel.visible = not field_mode and not per_team_central()
 		KEY_ESCAPE:
-			close_zoom()
+			if result_layer.visible:
+				result_dismissed = true
+				result_layer.visible = false
+			else:
+				close_zoom()
+		KEY_F3:
+			result_dismissed = not result_dismissed
+			_refresh_result()
+		KEY_ENTER, KEY_KP_ENTER:
+			if arena.match_ended and not arena.match_score.is_empty():
+				get_tree().quit()
 
 
 var frames := 0
@@ -482,6 +578,7 @@ func _process(delta: float) -> void:
 	if not per_team_central():
 		_refresh_central()
 	_refresh_zoom()
+	_refresh_result()
 
 
 func _refresh_speed() -> void:

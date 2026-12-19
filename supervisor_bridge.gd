@@ -97,11 +97,30 @@ func _process(_delta: float) -> void:
 	var command: Variant = JSON.parse_string(buffer.slice(0, end).get_string_from_utf8())
 	buffer = buffer.slice(end + 1)
 	arena.check_ready_timeout()
-	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier"] and command.get("nonce", "") == nonce
+	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier", "final_state", "show_result"] and command.get("nonce", "") == nonce
 	if not valid:
 		queue_reply({"ok": false, "error": "invalid status request"})
 		return
 	var action := str(command.get("action"))
+	if action == "final_state":
+		# Supervisor-only (nonce): the final table state, so the supervisor can score the match. It is never
+		# reachable from a controller endpoint and does not need --evaluation.
+		if not arena.match_ended or not arena.dual_robot:
+			queue_reply({"ok": false, "error": "final state available after a two-robot match"})
+		else:
+			queue_reply({"ok": true, "final_state": arena.evaluation_state()})
+		return
+	if action == "show_result":
+		var score: Variant = command.get("score")
+		var detail: Variant = command.get("detail", {})
+		if not arena.match_ended or not score is Dictionary or not detail is Dictionary \
+				or not (score.get("yellow") is float or score.get("yellow") is int) or not (score.get("blue") is float or score.get("blue") is int):
+			queue_reply({"ok": false, "error": "invalid result"})
+		else:
+			arena.match_score = {"yellow": int(score.yellow), "blue": int(score.blue), "partial": bool(score.get("partial", true))}
+			arena.match_score_detail = detail
+			queue_reply({"ok": true})
+		return
 	if action in ["observations", "observation_info", "observation_barrier"]:
 		if not arena.observe_dual:
 			queue_reply({"ok": false, "error": "observation disabled"})

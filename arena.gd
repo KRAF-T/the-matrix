@@ -87,6 +87,8 @@ var telemetry_tap := Callable()
 ## Authoritative score by team, e.g. {"yellow": 12, "blue": 8, "partial": true}. Empty until a scoring
 ## system exists; the dashboard then shows the score as not evaluated. See docs/dashboard.md.
 var match_score: Dictionary = {}
+## Per-team breakdown shown on the end-of-match screen (filled by the supervisor, see supervisor_bridge.gd).
+var match_score_detail: Dictionary = {}
 var other_rolling_distances := PackedFloat32Array()
 var other_rolling_times: Array[float] = []
 var other_rolling_start := 0.0
