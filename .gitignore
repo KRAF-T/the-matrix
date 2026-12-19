@@ -6,3 +6,6 @@
 
 __pycache__/
 /runs/
+
+# Godot generated
+*.import
