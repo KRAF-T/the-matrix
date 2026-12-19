@@ -1,0 +1,60 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+OpenGL API 4.1 Metal - 91.7 - Compatibility - Using Device: Apple - Apple M3 Pro
+
+Flux Eurobot : 127.0.0.1:8765 (640x360, 30 Hz simulés)
+Flux Eurobot : 127.0.0.1:8768 (640x360, 30 Hz simulés)
+{"event": "lifecycle", "end_reason": "", "error": "", "lifecycle": "waiting", "observation_error": "", "ok": true, "ready": [false, false], "recording_state": "inactive", "session_id": "1797694335.53262-536499", "time": 0.0}
+2026-12-19 16:32:16,088 INFO team blue, marker 1, sensors {'cameras': ('central', 'lateral', 'robot'), 'lidar': True, 'imu': True, 'wheel_encoders': True}
+2026-12-19 16:32:16,088 INFO team yellow, marker 6, sensors {'cameras': ('central', 'lateral', 'robot'), 'lidar': True, 'imu': True, 'wheel_encoders': True}
+2026-12-19 16:32:16,116 INFO --- read sensors (t=0.0 s, 100.0 s left)
+2026-12-19 16:32:16,116 INFO --- read sensors (t=0.0 s, 100.0 s left)
+{"event": "lifecycle", "end_reason": "", "error": "", "lifecycle": "running", "observation_error": "", "ok": true, "ready": [true, true], "recording_state": "inactive", "session_id": "1797694335.53262-536499", "time": 0.0333333333333333}
+2026-12-19 16:32:17,187 INFO sensor lidar                 PASS 9.9 Hz, age 0.03 s, 9/447 valid points
+2026-12-19 16:32:17,187 INFO sensor lidar                 PASS 10.0 Hz, age 0.03 s, 12/459 valid points
+2026-12-19 16:32:17,187 INFO sensor imu                   PASS 100.5 Hz, age 0.01 s
+2026-12-19 16:32:17,187 INFO sensor imu                   PASS 100.5 Hz, age 0.01 s
+2026-12-19 16:32:17,187 INFO sensor wheel_encoders        PASS 100.5 Hz, age 0.01 s
+2026-12-19 16:32:17,187 INFO sensor wheel_encoders        PASS 100.5 Hz, age 0.01 s
+2026-12-19 16:32:17,187 INFO sensor robot                 PASS 30.0 Hz, age 0.00 s, 640x360 jpeg, 8963 bytes
+2026-12-19 16:32:17,187 INFO sensor robot                 PASS 30.0 Hz, age 0.00 s, 640x360 jpeg, 9297 bytes
+2026-12-19 16:32:17,187 INFO sensor lateral               PASS 30.0 Hz, age 0.00 s, 640x360 jpeg, 48219 bytes
+2026-12-19 16:32:17,187 INFO sensor lateral               PASS 30.0 Hz, age 0.00 s, 640x360 jpeg, 45473 bytes
+2026-12-19 16:32:17,188 INFO sensor central               PASS 30.0 Hz, age 0.00 s, 640x360 jpeg, 55242 bytes
+2026-12-19 16:32:17,188 INFO sensor central               PASS 30.0 Hz, age 0.00 s, 640x360 jpeg, 55117 bytes
+2026-12-19 16:32:17,188 INFO --- gripper (t=1.1 s, 98.9 s left)
+2026-12-19 16:32:17,188 INFO --- gripper (t=1.1 s, 98.9 s left)
+2026-12-19 16:32:18,491 INFO gripper open    height 0.055 m target 0.055 m status 'ouverte' holding False
+2026-12-19 16:32:18,491 INFO gripper open    height 0.055 m target 0.055 m status 'ouverte' holding False
+2026-12-19 16:32:19,726 INFO gripper level1  height 0.055 m target 0.055 m status 'déplacement' holding False
+2026-12-19 16:32:19,783 INFO gripper level1  height 0.055 m target 0.055 m status 'déplacement' holding False
+2026-12-19 16:32:20,959 INFO gripper close   height 0.055 m target 0.055 m status 'aucune pierre alignée' holding False
+2026-12-19 16:32:21,090 INFO gripper close   height 0.055 m target 0.055 m status 'aucune pierre alignée' holding False
+2026-12-19 16:32:22,219 INFO gripper lift    height 0.175 m target 0.282 m status 'levage' holding False
+2026-12-19 16:32:22,356 INFO gripper lift    height 0.177 m target 0.282 m status 'levage' holding False
+2026-12-19 16:32:23,429 INFO gripper open    height 0.282 m target 0.282 m status 'ouverte' holding False
+2026-12-19 16:32:23,429 INFO gripper feedback             PASS 3 distinct heights
+2026-12-19 16:32:23,429 INFO --- backward (t=7.3 s, 92.7 s left)
+2026-12-19 16:32:23,652 INFO gripper open    height 0.282 m target 0.282 m status 'ouverte' holding False
+2026-12-19 16:32:23,652 INFO gripper feedback             PASS 3 distinct heights
+2026-12-19 16:32:23,652 INFO --- backward (t=7.5 s, 92.5 s left)
+2026-12-19 16:32:24,994 INFO drive backward               PASS ticks {'front_left': -922, 'rear_left': -914, 'front_right': -930, 'rear_right': -917} mean gyro z -0.002 rad/s (12 samples)
+2026-12-19 16:32:25,262 INFO drive backward               PASS ticks {'front_left': -956, 'rear_left': -948, 'front_right': -964, 'rear_right': -951} mean gyro z -0.001 rad/s (13 samples)
+2026-12-19 16:32:25,324 INFO --- forward (t=9.2 s, 90.8 s left)
+2026-12-19 16:32:25,630 INFO --- forward (t=9.5 s, 90.5 s left)
+2026-12-19 16:32:26,943 INFO drive forward                PASS ticks {'front_left': 554, 'rear_left': 550, 'front_right': 559, 'rear_right': 552} mean gyro z +0.004 rad/s (10 samples)
+2026-12-19 16:32:27,182 INFO --- lateral (t=11.1 s, 88.9 s left)
+2026-12-19 16:32:27,279 INFO drive forward                PASS ticks {'front_left': 561, 'rear_left': 557, 'front_right': 566, 'rear_right': 559} mean gyro z +0.005 rad/s (9 samples)
+2026-12-19 16:32:27,515 INFO --- lateral (t=11.4 s, 88.6 s left)
+2026-12-19 16:32:29,088 INFO drive right                  PASS ticks {'front_left': 647, 'rear_left': -641, 'front_right': -652, 'rear_right': 643} mean gyro z -0.002 rad/s (9 samples)
+2026-12-19 16:32:29,300 INFO drive right                  PASS ticks {'front_left': 609, 'rear_left': -604, 'front_right': -614, 'rear_right': 606} mean gyro z -0.001 rad/s (8 samples)
+2026-12-19 16:32:29,425 INFO --- rotate (t=13.3 s, 86.7 s left)
+2026-12-19 16:32:29,656 INFO --- rotate (t=13.5 s, 86.5 s left)
+2026-12-19 16:32:31,090 INFO rotate counter-clockwise     PASS ticks {'front_left': -862, 'rear_left': -854, 'front_right': 869, 'rear_right': 858} mean gyro z +0.641 rad/s (6 samples)
+2026-12-19 16:32:31,321 INFO rotate counter-clockwise     PASS ticks {'front_left': -868, 'rear_left': -859, 'front_right': 875, 'rear_right': 863} mean gyro z +0.642 rad/s (6 samples)
+2026-12-19 16:32:31,429 INFO --- wheels (t=15.3 s, 84.7 s left)
+2026-12-19 16:32:31,655 INFO --- wheels (t=15.5 s, 84.5 s left)
+2026-12-19 16:32:34,355 INFO motors (set_wheels)          PASS ticks {'front_left': 125, 'rear_left': 4, 'front_right': 90, 'rear_right': 125}
+2026-12-19 16:32:34,418 INFO summary: 12 passed, 0 failed []
+2026-12-19 16:32:34,746 INFO motors (set_wheels)          PASS ticks {'front_left': 130, 'rear_left': 5, 'front_right': 139, 'rear_right': 129}
+2026-12-19 16:32:34,784 INFO summary: 12 passed, 0 failed []
+{"event": "lifecycle", "end_reason": "duration_elapsed", "error": "", "lifecycle": "ended", "observation_error": "", "ok": true, "ready": [true, true], "recording_state": "inactive", "session_id": "1797694335.53262-536499", "time": 100.0}

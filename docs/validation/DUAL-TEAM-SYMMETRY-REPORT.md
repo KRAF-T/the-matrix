@@ -1,0 +1,126 @@
+# DUAL-TEAM-SENSOR-SYMMETRY-001 — validation report
+
+Host: Apple M3 Pro, macOS, Godot 4.7.1 (graphical, Metal), Python 3.14, all processes on one machine.
+Reference: [dual-team-sensor-symmetry.md](../dual-team-sensor-symmetry.md). Raw data: [dual-team/](dual-team/)
+(`summary.json`, per-scenario `raw/*/{yellow,blue}.json`, `recording-check.json`, `calibrations.json`).
+
+## 1. Starting state (main at 363d159)
+
+* `central_blue` (commit 541de82) existed as a fourth camera for single-robot runs; in dual mode `arena.gd` erased it
+  from the acquisitions, and the central camera could only be hidden, given to one team or **shared** (`both`).
+* SDK documentation, dashboard and guides described a shared central camera and five cameras.
+* The lateral pair is a 180° rotation (tested), the `central_blue` mount a mirror image on x = 0.
+
+## 2. What changed
+
+* New `simulation.central_camera_owner: "per_team"`: yellow `central` ← mast camera, blue `central` ← the
+  `central_blue` mast camera, each on its own stream, token, scheduler, session and calibration (`sim_central_blue_…`).
+  Other values and single-robot behaviour are untouched; `central_blue` is now explicit in `sensor_config.json`.
+* Dashboard: the six cameras are grouped by team; central panel only in legacy modes.
+* Bridges (calibrations, observation info, lossless expected counts) and the recorder inputs know the per-team central.
+* Demo profile `examples/match_starter/supervisor-symmetric.json` + `examples/configs/dual-team-{symmetry,reduced,hawkeye-16mp}.json`.
+* Tests: `tests/dual_team_cameras.gd` (geometry/inventory), `tests/python/test_dual_team_isolation.py` (graphical:
+  cross-token refusals, no ground truth, real data, independent disconnect), `validation/dual_team_symmetry.py`
+  (scenario runner, per-team statistics, recording check), `bench_program --probe`.
+
+## 3. Geometry (checked on the delivered calibrations)
+
+| Camera | Frame | Position (standard frame, m) | Optical axis |
+|---|---|---|---|
+| yellow central | world | (1.12, −0.11, 1.44) | (−0.639, 0.059, −0.767) |
+| blue central | world | (1.12, **+0.11**, 1.44) | (−0.639, **−0.059**, −0.767) |
+| yellow lateral | world | (−0.72, −1.59, 0.96) | (0.406, 0.812, −0.420) |
+| blue lateral | world | (**0.72, 1.59**, 0.96) | (**−0.406, −0.812**, −0.420) |
+| yellow / blue robot | robot_base | (0.103, 0, 0.226) | (0.990, 0, −0.141) both |
+
+Central pair: reflection about the plane x_Godot = 0 (one mast). Lateral pair: rotation by 180° about the vertical.
+`tests/dual_team_cameras.gd` asserts the right relation **and that the other one does not hold** for each pair,
+unit determinant (no mirrored image), equal intrinsics and sizes. **Assumption to confirm by a human:** that the
+real field has one central mast with two uprights (as modelled) and two lateral masts related by the field's 180°
+symmetry; the repository only contains these provisional values.
+
+## 4. Isolation (real data, not only metadata)
+
+`test_dual_team_isolation.py` (graphical Godot, tokens on) — passes:
+
+* yellow token refused on blue command and camera ports and vice versa (authentication error, connection closed, no
+  data); no token → no data;
+* `evaluation`, `camera_truth`, `recording_mode`, `recording_barrier`, `odometry`, `opponent`, `stones`, `pose` refused
+  for both teams; `status`/configuration/frame metadata contain none of the ground-truth keys;
+* ≥ 90 frame groups on each team: exactly `{central, lateral, robot}`, `owner_id`, match session, wire session and
+  calibration ID are the team's own on every frame, sizes equal the calibration, valid JPEG, strictly increasing
+  sequences, non-decreasing timestamps, images change; LiDAR/IMU/encoder samples carry the team's owner/session;
+  the two central cameras have different calibrations **and different pixels**;
+* yellow disconnecting (camera + command): blue's clock keeps advancing, its cameras keep delivering, the match is
+  not ended. Match-length confirmation: scenario `disconnect` (yellow leaves at 30 s, blue completes 99.7 s).
+
+The 100 s `bench_program --probe` runs additionally check, from what each program received: identity fields, delivered
+calibration vs frame calibration ID, distinct images, LiDAR/IMU/encoder values (`isolation_problems: []` in every
+scenario). Scope: see the reference §3 (not a sandbox against malicious same-user processes).
+
+## 5. 100 s matches, per team (same program, `MATRIX_TEAM` differs)
+
+Rates are effective, in simulated time; "gaps" are sequence gaps seen by the program (frames lost before
+delivery); latency is wall-clock acquisition → reception (minimum-RTT clock offset, uncertainty ≈ ms).
+
+| Scenario | Camera Hz Y / B | Camera loss Y / B | Camera latency mean (max) ms Y / B | LiDAR Hz | IMU Hz | Encoders Hz |
+|---|---|---|---|---|---|---|
+| nominal, no dashboard (640×360, 30 Hz) | 30.04 / 30.04 | 0.13 % / 0.13 % (4 groups, start-up) | 27.8 (92) / 18.3 (82) | 10.03 / 10.02 | 100.2 / 100.2 | 100.1 / 100.1 |
+| nominal + dashboard | 27.43 / 27.43 | 8.97 % / 8.97 % | 36.8 (135) / 27.3 (127) | 10.04 / 10.03 | 100.4 / 100.4 | 100.3 / 100.3 |
+| reduced (320×180, 30 Hz) | 30.05 / 30.05 | 0 / 0 | 18.8 (44) / 12.1 (37) | 10.01 / 10.01 | 100.2 / 100.2 | 100.0 / 100.1 |
+| Hawkeye 16 MP, six cameras, 10 Hz | **0.58 / 0.41** | **94.0 % / 95.8 %** | 923 (1138) / 580 (878) | 10.0 / 9.99 | 100.1 / 100.1 | 100.0 / 100.0 |
+| recording, lossless, 320×240, 10 Hz | 10.01 / 10.01 | 0 / 0 | 19.4 / 12.6 | 10.01 / 10.01 | 100.1 / 100.1 | 100.1 / 100.1 |
+
+Each program received its three cameras, LiDAR, IMU and encoders in every scenario (`calibrations.json`, `raw/`).
+Godot mean CPU / peak RSS: nominal 87 % / 285 MB, with dashboard 96 % / 325 MB, reduced 72 % / 272 MB,
+16 MP 118 % / 761 MB (and 768 MB video memory).
+
+**Symmetry and residual differences**
+
+* Rates, delivered counts and loss are identical between teams for every sensor in the real-time scenarios (the three
+  cameras of a team are dropped together, and the same acquisitions are dropped for both teams).
+* **Residual 1 — delivery latency:** the yellow camera stream is consistently ≈ 6–10 ms (≈ 30–50 %) slower than the
+  blue one (e.g. 27.8 vs 18.3 ms); non-camera sensors are equal within ≈ 1 ms. The two streams are served by the same
+  process in a fixed order (yellow first) and the configured latencies are identical, so this is a simulator
+  scheduling artefact, not a configured difference. It was not removed.
+* **Residual 2 — start-up:** 10–11 encoder and 4–14 camera samples are lost on connection, equally for both teams.
+* **Residual 3 — 16 MP:** not real time (≈ 0.17× simulated speed on this host); only ≈ 5 % of the 10 Hz frames reach a
+  program and yellow gets ≈ 40 % more than blue (58 vs 41 groups). This is the load-dependent, unfair regime; the
+  non-camera sensors are unaffected. Limits are measured, as requested; real-time 16 MP is out of scope.
+* Dashboard load costs frames at 640×360 (9 % in that run vs 0.13 % without it): run the dashboard for demonstrations,
+  not for measurements. A first dashboard run (not kept) lost 38 % of frames after the window was enlarged to
+  3600×2025 during the match, which shows how sensitive delivery is to display load.
+* Capture (`capturée`) and delivery (`livrée`) are shown separately in the dashboard; its "perdues" counter (captured −
+  delivered, 176 at 60 s in the screenshot) includes frames dropped before delivery, consistent with the 9 % above.
+
+## 6. Recording and replay of the six streams
+
+Lossless supervisor recording (`recording`, 100 s, 320×240, 10 Hz, six cameras): `sensor_match_session`/
+`validate_match_recording` reports no error, and the replay source (checksums and identity verified per sample)
+yields 1000 frames per camera and per owner (yellow/blue × central/lateral/robot), 10 000 IMU and encoder samples and
+1000 LiDAR scans per owner. Each camera is stored under its owner with that owner's calibration
+(`sim_central_320x240_v1` / `sim_central_blue_320x240_v1`, `sim_lateral_…`, `sim_robot_…`); no `shared` stream is
+produced. See `dual-team/recording-check.json`.
+
+## 7. Dashboard at 1280 × 720
+
+![dashboard](dual-team/dashboard-1280x720.png) — `dual-team/dashboard-1280x720.png` (t = 60 s, captured at exactly
+1280×720). All six cameras (three per team panel), two LiDARs, IMUs, encoder/motor bars and gripper states are visible
+without scrolling. **Compromise for human validation:** thumbnails shrink from 96×54 to 88×50 and LiDAR/IMU
+widgets are 14/6 px shorter; text is 8–9 px. Click a thumbnail to enlarge. Short video (10× time-lapse of 100 captures):
+`dual-team/dashboard-demo-10x.mp4`; the six received images at t = 50 s: `dual-team/six-cameras-t50s.jpg`.
+
+## 8. Regressions and commands (this branch)
+
+CLEAN_CHECKOUT_RESULTS
+
+## 9. Limitations
+
+* Single host, single run per scenario; no confidence intervals. Latency/CPU numbers are samples.
+* Geometry values are the repository's provisional ones; reflection (central) vs rotation (lateral) must be confirmed
+  against the real field.
+* Isolation is protection against planned cross-access, not a process sandbox.
+* The yellow command port can serve the evaluation channel if Godot is started with `--evaluation` (not in the demo
+  profile); this pre-existing development hook is the one asymmetry left and is documented.
+* Calibration IDs of `lateral`/`robot` are equal for both teams (unchanged); `central` differs.
+* 16 MP six-camera streaming is not real time and unfair between teams under overload.
