@@ -981,6 +981,17 @@ func start_beacon_streams(team_stream: CameraStream, team: String, token: String
 		team_stream.beacon_targets[id] = beacon
 		if bool(settings.get("withhold_from_robot", true)):
 			team_stream.withheld_camera_ids.append(id)
+		# Stands for the output of the calibration procedure given to the beacon computer (not served on any link).
+		var calibration_dir := str(settings.get("calibration_dir", ""))
+		if not calibration_dir.is_empty():
+			var calibrations: Dictionary = sensor_calibrations(team == "blue")
+			if calibrations.has(id):
+				var file := FileAccess.open(calibration_dir.path_join("%s_%s.json" % [team, id]), FileAccess.WRITE)
+				if file != null:
+					file.store_string(JSON.stringify(calibrations[id]))
+					file.close()
+				else:
+					push_error("Cannot write beacon calibration to " + calibration_dir)
 		print("Balise %s/%s : 127.0.0.1:%d" % [team, id, base + index])
 
 

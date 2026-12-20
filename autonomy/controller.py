@@ -184,9 +184,11 @@ class AutonomousController:
             self.last_beacon[frame.camera_id] = t
             pipeline = self.beacon_pipelines.get(frame.camera_id)
             if pipeline is None:
-                from beacons.perception import BeaconPipeline
+                from beacons.perception import DEFAULT_ROBOT_MARKERS, BeaconPipeline
                 pipeline = self.beacon_pipelines[frame.camera_id] = BeaconPipeline(
-                    self.cfg.team, cal, own_marker=self.cfg.robot_tag_id, camera_id=frame.camera_id,
+                    self.cfg.team, cal, robot_markers={self.cfg.robot_tag_id: self.cfg.team,
+                                                       **{m: t for m, t in DEFAULT_ROBOT_MARKERS.items() if t != self.cfg.team}},
+                    camera_id=frame.camera_id,
                     robot_method=self.cfg.beacon_robot_method)
             observations = self._timed("beacon_inline", pipeline.process_jpeg, frame.image, t, frame.metadata.sequence)
             self.fusion.on_observations(observations, self.match_time, beacon_id="inline-" + frame.camera_id)

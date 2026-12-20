@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 from autonomy.geometry import Pose2D  # noqa: E402
 from beacons.contract import (ContractError, Observation, ObservationBatch, BeaconStatus, decode, encode,  # noqa: E402
-                              isotropic_covariance, peek)
+                              isotropic_covariance, peek, robot_identity)
 from beacons.fusion import BeaconFusion, FusionConfig  # noqa: E402
 from beacons.netem import NetworkEmulator  # noqa: E402
 from beacons.receiver import ObservationReceiver  # noqa: E402
@@ -28,14 +28,16 @@ except ImportError:  # pragma: no cover
 KEY_Y, KEY_B = b"y" * 32, b"b" * 32
 
 
-def obs(t=1.0, x=0.1, y=0.2, yaw=0.3, kind="robot", valid=True, sigma=0.005):
-    return Observation(kind, t, [x, y, 0.45], isotropic_covariance(sigma, 0.02), yaw, 2 * math.pi,
-                       {"marker_id": 6}, valid, "ok" if valid else "too_small", {}, {"camera_id": "central"}, "id")
+def obs(t=1.0, x=0.1, y=0.2, yaw=0.3, kind="robot", valid=True, sigma=0.005, owner="yellow"):
+    identity = robot_identity(owner, 6 if owner == "yellow" else 1) if kind == "robot" else {"object_id": None, "team": None}
+    return Observation(kind, t, [x, y, 0.45] if valid else None, isotropic_covariance(sigma, 0.02), yaw, 2 * math.pi,
+                       identity, valid, "ok" if valid else "too_small", {}, {"camera_id": "central"}, "id")
 
 
-def batch(seq=0, team="yellow", observations=None, publish=1.0):
+def batch(seq=0, team="yellow", observations=None, publish=1.0, boot="b1", boot_started=0.5):
     return ObservationBatch(team, f"{team}-central", "central", seq, publish, BeaconStatus("ok"),
-                            {"frames": 1}, observations if observations is not None else [obs()])
+                            {"frames": 1}, observations if observations is not None else [obs(owner=team)],
+                            boot_id=boot, boot_started_s=boot_started)
 
 
 class ContractTests(unittest.TestCase):
@@ -110,7 +112,7 @@ class FusionTests(unittest.TestCase):
 
     def test_blue_converted_to_team_frame(self):
         fusion = BeaconFusion(self.est, "blue", lambda *a, **k: None)
-        fusion.on_batch(batch(team="blue", observations=[obs(t=1.0, x=-0.01, y=0.0, yaw=math.pi)]), now_s=1.0)
+        fusion.on_batch(batch(team="blue", observations=[obs(t=1.0, x=-0.01, y=0.0, yaw=math.pi, owner="blue")]), now_s=1.0)
         _, x, y, yaw = self.est.applied[0]
         self.assertAlmostEqual(x, 0.01)
         self.assertAlmostEqual(abs(math.cos(yaw)), 1.0)
@@ -129,7 +131,7 @@ class FusionTests(unittest.TestCase):
         self.assertEqual(self.fusion.relocalizations, 0)
 
     def test_opponent_kept_in_world_model(self):
-        self.fusion.on_batch(batch(observations=[obs(kind="opponent_robot", x=0.5, y=-0.5)]), now_s=1.0)
+        self.fusion.on_batch(batch(observations=[obs(x=0.5, y=-0.5, owner="blue")]), now_s=1.0)
         self.assertEqual(self.fusion.opponents(1.2), [(0.5, -0.5)])
         self.assertEqual(self.fusion.opponents(5.0), [])
         self.assertEqual(self.est.applied, [])
@@ -249,11 +251,13 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(o.source["frame_sequence"], 7)
             self.assertEqual(o.acquisition_time_s, 2.0)
 
-    def test_blue_tag_is_opponent_for_yellow(self):
+    def test_identity_is_absolute(self):
         from beacons.perception import BeaconPipeline
-        p = BeaconPipeline("blue", self.cal, camera_id="central")
-        out = p.process_gray(self.render(0.25, 0.55, 0.7), 2.0, 7)
-        self.assertEqual([o.kind for o in out], ["opponent_robot"])
+        for beacon_team in ("yellow", "blue"):          # a blue beacon reports the yellow plate as the yellow robot
+            p = BeaconPipeline(beacon_team, self.cal, camera_id="central")
+            out = p.process_gray(self.render(0.25, 0.55, 0.7), 2.0, 7)
+            self.assertEqual([(o.kind, o.identity["object_id"], o.identity["marker"]["id"]) for o in out],
+                             [("robot", "yellow/robot", 6)])
 
 
 if __name__ == "__main__":

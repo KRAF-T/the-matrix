@@ -128,11 +128,19 @@ on its default plan. Abort messages are unchanged.
 
 The station does not depend on the video stream: [`team_station/observations.py`](../team_station/observations.py)
 defines `AnalysedObservation` (kind, world x/y, acquisition time, source, radius, identity, σ) and the
-`ObservationSource` interface (`poll`, `coverage`, `describe`, `close`). The fixed-camera JPEG analysis is one
-source (`--perception cameras`); `PushSource` accepts observations analysed elsewhere, with their coverage, from
-any thread. `from_beacon_observation` maps a `beacon-observation/1` record of DISTRIBUTED-PERCEPTION-001
-(`kind`, `position_m`, `acquisition_time_s`, `valid`, `identity`, covariance) without importing that system;
-connecting its receiver is left to that work.
+`ObservationSource` interface (`poll`, `coverage`, `describe`, `close`). Sources:
+
+- `--perception beacons` (default `auto` when the supervisor provides the beacons): `team_station/beacons.py`
+  receives the `beacon-observation/2` batches of the team's beacon computers (DISTRIBUTED-PERCEPTION-001) on
+  `MATRIX_STATION_BEACON_PORT` with `MATRIX_STATION_BEACON_KEY`; no image reaches the station;
+- `--perception cameras`: the previous local analysis of the fixed-camera JPEGs;
+- `PushSource` for any other transport; `from_beacon_observation` maps one `beacon-observation/2` record.
+
+Each point of a path is **visible**, **occluded** (in a beacon's view but hidden right now behind a detected
+robot or a masked image area) or **unknown** (no source covers it). Path status: blocked > occluded > unknown >
+free; `--unknown-policy avoid` never uses an occluded or unknown path. Interfaces:
+[distributed-perception.md](distributed-perception.md) § 2.5 and § 4.1; two-team match results:
+[validation/DISTRIBUTED-PERCEPTION-001.md](validation/DISTRIBUTED-PERCEPTION-001.md) § 6.
 
 ## Results (idle opponent; `examples/pami_match/series.py`, after merging main with the hardware lab)
 

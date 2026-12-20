@@ -177,14 +177,19 @@ les caméras fixes. Contrat, interfaces pour le Pi et paramètres de simulation 
 publication, réseau, pannes) : [docs/distributed-perception.md](docs/distributed-perception.md). Mesures :
 [docs/validation/DISTRIBUTED-PERCEPTION-001.md](docs/validation/DISTRIBUTED-PERCEPTION-001.md).
 
+Le superviseur de match lance les balises des deux équipes (section `beacons`, clés et ports séparés par
+équipe) ; la station PAMI reçoit alors les observations et la couverture des balises de son équipe, sans vidéo.
+
 ```sh
 python -m autonomy.run --config autonomy/configs/dp_distributed.json --out runs/dp1 --launch-godot
 python -m beacons.analysis runs/dp1
+python -m examples.distributed_perception.full_match --out runs/dp-full   # matchs à deux équipes + PAMI
+python -m beacons.resolution_study                                          # 1 à 16 MP (mesures sur l'hôte)
 ```
 
 ## PAMI douve et station d'équipe (expérimental, jaune seulement)
 
-Deux PAMI dans les écuries jaunes, chacun piloté par son propre programme (`pami/`), et une station d'équipe (`team_station/`) qui choisit par radio, pour chaque PAMI, un chemin préparé ou le maintien dans l'écurie. Les décisions sont versionnées et renvoyées jusqu'à leur accusé de réception. La station distingue une zone observée libre d'une zone inconnue. Elle reçoit des observations déjà analysées : aujourd'hui celles de ses caméras fixes, demain d'autres sources, sans dépendre du flux vidéo. Sans radio, chaque PAMI garde la dernière décision reçue ou suit son plan embarqué. Géométrie, protocole, choix et limites : [docs/pami-integration.md](docs/pami-integration.md).
+Deux PAMI dans les écuries jaunes, chacun piloté par son propre programme (`pami/`), et une station d'équipe (`team_station/`) qui choisit par radio, pour chaque PAMI, un chemin préparé ou le maintien dans l'écurie. Les décisions sont versionnées et renvoyées jusqu'à leur accusé de réception. La station distingue les zones vues libres, occultées et inconnues. Elle reçoit des observations déjà analysées : celles des balises de son équipe (perception distribuée), ou à défaut celles de ses caméras fixes, sans dépendre du flux vidéo. Sans radio, chaque PAMI garde la dernière décision reçue ou suit son plan embarqué. Géométrie, protocole, choix et limites : [docs/pami-integration.md](docs/pami-integration.md).
 
 ```sh
 python3 match_supervisor.py examples/pami_match/supervisor-headless.json

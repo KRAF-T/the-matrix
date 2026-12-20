@@ -4,7 +4,10 @@
     python3 -m autonomy.program --team blue
 
 It talks to the simulator exclusively through the public ``match_sdk`` and has no access to
-evaluation or ground-truth channels. The same code plays both teams; only ``--team`` (or
+evaluation or ground-truth channels.  When the supervisor runs the team's beacon computers it sets
+MATRIX_BEACON_PORT / MATRIX_BEACON_KEY (and MATRIX_BEACON_REPORTS): the program then listens to the beacon
+observations there (``beacons.receiver.ObservationReceiver``) and fuses them (section
+``distributed_perception.fusion`` of the configuration). The same code plays both teams; only ``--team`` (or
 ``MATRIX_TEAM``) and the ports differ. See docs/MATCH-DEVELOPER-GUIDE.md.
 """
 from __future__ import annotations
@@ -58,6 +61,17 @@ def main(argv=None):
         from .recording import JsonlLog
         Path(args.log).parent.mkdir(parents=True, exist_ok=True)
         log = JsonlLog(Path(args.log))
+    receiver = None
+    if os.environ.get("MATRIX_BEACON_PORT") and os.environ.get("MATRIX_BEACON_KEY"):
+        from beacons.receiver import ObservationReceiver
+        reports = os.environ.get("MATRIX_BEACON_REPORTS")
+        receiver = ObservationReceiver(
+            args.team, bytes.fromhex(os.environ["MATRIX_BEACON_KEY"]),
+            bind=("127.0.0.1", int(os.environ["MATRIX_BEACON_PORT"])),
+            report_to=(reports.rsplit(":", 1)[0], int(reports.rsplit(":", 1)[1])) if reports else None).start()
+        LOG.info("beacon observations on port %s", os.environ["MATRIX_BEACON_PORT"])
+    dp = run_cfg.get("distributed_perception") or {}
+    beacon_overrides = {"beacon_fusion": dp.get("fusion", {})} if receiver else {}
     with MatchRobot(args.team, command_port=args.command_port, camera_port=args.camera_port, timeout=10.0) as robot:
         LOG.info("team %s marker %s sensors %s", args.team, robot.marker_id, robot.inventory())
         controller = AutonomousController(
@@ -66,17 +80,22 @@ def main(argv=None):
             estimator_config=_dataclass_from(EstimatorConfig, run_cfg.get("estimator")),
             lidar_config=_dataclass_from(LidarConfig, run_cfg.get("lidar")),
             controller_config=_dataclass_from(ControllerConfig, {**(run_cfg.get("controller") or {}),
+                                                                  **beacon_overrides,
                                                                   "team": args.team, "robot_tag_id": robot.marker_id,
                                                                   "start_timeout_wall_s": args.start_timeout}),
             imu_mount=robot.imu_mount, gravity=robot.gravity_m_s2 or 9.8,
-            strategy_factory=strategy_factory_from(run_cfg))
+            strategy_factory=strategy_factory_from(run_cfg), observation_source=receiver)
         try:
             controller.run(max_wall_s=400.0)
         finally:
+            summary = controller.summary()
+            if receiver is not None:
+                receiver.close()
+                summary["beacon_receiver"] = receiver.summary()
             if args.metrics:
                 import json
                 Path(args.metrics).parent.mkdir(parents=True, exist_ok=True)
-                Path(args.metrics).write_text(json.dumps(controller.summary(), indent=1, default=str))
+                Path(args.metrics).write_text(json.dumps(summary, indent=1, default=str))
         LOG.info("finished: state %s result %s", controller.strategy.state, controller.strategy.result)
     return 0
 

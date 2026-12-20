@@ -6,15 +6,15 @@ come from an ``ObservationSource``:
 
 * ``CameraTagSource`` (``team_station.perception``) analyses the fixed-camera JPEG stream locally.  It is only
   the current, temporary source;
-* any other transport can feed ``PushSource`` with observations that were analysed elsewhere, for example the
-  beacon observations of DISTRIBUTED-PERCEPTION-001 (``beacon-observation/1``: ``kind``, ``position_m`` in the
-  world frame, ``acquisition_time_s``, ``valid``).  ``from_beacon_observation`` maps one such record; the
-  station does not import or implement that system.
+* ``BeaconSource`` (``team_station.beacons``) receives the observations and coverage grids that the team's
+  beacon computers analysed (DISTRIBUTED-PERCEPTION-001, ``beacon-observation/2``): no image reaches the station;
+* any other transport can feed ``PushSource``; ``from_beacon_observation`` maps one ``beacon-observation/2``
+  record given as JSON.
 
-Free vs unknown: a point is **observed** when at least one source reports that it can currently see it (for a
-camera: in its field of view, resolvable, with a recent frame).  An observed point with no fresh obstacle is
-*observed free*; a point that no source sees is *unknown*, never free.  Occlusion by objects in front of the
-camera is not modelled by the camera coverage yet: a robot hidden behind another one makes that area look free.
+Three states per point (``Coverage.state``): **visible** (a source sees it now, so no fresh obstacle there means
+*observed free*), **occluded** (inside a source's field of view, but hidden right now by a detected object or a
+masked part of the image), **unknown** (no source covers it).  The world model merges the sources: visible if
+any source sees the point, else occluded if any source has it hidden, else unknown.  Only visible is free.
 """
 from __future__ import annotations
 
@@ -45,9 +45,22 @@ class AnalysedObservation:
         return self.radius_m if self.radius_m is not None else DEFAULT_RADIUS_M.get(self.kind, DEFAULT_RADIUS_M["unknown"])
 
 
+VISIBLE, OCCLUDED, UNKNOWN = "visible", "occluded", "unknown"
+
+
 class Coverage(Protocol):
     def observed(self, x: float, y: float, now_s: float) -> bool:
         """True when this source can currently see an object standing at (x, y)."""
+
+    # Optional: ``state(x, y, now_s) -> "visible" | "occluded" | "unknown"``; without it, observed() gives
+    # visible or unknown.
+
+
+def coverage_state(coverage, x, y, now_s):
+    state = getattr(coverage, "state", None)
+    if state is not None:
+        return state(x, y, now_s)
+    return VISIBLE if coverage.observed(x, y, now_s) else UNKNOWN
 
 
 class ObservationSource(Protocol):
@@ -135,23 +148,28 @@ class PushSource:
         pass
 
 
-def from_beacon_observation(record: dict, team: str) -> AnalysedObservation | None:
-    """Map one ``beacon-observation/1`` record (as JSON) to an ``AnalysedObservation``; None if unusable.
+def station_kind(kind, identity, team):
+    """Physical kind + absolute identity (schema 2) -> the station's kinds (own_robot / opponent_robot / ...)."""
+    if kind != "robot":
+        return kind
+    owner = (identity or {}).get("team")
+    return "own_robot" if owner == team else "opponent_robot" if owner else "unknown"
 
-    Only fields of that contract are read: ``kind``, ``position_m`` (world frame), ``acquisition_time_s``,
-    ``valid``, ``identity``, ``source``, ``covariance``.  The own robot is told apart by ``identity`` when the
-    beacon reports ``kind == "robot"``.
+
+def from_beacon_observation(record: dict, team: str, source: str | None = None) -> AnalysedObservation | None:
+    """Map one ``beacon-observation/2`` observation record (JSON) to an ``AnalysedObservation``; None if unusable.
+
+    Read: ``kind``, ``identity`` (``object_id``, ``team``), ``position_m`` (world frame; null when not valid),
+    ``acquisition_time_s``, ``valid``, ``covariance``, ``source.camera_id``.
     """
-    if record.get("frame", "world") != "world" or not record.get("valid", False):
+    if not record.get("valid", False) or record.get("position_m") is None:
         return None
     try:
         x, y = float(record["position_m"][0]), float(record["position_m"][1])
         t = float(record["acquisition_time_s"])
     except (KeyError, TypeError, ValueError, IndexError):
         return None
-    kind = str(record.get("kind", "unknown"))
-    if kind == "robot":
-        kind = "own_robot"
+    identity = record.get("identity") if isinstance(record.get("identity"), dict) else {}
     sigma = 0.0
     covariance = record.get("covariance")
     if covariance:
@@ -159,8 +177,9 @@ def from_beacon_observation(record: dict, team: str) -> AnalysedObservation | No
             sigma = max(float(covariance[0][0]), float(covariance[1][1])) ** 0.5
         except (TypeError, ValueError, IndexError):
             sigma = 0.0
-    return AnalysedObservation(kind, x, y, t, str(record.get("source", "beacon")), identity=record.get("identity"),
-                               sigma_m=sigma)
+    origin = source or (record.get("source") or {}).get("camera_id") or "beacon"
+    return AnalysedObservation(station_kind(str(record.get("kind", "unknown")), identity, team), x, y, t, str(origin),
+                               identity=identity.get("object_id"), sigma_m=sigma)
 
 
 @dataclass(frozen=True)
@@ -205,8 +224,19 @@ class WorldModel:
             out.append(Obstacle(obs.x, obs.y, obs.footprint_m + 2.0 * obs.sigma_m, obs.kind, obs.time_s))
         return out
 
+    def state(self, x, y, now_s):
+        """visible > occluded > unknown over the sources (module docstring)."""
+        best = UNKNOWN
+        for source in self.sources:
+            s = coverage_state(source.coverage(), x, y, now_s)
+            if s == VISIBLE:
+                return VISIBLE
+            if s == OCCLUDED:
+                best = OCCLUDED
+        return best
+
     def observed(self, x, y, now_s):
-        return any(source.coverage().observed(x, y, now_s) for source in self.sources)
+        return self.state(x, y, now_s) == VISIBLE
 
     def describe(self, now_s):
         return {"sources": [source.describe(now_s) for source in self.sources],

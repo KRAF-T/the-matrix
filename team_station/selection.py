@@ -6,9 +6,12 @@ PAMI half-width and a margin, intersects the polyline.  The PAMI never plans a d
 is blocked, it receives none (it stays in its écurie) unless ``allow_blocked`` is set.
 
 Unknown is not free: each path is also sampled every ``step_m`` and checked against the station's coverage
-(``observed(x, y, now_s)``).  A path whose samples are not all observed is ``unknown``; with
-``unknown_policy="allow"`` (default) it stays usable but ranks after an observed-free path for the same number of
-douves; with ``"avoid"`` it is not used.  Without any coverage every path is unknown.
+(``state(x, y, now_s)``: visible / occluded / unknown, or the older ``observed(x, y, now_s)`` boolean).  Status of a
+path, by precedence: ``blocked`` (an obstacle intersects it) > ``occluded`` (part of it is hidden right now behind a
+detected object or a masked image area) > ``unknown`` (part of it is covered by no source) > ``free`` (entirely
+visible and clear).  With ``unknown_policy="allow"`` (default) occluded and unknown paths stay usable but rank after
+a free path for the same number of douves; with ``"avoid"`` they are not used.  Without coverage every path is
+unknown.
 """
 from __future__ import annotations
 
@@ -56,6 +59,15 @@ def unknown_fraction(path, team, observed, now_s, step_m=0.05):
     return sum(1 for x, y in samples if not observed(x, y, now_s)) / len(samples)
 
 
+def coverage_fractions(path, team, state, now_s, step_m=0.05):
+    """(occluded share, unknown share) of the path's samples; ``state(x, y, now_s)`` -> visible/occluded/unknown."""
+    if state is None:
+        return 0.0, 1.0
+    samples = path_samples(path, team, step_m)
+    states = [state(x, y, now_s) for x, y in samples]
+    return states.count("occluded") / len(samples), states.count("unknown") / len(samples)
+
+
 def path_clearance(path, team, obstacles, margin_m=0.05):
     """Smallest free distance between the swept PAMI and any obstacle (negative = blocked), world frame."""
     points = world_polyline(path, team)
@@ -72,30 +84,36 @@ class Choice:
     distinct_douves: int
     total_length_m: float
     clearances: dict          # path id -> clearance (m)
-    status: dict = None       # path id -> "blocked" | "free" (observed) | "unknown"
-    unknown: dict = None      # path id -> unobserved share of the path
-    unknown_paths: int = 0    # chosen paths that are not entirely observed
+    status: dict = None       # path id -> "blocked" | "occluded" | "unknown" | "free" (entirely visible)
+    unknown: dict = None      # path id -> share of the path not visible (occluded or unknown)
+    unknown_paths: int = 0    # chosen paths that are not entirely visible
+    occluded: dict = None     # path id -> share of the path hidden right now
 
 
 def choose(pamis, team, obstacles, margin_m=0.05, allow_blocked=False, observed=None, now_s=0.0,
-           unknown_policy="allow", step_m=0.05):
-    """``pamis``: {pami_id: ecurie}; ``observed(x, y, now_s)``: station coverage (None: nothing observed).
+           unknown_policy="allow", step_m=0.05, state=None):
+    """``pamis``: {pami_id: ecurie}; ``state(x, y, now_s)`` (or ``observed``): station coverage (None: nothing seen).
 
-    Returns the best ``Choice``: most distinct douves, then fewest unknown paths, then shortest total length.
+    Returns the best ``Choice``: most distinct douves, then fewest paths not entirely visible, then shortest length.
     """
     if unknown_policy not in ("allow", "avoid"):
         raise ValueError("unknown_policy must be 'allow' or 'avoid'")
-    clearances, options, status, unknown = {}, {}, {}, {}
+    if state is None and observed is not None:
+        state = lambda x, y, t: "visible" if observed(x, y, t) else "unknown"  # noqa: E731
+    clearances, options, status, unknown, occluded = {}, {}, {}, {}, {}
     for pami_id, ecurie in pamis.items():
         usable = []
         for path in paths_for(ecurie):
             clearance = path_clearance(path, team, obstacles, margin_m)
             clearances[path.path_id] = clearance
-            unknown[path.path_id] = unknown_fraction(path, team, observed, now_s, step_m)
-            status[path.path_id] = ("blocked" if clearance < 0 else "unknown" if unknown[path.path_id] > 0 else "free")
+            hidden, uncovered = coverage_fractions(path, team, state, now_s, step_m)
+            occluded[path.path_id] = hidden
+            unknown[path.path_id] = hidden + uncovered
+            status[path.path_id] = ("blocked" if clearance < 0 else "occluded" if hidden > 0
+                                    else "unknown" if uncovered > 0 else "free")
             if clearance < 0 and not allow_blocked:
                 continue
-            if status[path.path_id] == "unknown" and unknown_policy == "avoid":
+            if status[path.path_id] in ("occluded", "unknown") and unknown_policy == "avoid":
                 continue
             usable.append(path)
         options[pami_id] = usable + [None]          # None: this PAMI stays home
@@ -113,5 +131,5 @@ def choose(pamis, team, obstacles, margin_m=0.05, allow_blocked=False, observed=
         if best_key is None or key > best_key:
             best_key = key
             best = Choice({i: p.path_id for i, p in zip(ids, combo) if p is not None}, len(douves), length, clearances,
-                          status, unknown, unknown_paths)
+                          status, unknown, unknown_paths, occluded)
     return best

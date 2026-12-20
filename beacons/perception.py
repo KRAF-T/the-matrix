@@ -17,91 +17,177 @@ import time
 import cv2
 import numpy as np
 
-from autonomy.vision import (ROBOT_TAG_SIZE_M, STONE_MARKER_ID, STONE_MARKER_SIZE_M, BeaconLocalizer, MarkerDetector,
-                             stone_hypotheses)
+from autonomy.vision import (ROBOT_TAG_SIZE_M, STONE_MARKER_ID, STONE_MARKER_SIZE_M, BeaconLocalizer, MarkerDetection,
+                             MarkerDetector, calibration_arrays, square_pose_candidates, stone_hypotheses)
 
-from .contract import Observation, isotropic_covariance
+from .contract import (CELL_NOT_VISIBLE, CELL_OCCLUDED, CELL_VISIBLE, Observation, isotropic_covariance, rle,
+                       robot_identity)
 
-# Identification plates in the simulator (the real ones are assigned by the organisers: configurable).
-DEFAULT_TAGS = {"yellow": 6, "blue": 1}
+# Identification plates in the simulator, marker id -> team owning the robot (the real ones are assigned by the
+# organisers: configurable).  Identities are absolute: the beacon's own team does not change them.
+DEFAULT_ROBOT_MARKERS = {6: "yellow", 1: "blue"}
+TABLE_X, TABLE_Y = (-1.0, 1.0), (-1.5, 1.5)
 
 
 class BeaconPipeline:
-    def __init__(self, team, calibration, *, own_marker=None, opponent_marker=None, detect_stones=False,
-                 min_side_px=18.0, max_reprojection_px=1.5, camera_id=None, robot_method="plane", plane_model=None):
+    """One fixed camera: image -> observations (world frame) + coverage grid.
+
+    ``detection`` (resolution study, see ``beacons/resolution_study.py``):
+      * ``scale`` < 1: detect on a downsampled image (``INTER_AREA``), then refine the corners at full resolution;
+      * ``decode_reduced``: 2, 4 or 8 to let the JPEG decoder produce the reduced image directly (simulation input
+        only: a camera module delivers raw frames);
+      * ``roi``: ``{"enabled", "margin_px", "full_scan_every"}``: between full scans, detect only in windows around
+        the markers found in the previous frame.
+    """
+
+    def __init__(self, team, calibration, *, robot_markers=None, detect_stones=False, min_side_px=18.0,
+                 max_reprojection_px=1.5, camera_id=None, robot_method="plane", plane_model=None, detection=None,
+                 coverage=None):
         if calibration.parent_frame != "world":
             raise ValueError("a beacon camera must be calibrated in the world frame")
         self.team = team
         self.calibration = calibration
         self.camera_id = camera_id or calibration.calibration_id
-        other = "blue" if team == "yellow" else "yellow"
-        self.own_marker = DEFAULT_TAGS[team] if own_marker is None else int(own_marker)
-        self.opponent_marker = DEFAULT_TAGS[other] if opponent_marker is None else int(opponent_marker)
+        self.robot_markers = {int(k): v for k, v in (robot_markers or DEFAULT_ROBOT_MARKERS).items()}
         self.detect_stones = detect_stones
         self.detector = MarkerDetector()
         self.localizers = {m: BeaconLocalizer(m, min_side_px=min_side_px, max_reprojection_px=max_reprojection_px)
-                           for m in (self.own_marker, self.opponent_marker)}
-        self.sizes = {self.own_marker: ROBOT_TAG_SIZE_M, self.opponent_marker: ROBOT_TAG_SIZE_M}
+                           for m in self.robot_markers}
+        self.sizes = {m: ROBOT_TAG_SIZE_M for m in self.robot_markers}
         if detect_stones:
             self.sizes[STONE_MARKER_ID] = STONE_MARKER_SIZE_M
-        self.kinds = ["robot", "opponent_robot"] + (["stone"] if detect_stones else [])
+        self.kinds = ["robot"] + (["stone"] if detect_stones else [])
         if robot_method not in ("pnp", "plane"):
             raise ValueError("robot_method must be 'pnp' or 'plane'")
         self.robot_method = robot_method
         self.plane = PlaneTagLocalizer(calibration, **(plane_model or {})) if robot_method == "plane" else None
+        self.detection = {"scale": 1.0, "decode_reduced": 1, "roi": {"enabled": False, "margin_px": 120,
+                                                                     "full_scan_every": 10}, **(detection or {})}
+        self.coverage_model = CoverageModel(calibration, min_side_px=min_side_px, **(coverage or {}))
+        self.K, self.dist, _ = calibration_arrays(calibration)
         self.frames = 0
         self.processing_s = 0.0
+        self.timing = {"decode_s": 0.0, "detect_s": 0.0, "pose_s": 0.0, "coverage_s": 0.0}
+        self.roi_boxes = []
+        self.full_scans = 0
+        self.last_coverage = None
 
+    # ------------------------------------------------------------------ image input
     def decode(self, jpeg: bytes):
-        return cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
+        reduced = int(self.detection.get("decode_reduced", 1))
+        flag = {1: cv2.IMREAD_GRAYSCALE, 2: cv2.IMREAD_REDUCED_GRAYSCALE_2, 4: cv2.IMREAD_REDUCED_GRAYSCALE_4,
+                8: cv2.IMREAD_REDUCED_GRAYSCALE_8}.get(reduced)
+        if flag is None:
+            raise ValueError("decode_reduced must be 1, 2, 4 or 8")
+        return cv2.imdecode(np.frombuffer(jpeg, np.uint8), flag)
 
-    def process_jpeg(self, jpeg: bytes, time_s: float, frame_sequence: int, mask=None):
-        """Decode and analyse one image.  ``mask`` (callable gray -> gray) injects occlusions in experiments."""
+    def process_jpeg(self, jpeg: bytes, time_s: float, frame_sequence: int, mask=None, mask_region=None):
+        """Decode and analyse one image.  ``mask`` (callable gray -> gray) injects occlusions in experiments;
+        ``mask_region`` (fractions of the image) is then reported as occluded in the coverage."""
         t0 = time.perf_counter()
         gray = self.decode(jpeg)
+        self.timing["decode_s"] += time.perf_counter() - t0
         if gray is None:
             return []
         if mask is not None:
             gray = mask(gray)
-        out = self.process_gray(gray, time_s, frame_sequence)
+        out = self.process_gray(gray, time_s, frame_sequence, mask_region=mask_region)
         self.processing_s += time.perf_counter() - t0
         return out
 
-    def process_gray(self, gray, time_s, frame_sequence):
+    # ------------------------------------------------------------------ detection
+    def _detect_in(self, image, scale, offset=(0.0, 0.0)):
+        """Raw ArUco detection on ``image`` (possibly reduced by ``scale``); corners in full-resolution pixels."""
+        corners, ids, _ = self.detector.detector.detectMarkers(image)
+        out = []
+        if ids is None:
+            return out
+        for c, i in zip(corners, ids.ravel()):
+            if int(i) in self.sizes:
+                out.append((int(i), c.reshape(4, 2).astype(np.float64) / scale + np.asarray(offset)))
+        return out
+
+    def _refine(self, gray, pts, scale):
+        if scale >= 1.0:
+            return pts
+        win = max(2, int(round(1.5 / scale)))
+        refined = pts.astype(np.float32).reshape(-1, 1, 2).copy()
+        cv2.cornerSubPix(gray, refined, (win, win), (-1, -1),
+                         (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.01))
+        return refined.reshape(4, 2).astype(np.float64)
+
+    def detect(self, gray):
+        """[(marker_id, corners full-res)] with the configured downsampling / ROI strategy."""
+        cfg = self.detection
+        reduced = int(cfg.get("decode_reduced", 1))
+        scale = float(cfg.get("scale", 1.0))
+        roi = cfg.get("roi") or {}
+        h, w = gray.shape[:2]
+        found = []
+        full = (not roi.get("enabled") or not self.roi_boxes
+                or self.frames % max(1, int(roi.get("full_scan_every", 10))) == 0)
+        if full:
+            self.full_scans += 1
+            image = gray if scale >= 1.0 else cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            found = [(i, self._refine(gray, pts, scale)) for i, pts in self._detect_in(image, scale)]
+        else:
+            margin = int(roi.get("margin_px", 120)) / reduced
+            for x0, y0, x1, y1 in self.roi_boxes:
+                xa, ya = max(0, int(x0 - margin)), max(0, int(y0 - margin))
+                xb, yb = min(w, int(x1 + margin)), min(h, int(y1 + margin))
+                if xb - xa < 8 or yb - ya < 8:
+                    continue
+                found += self._detect_in(gray[ya:yb, xa:xb], 1.0, (xa, ya))
+            seen = {}
+            for i, pts in found:                      # overlapping windows may find a marker twice
+                seen.setdefault((i, int(pts[:, 0].mean() // 4), int(pts[:, 1].mean() // 4)), (i, pts))
+            found = list(seen.values())
+        self.roi_boxes = [(pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()) for _, pts in found]
+        # Back to the calibration's pixel grid when the decoder reduced the image.
+        return [(i, pts * reduced + (reduced - 1) / 2.0) for i, pts in found] if reduced > 1 else found
+
+    def process_gray(self, gray, time_s, frame_sequence, mask_region=None):
         self.frames += 1
         source = {"camera_id": self.camera_id, "calibration_id": self.calibration.calibration_id,
                   "frame_sequence": int(frame_sequence)}
+        t0 = time.perf_counter()
+        detections = self.detect(gray)
+        t1 = time.perf_counter()
         observations = []
-        for k, det in enumerate(self.detector.detect(gray, self.calibration, self.sizes)):
+        for k, (marker, pts) in enumerate(detections):
             obs_id = f"{self.team}-{self.camera_id}:{frame_sequence}:{k}"
-            if det.marker_id in self.localizers:
+            det = MarkerDetection(marker, pts, square_pose_candidates(pts, self.sizes[marker], self.K, self.dist))
+            if marker in self.localizers:
                 observations.append(self._robot(det, time_s, source, obs_id))
-            elif det.marker_id == STONE_MARKER_ID:
+            elif marker == STONE_MARKER_ID:
                 o = self._stone(det, time_s, source, obs_id)
                 if o is not None:
                     observations.append(o)
+        t2 = time.perf_counter()
+        occluders = [(o.position_m[0], o.position_m[1]) for o in observations if o.valid and o.kind == "robot"]
+        self.last_coverage = self.coverage_model.grid(occluders, mask_region)
+        t3 = time.perf_counter()
+        self.timing["detect_s"] += t1 - t0
+        self.timing["pose_s"] += t2 - t1
+        self.timing["coverage_s"] += t3 - t2
         return observations
 
     def _robot(self, det, time_s, source, obs_id):
-        own = det.marker_id == self.own_marker
         loc = self.localizers[det.marker_id]
         fix = loc.estimate(det, self.calibration)
         if self.plane is not None and (fix is not None or loc.last_reason == "reprojection"):
             # Same detection and acceptance test on the image (size, PnP must find the upward solution); the
             # position comes from the known plate height instead of the PnP depth.
             fix = self.plane.estimate(det.corners) or fix
-        identity = {"marker_id": det.marker_id, "team": self.team if own else ("blue" if self.team == "yellow" else "yellow"),
-                    "label": "own_robot" if own else "opponent_robot"}
-        kind = "robot" if own else "opponent_robot"
+        identity = robot_identity(self.robot_markers[det.marker_id], det.marker_id)
         center = det.corners.mean(axis=0)
         if fix is None:
-            # Detected but not usable: position unknown (zeros) with an infinite-like covariance is not
-            # representable in JSON, so the observation is flagged invalid and carries only the image evidence.
-            return Observation(kind, time_s, [0.0, 0.0, 0.0], isotropic_covariance(0.0), None, 2 * math.pi, identity,
+            # Detected but not usable: no position; the image evidence stays in ``quality``.
+            return Observation("robot", time_s, None, isotropic_covariance(0.0), None, 2 * math.pi, identity,
                                False, loc.last_reason or "rejected",
                                {"side_px": loc.last_side_px, "image_xy": [float(center[0]), float(center[1])]},
                                source, obs_id)
-        return Observation(kind, time_s, [fix["x"], fix["y"], fix["z"]], isotropic_covariance(fix["sigma_xy"], fix["sigma_yaw"]),
+        return Observation("robot", time_s, [fix["x"], fix["y"], fix["z"]], isotropic_covariance(fix["sigma_xy"], fix["sigma_yaw"]),
                            fix["yaw"], 2 * math.pi, identity, True, "ok",
                            {"side_px": fix["side_px"], "reprojection_px": fix["reprojection_px"],
                             "image_xy": [float(center[0]), float(center[1])]}, source, obs_id)
@@ -113,11 +199,81 @@ class BeaconPipeline:
         ambiguous = h.face == "ambiguous"
         sigma = 0.01 + 0.01 * h.distance_m          # heuristic (documented), not a calibrated error model
         yaw = None if ambiguous or not math.isfinite(h.long_axis_yaw) else float(h.long_axis_yaw)
-        return Observation("stone", time_s, [float(v) for v in h.center], isotropic_covariance(sigma, None if yaw is None else 0.1),
-                           yaw, math.pi, {"marker_id": STONE_MARKER_ID, "label": "stone", "level": int(h.level), "face": h.face},
+        identity = {"object_id": None, "team": None, "marker": {"family": "aruco_4x4_50", "id": STONE_MARKER_ID},
+                    "level": int(h.level), "face": h.face}
+        return Observation("stone", time_s, None if ambiguous else [float(v) for v in h.center],
+                           isotropic_covariance(sigma, None if yaw is None else 0.1), yaw, math.pi, identity,
                            not ambiguous, "ambiguous" if ambiguous else "ok",
                            {"reprojection_px": float(h.reprojection_px), "ambiguity_ratio": float(min(h.ambiguity_ratio, 1e6)),
                             "distance_m": float(h.distance_m)}, source, obs_id)
+
+
+class CoverageModel:
+    """Which table cells this camera can see at ``height_m``, and which are hidden right now.
+
+    Static part, computed once from the calibration: a cell is visible when its centre at ``height_m`` projects
+    inside the image (``margin_px``) in front of the camera, close enough for a plate to measure ``min_side_px``.
+    Dynamic part, per frame: cells behind a detected robot (cylinder ``occluder_radius_m`` × ``occluder_height_m``
+    seen from the camera) and cells whose projection falls in a masked part of the image are *occluded*; the
+    cells of the detected robots themselves stay visible (they are observed, occupied).
+    """
+
+    def __init__(self, calibration, cell_m=0.05, height_m=None, min_side_px=18.0, margin_px=8.0, tag_size_m=None,
+                 occluder_radius_m=0.21, occluder_height_m=0.5):
+        from autonomy.vision import ROBOT_TAG_HEIGHT_M
+        self.cell_m = cell_m
+        self.height_m = ROBOT_TAG_HEIGHT_M if height_m is None else height_m
+        self.occluder_radius_m, self.occluder_height_m = occluder_radius_m, occluder_height_m
+        self.nx = int(round((TABLE_X[1] - TABLE_X[0]) / cell_m))
+        self.ny = int(round((TABLE_Y[1] - TABLE_Y[0]) / cell_m))
+        xs = TABLE_X[0] + (np.arange(self.nx) + 0.5) * cell_m
+        ys = TABLE_Y[0] + (np.arange(self.ny) + 0.5) * cell_m
+        gx, gy = np.meshgrid(xs, ys)                         # row-major, y outer
+        self.points = np.column_stack([gx.ravel(), gy.ravel(), np.full(gx.size, self.height_m)])
+        K, dist, T = calibration_arrays(calibration)
+        R, c = T[:3, :3], T[:3, 3]
+        self.camera = c
+        cam = (R.T @ (self.points - c).T).T                  # optical frame
+        in_front = cam[:, 2] > 0.05
+        rvec, _ = cv2.Rodrigues(R.T)
+        pixels, _ = cv2.projectPoints(self.points, rvec, -R.T @ c, K, dist)
+        self.pixels = pixels.reshape(-1, 2)
+        w, h = calibration.width, calibration.height
+        inside = ((self.pixels[:, 0] >= margin_px) & (self.pixels[:, 0] <= w - margin_px)
+                  & (self.pixels[:, 1] >= margin_px) & (self.pixels[:, 1] <= h - margin_px))
+        size = (tag_size_m or ROBOT_TAG_SIZE_M) * K[0, 0] / np.maximum(cam[:, 2], 1e-6)
+        self.visible = in_front & inside & (size >= min_side_px)
+        self.size = (w, h)
+
+    def grid(self, occluders=(), mask_region=None):
+        cells = np.where(self.visible, CELL_VISIBLE, CELL_NOT_VISIBLE).astype(np.int8)
+        if mask_region is not None:
+            x0, y0, x1, y1 = mask_region
+            w, h = self.size
+            u, v = self.pixels[:, 0] / w, self.pixels[:, 1] / h
+            hidden = self.visible & (u >= x0) & (u <= x1) & (v >= y0) & (v <= y1)
+            cells[hidden] = CELL_OCCLUDED
+        if occluders:
+            P, C = self.points, self.camera
+            d = P - C
+            dxy2 = np.maximum(d[:, 0] ** 2 + d[:, 1] ** 2, 1e-12)
+            r = self.occluder_radius_m
+            length = np.sqrt(dxy2)
+            for ox, oy in occluders:
+                # Horizontal closest approach of the ray to the cylinder axis, then the part of the ray inside the
+                # cylinder [s_in, s_out]; the ray is hidden if it is below the top anywhere there (lowest at an end).
+                s = ((ox - C[0]) * d[:, 0] + (oy - C[1]) * d[:, 1]) / dxy2
+                px, py = C[0] + s * d[:, 0], C[1] + s * d[:, 1]
+                gap2 = (px - ox) ** 2 + (py - oy) ** 2
+                inside = gap2 < r * r
+                half = np.sqrt(np.maximum(r * r - gap2, 0.0)) / length
+                s_in, s_out = np.clip(s - half, 0.0, 1.0), np.clip(s + half, 0.0, 1.0)
+                z_low = np.minimum(C[2] + s_in * d[:, 2], C[2] + s_out * d[:, 2])
+                own = np.hypot(P[:, 0] - ox, P[:, 1] - oy) < r
+                hidden = self.visible & inside & (s_out > s_in) & (z_low < self.occluder_height_m) & ~own
+                cells[hidden] = CELL_OCCLUDED
+        return {"cell_m": self.cell_m, "x0": TABLE_X[0], "y0": TABLE_Y[0], "nx": self.nx, "ny": self.ny,
+                "height_m": round(self.height_m, 4), "rle": rle(cells.tolist())}
 
 
 def occlusion_mask(region):

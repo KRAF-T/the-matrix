@@ -38,7 +38,7 @@ def compare(run: Path, cameras=("central", "lateral"), team="yellow"):
                 d = json.loads(line)
                 frames += 1
                 for o in pipeline.process_jpeg((raw / d["file"]).read_bytes(), d["time_s"], d["sequence"]):
-                    if o.kind != "robot" or not o.valid:
+                    if o.kind != "robot" or o.team != team or not o.valid:
                         continue
                     truth = truth_at(ts, poses, o.acquisition_time_s)
                     if truth is None:

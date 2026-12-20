@@ -166,3 +166,147 @@ architectures au score. Seuls deux constats sont nets : 8 matchs nominaux sur 8 
   avec la calibration de l'équipe. Les flux des robots ne contiennent plus les caméras de balise. Le test passe.
 - `python -m unittest discover -s tests/python` : 165 tests OK (38 ignorés sans simulateur).
   `python3 tests/run_godot_regressions.py` : 62 tests réussis, 0 échec.
+- Finalisation (§ 6) : `python -m unittest tests.python.test_beacons tests.python.test_beacons_v2` couvre le
+  schéma 2 (identités absolues, position nulle des invalides, carte de couverture), l'encodage compact
+  (aller‑retour, taille, authentification), les redémarrages (nouvelle séquence, paquets tardifs d'un
+  démarrage mort), le débit adaptatif, la coalescence et les priorités, les ombres de la carte de couverture et
+  l'isolation des équipes sous le superviseur ; `tests.python.test_pami_protocol` couvre la source balises de la
+  station et l'état occulté. Ensemble : 252 tests OK (41 ignorés sans simulateur). Régressions Godot : 62/62 ;
+  `RUN_GODOT_INTEGRATION=1` sur `test_match_supervisor_integration` : 7 OK ; ports de balise (graphique) : OK.
+
+## 6. Finalisation : deux équipes, PAMI, réseau perturbé, résolution
+
+Cette section couvre la finalisation après l'intégration de la PR PAMI (#19) : contrat
+`beacon-observation/2`, station PAMI alimentée par les balises, balises des deux équipes sous le superviseur,
+protocole pour réseau saturé, étude de résolution. Données : [data/distributed-perception-001/finalisation/](data/distributed-perception-001/finalisation/)
+(pour chaque cas : `summary.json`, configuration du superviseur, journal de la station, bilans des balises
+par équipe) et [distributed-perception-resolution.md](distributed-perception-resolution.md).
+
+> Toujours en simulation, sur un seul Mac (Godot fenêtré, deux programmes de robot, deux PAMI, la station,
+> quatre processus de balise, quatre émulateurs réseau). **Aucune performance n'est validée sur Raspberry Pi.**
+
+### 6.1 Protocole des matchs
+
+`python -m examples.distributed_perception.full_match --out runs/dp-full` : cinq matchs complets de 100 s par
+`match_supervisor.py`, mode `dual`. Dans chacun :
+
+- les deux programmes de référence (`autonomy.program`, `dp_base.json`) jouent l'un contre l'autre ;
+- les balises `central` (mât de chaque équipe) et `lateral` de **chaque équipe**, en 1920×1080 à 10 Hz, sont
+  retirées du flux des robots : leurs corrections de pose ne viennent que des balises ;
+- les deux PAMI jaunes et la station jaune tournent ; la station reçoit les observations et la couverture
+  des balises jaunes, **aucune image** (`station_cameras` vide, `--perception beacons`).
+
+| Cas | Réseau jaune | Réseau bleu | Balises jaunes | Protocole |
+|---|---|---|---|---|
+| `nominal` | 4 ± 2 ms, 0,5 % pertes, 2 Mbit/s | idem | — | JSON, 10 Hz |
+| `disturbed` | 40 ± 25 ms, 3 % pertes + rafales, 128 kbit/s utiles, coupure 30‑34 s | 2 % pertes | `central` redémarre à 45 s (3 s), image `lateral` masquée 60‑66 s ; radio PAMI 10 % de pertes | JSON, 10 Hz |
+| `disturbed_compact` | idem `disturbed` | idem | idem | compact, coalescence, priorités, carte ≤ 1 Hz, débit adaptatif 2‑10 Hz |
+| `saturated_json` | 30 ± 15 ms, 2 % pertes, **16 kbit/s utiles**, file de 3 ko | idem | — | JSON, 10 Hz |
+| `saturated_compact` | idem | idem | — | compact, coalescence, priorités, carte ≤ 1 Hz, débit adaptatif 2‑10 Hz |
+
+Ces profils réseau sont des hypothèses de scénario, pas des mesures d'un lieu de compétition.
+
+### 6.2 Résultats
+
+| Cas | Équipe | Lots envoyés / reçus | kbit/s reçus | Lots perdus | Redémarrages vus | Corrections acceptées | Âge p95 (s) |
+|---|---|---|---|---|---|---|---|
+| nominal | jaune | 1 988 / 1 979 | 334 | 9 | 0 | 1 961 | 0,10 |
+| | bleu | 1 992 / 1 978 | 332 | 9 | 0 | 1 910 | 0,10 |
+| disturbed | jaune | 1 976 / 854 | 123 | 1 093 | 1 | **35** (719 trop vieilles) | 1,05 |
+| | bleu | 2 010 / 1 974 | 325 | 31 | 0 | 1 899 | 0,07 |
+| disturbed_compact | jaune | 1 314 / 1 105 | 15 | 208 | 1 | **1 041** | 0,17 |
+| | bleu | 1 899 / 1 862 | 23 | 30 | 0 | 1 735 | 0,09 |
+| saturated_json | jaune | 2 013 / 119 | 16 | 1 156 | 0 | **0** (99 trop vieilles) | 1,57 |
+| | bleu | 2 018 / 120 | 16 | 1 601 | 0 | **0** (97 trop vieilles) | 1,57 |
+| saturated_compact | jaune | 882 / 864 | 12 | 16 | 0 | **841** | 0,34 |
+| | bleu | 873 / 856 | 12 | 14 | 0 | 777 | 0,38 |
+
+Score et PAMI (station jaune) :
+
+| Cas | Score jaune / bleu | Points PAMI | Statut des chemins à la décision |
+|---|---|---|---|
+| nominal | 18 / 6 | 0 | les 6 chemins bloqués à 84 s (notre robot en (0,61 ; 0,64), l'adversaire en (−0,69 ; −0,56)) : les deux PAMI restent |
+| disturbed | 18 / 6 | 10 | aucune carte fraîche (file d'attente de 1 s) : 6 chemins **inconnus**, envoyés en politique `allow` |
+| disturbed_compact | 18 / 18 | 0 | 6 chemins bloqués à 84 s, comme en nominal |
+| saturated_json | 16 / 13 | 10 | 6 chemins **inconnus** (aucune carte fraîche) |
+| saturated_compact | 18 / 2 | 5 | 2 chemins libres côté « near », 4 bloqués : un seul PAMI envoyé |
+
+Les scores des robots varient d'un match à l'autre avec le jeu de l'adversaire (le programme bleu joue
+réellement) ; ils ne servent pas à comparer les protocoles. Les indicateurs de perception le font.
+
+### 6.3 Analyse
+
+**Le JSON ne tient pas un réseau saturé ; le protocole compact, si.** À 16 kbit/s utiles, les lots JSON
+(≈ 1,9 ko) remplissent la file de l'émulateur : 94 % sont jetés, ceux qui passent ont 1,5 s de retard, et la
+fusion n'en accepte **aucun** (âge maximal 0,5 s). Avec le même lien, le protocole compact réduit le lot à
+≈ 170 octets, la coalescence garde une observation par objet, et le débit adaptatif descend à 2‑4,5 Hz par
+balise : 98 % des lots arrivent, avec 0,17 s de délai médian, et le robot accepte 841 corrections (âge p95
+0,34 s). Le cas `disturbed` montre la même chose à 128 kbit/s : 35 corrections en JSON, 1 041 en compact.
+
+**Redémarrage.** Dans `disturbed` et `disturbed_compact`, la balise `yellow-central` redémarre à 45 s,
+reste muette 3 s, puis revient avec un nouveau `boot_id` et une séquence à 0. Le récepteur du robot compte un
+redémarrage et accepte ses lots dès le premier ; la fusion journalise `beacon_restart` à 48,7 s. Avec le schéma 1,
+tous ces lots auraient été écartés comme « anciens » jusqu'à ce que la séquence dépasse ≈ 450.
+
+**Isolation.** Dans chaque match, les récepteurs n'ont rejeté aucun paquet (aucun lot d'une équipe n'atteint
+l'autre : ports, clés et processus distincts). Le refus des lots signés avec la clé de l'autre équipe, ou
+annonçant l'autre équipe avec une clé fuitée, est couvert par les tests unitaires.
+
+**Station : libre, occulté, inconnu.** La station n'a reçu aucune image. Quand les cartes de couverture sont
+fraîches (`nominal`, `disturbed_compact`, `saturated_compact`), elle classe chaque chemin d'après les robots
+réellement détectés : bloqué ou libre. Quand elles sont trop vieilles (`disturbed`, `saturated_json`), elle
+classe tous les chemins **inconnus**, jamais libres ; la politique `allow` les utilise quand même, `avoid`
+aurait gardé les PAMI. L'état **occulté** (zone cachée derrière un robot détecté ou par une zone masquée de
+l'image) est vérifié par les tests unitaires ; dans ces matchs, aucun chemin n'était occulté à l'instant
+de la décision.
+
+**Constat sur la stratégie, hors périmètre.** En `nominal` et `disturbed_compact`, la station garde les deux
+PAMI parce que notre propre robot occupe les couloirs « far » entre 80 et 85 s, et l'adversaire les couloirs
+« near ». La perception est correcte ; c'est la coordination robot / PAMI qui coûte les 10 points. Pistes :
+dégager les couloirs avant 85 s dans la stratégie du robot, ou faire prédire par la station la position de notre
+robot au départ des PAMI au lieu de la traiter comme un obstacle fixe.
+
+### 6.4 Résolution jusqu'à 16 MP
+
+`python -m beacons.resolution_study` rend des images synthétiques depuis la géométrie exacte de la balise
+centrale du simulateur (mêmes position, orientation et champ vertical), avec quatre plaques de robot dont deux
+dans les coins éloignés, à 1280×720, 1920×1080, 2328×1748 (mode binné 4 MP) et 4624×3472 (16 MP, profil
+`hawkeye_reference`). Tableau complet : [distributed-perception-resolution.md](distributed-perception-resolution.md).
+Mesures sur le Mac de développement (arm64), **pas sur un Raspberry Pi**.
+
+| Résolution | Stratégie | Détection (médiane / moyenne) | Plaques trouvées | Erreur p50 / max |
+|---|---|---|---|---|
+| 1920×1080 | pleine résolution | 27,8 / 28,2 ms | 3,2 / 4 | 0,6 / 2,3 mm |
+| 1920×1080 | ROI | 6,7 / 9,3 ms | 3,1 / 4 | 0,6 / 2,2 mm |
+| 2328×1748 | pleine résolution | 52,7 / 63,0 ms | 4 / 4 | 0,4 / 2,6 mm |
+| 2328×1748 | ROI | 7,5 / 14,2 ms | 4 / 4 | 0,4 / 2,6 mm |
+| 4624×3472 | pleine résolution | 196 / 212 ms | 4 / 4 | 0,1 / 0,6 mm |
+| 4624×3472 | sous‑échantillonnage ×0,5 + raffinement | 27,5 / 27,9 ms | 4 / 4 | 0,2 / 1,4 mm |
+| 4624×3472 | ROI (balayage complet toutes les 10 images) | 9,2 / 35,9 ms | 4 / 4 | 0,1 / 0,6 mm |
+
+- La plaque la plus éloignée mesure 14,5 px en 1080p, sous le seuil de 18 px : elle n'est jamais utilisée.
+  Elle en fait 23 px en 4 MP et 46 px en 16 MP. **La résolution sert d'abord la portée.**
+- En 16 MP, la détection pleine image coûte ≈ 200 ms par image sur le Mac : 10 Hz est hors d'atteinte
+  sans réduction. Le sous‑échantillonnage ×0,5 avec raffinement des coins en pleine résolution garde toutes
+  les plaques et une erreur ≤ 1,4 mm pour ≈ 7× moins de calcul. Le suivi par ROI descend à 9 ms en régime
+  établi ; sa moyenne (36 ms) est dominée par le balayage complet périodique, qu'il faudrait étaler sur
+  plusieurs images.
+- Un sous‑échantillonnage trop fort fait perdre des plaques (×0,25 et décodage /4). Surtout, sur des plaques
+  d'environ 12 px ou moins dans l'image réduite, il produit des positions **fausses de 2,5 à 20 cm** (erreurs
+  maximales du tableau complet) que les contrôles actuels (taille projetée, reprojection, normale vers le
+  haut) ne rejettent pas. Il faut fixer un plancher de taille dans l'image réduite avant de l'utiliser en match.
+- Le décodage JPEG (52 ms en 16 MP) est un artefact de la simulation : un Pi qui lit sa caméra par libcamera
+  reçoit du YUV, dont le plan Y est l'image en niveaux de gris. Le décodage réduit (`IMREAD_REDUCED_*`) n'a
+  donc d'intérêt qu'en simulation.
+
+Le banc reste à faire sur le Pi retenu, à la résolution retenue : cadence soutenue, température, et les
+mêmes stratégies.
+
+### 6.5 Ce qui reste ouvert après la finalisation
+
+- Mesures sur Raspberry Pi (traitement, capture YUV, température) et mesure du réseau réel du lieu.
+- Coordination robot / PAMI (§ 6.3).
+- Plancher de taille de plaque pour la détection sous‑échantillonnée (§ 6.4).
+- L'occultation est modélisée pour les robots détectés et les masques d'image ; un obstacle non détecté
+  (pierres hautes, PAMI) n'occulte rien dans la carte.
+- Le chiffrement des lots (le HMAC authentifie sans chiffrer).

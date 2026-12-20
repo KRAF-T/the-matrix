@@ -2,7 +2,8 @@
 
     python -m beacons.netem --listen 127.0.0.1:8820 --forward 127.0.0.1:8821 --config net.json --stats net.json
 
-UDP datagrams received on ``--listen`` are forwarded to ``--forward`` after the configured impairments:
+UDP datagrams received on ``--listen`` are forwarded to every ``--forward`` address (comma-separated: one radio
+transmission heard by several consumers, e.g. the robot and the team station) after the configured impairments:
 
 * ``latency_ms`` + ``jitter_ms`` (normal, truncated at 0; reordering follows from jitter, as on a real link);
 * ``bandwidth_kbps`` with a tail-drop queue of ``queue_limit_bytes`` (serialisation delay, congestion losses);
@@ -43,7 +44,7 @@ class NetworkEmulator:
         if unknown:
             raise ValueError(f"unknown network keys: {sorted(unknown)}")
         self.cfg = {**DEFAULTS, **config}
-        self.forward = forward
+        self.forwards = forward if isinstance(forward, list) else [forward]
         self.rng = random.Random(self.cfg["seed"])
         self.rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.rx.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
@@ -117,7 +118,8 @@ class NetworkEmulator:
                     continue
                 heapq.heappop(self.heap)
             try:
-                self.tx.sendto(packet, self.forward)
+                for forward in self.forwards:
+                    self.tx.sendto(packet, forward)
                 self.stats["forwarded"] += 1
                 self.stats["bytes_out"] += len(packet)
                 self.stats["delay_ms"].append(1000.0 * (time.monotonic() - arrived))
@@ -159,7 +161,7 @@ def main(argv=None):
     ap.add_argument("--config")
     ap.add_argument("--stats")
     args = ap.parse_args(argv)
-    emu = NetworkEmulator(_addr(args.listen), _addr(args.forward), json.loads(Path(args.config).read_text()) if args.config else {})
+    emu = NetworkEmulator(_addr(args.listen), [_addr(a) for a in args.forward.split(",")], json.loads(Path(args.config).read_text()) if args.config else {})
 
     def _term(*_):
         emu.stop.set()

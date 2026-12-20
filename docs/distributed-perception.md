@@ -10,8 +10,8 @@ Ce document décrit les interfaces à respecter pour porter les balises sur Rasp
 de match. Les mesures sont dans le [rapport de validation](validation/DISTRIBUTED-PERCEPTION-001.md).
 
 > **Aucune performance n'est validée sur Raspberry Pi.** Les temps de traitement indiqués ont été mesurés sur
-> le Mac de développement. Le scénario « calculateur lent » applique un facteur ×6 supposé, pas une mesure. Un
-> banc matériel reste à faire (§ 8).
+> le Mac de développement. Le scénario « calculateur lent » applique un facteur ×6 supposé, pas une mesure ;
+> l'étude de résolution (§ 9) aussi est mesurée sur le Mac. Un banc matériel reste à faire (§ 8).
 
 ## 1. Architecture
 
@@ -26,99 +26,181 @@ de match. Les mesures sont dans le [rapport de validation](validation/DISTRIBUTE
       │ beacons.node   │      │ beacons.node   │  1 processus  │
       │ (≙ Pi central) │      │ (≙ Pi lateral) │  par balise   │
       └───────┬────────┘      └───────┬────────┘               │
-              │ UDP, lots signés HMAC (beacon-observation/1)   │
-            ┌─▼──────────────────────▼─┐                       │
-            │ beacons.netem (≙ Wi-Fi)  │ latence, gigue, débit, │
-            │ 1 processus par équipe   │ pertes, coupures       │
-            └────────────┬─────────────┘                       │
-                         │                                     │
-         ┌───────────────▼─────────────────────────────────────▼───┐
-         │ Code de match (autonomy.controller)                     │
-         │  ObservationReceiver ─► BeaconFusion ─► StateEstimator  │
-         └─────────────────────────────────────────────────────────┘
+              │ UDP, lots signés (beacon-observation/2)  ▲     │
+            ┌─▼──────────────────────▼─┐   rapports BRP2 │     │
+            │ beacons.netem (≙ Wi-Fi)  │ (lien retour,   │     │
+            │ 1 processus par équipe   │  débit adaptatif)     │
+            └──────┬──────────────┬────┘                 │     │
+                   │              │                      │     │
+   ┌───────────────▼───────────┐ ┌▼──────────────────────┴─────▼──────────┐
+   │ Station PAMI              │ │ Code de match (autonomy.program)       │
+   │ team_station.beacons      │ │  ObservationReceiver ─► BeaconFusion   │
+   │ obstacles + couverture    │ │  ─► StateEstimator                     │
+   └───────────────────────────┘ └────────────────────────────────────────┘
 ```
+
+Chaque équipe a sa propre chaîne (balises, réseau émulé, clé) ; `match_supervisor.py` lance celles des deux
+équipes (§ 7.1). Aucune image n'atteint le robot ni la station pour les caméras de balise.
 
 | Élément | Fichier | Rôle |
 |---|---|---|
 | Ports de balise | `arena.gd` (`start_beacon_streams`), `camera_stream.gd` (`beacon_targets`, `withheld_camera_ids`) | Chaque image d'une caméra de balise est recopiée sur le port de sa balise, sans rendu supplémentaire. Avec `withhold_from_robot`, ces caméras disparaissent du flux du robot. |
-| Contrat | `beacons/contract.py` | Schéma `beacon-observation/1`, encodage, authentification par équipe. |
+| Contrat | `beacons/contract.py`, `beacons/compact.py` | Schéma `beacon-observation/2`, encodages JSON et compact, authentification par équipe. |
 | Perception | `beacons/perception.py` | Image → observations. Réutilise la détection ArUco et la calibration existantes (`autonomy.vision`). |
-| Processus balise | `beacons/node.py` | Réception caméra, acquisition, traitement, publication, pannes, occultations, enregistrement brut local. |
+| Processus balise | `beacons/node.py` | Réception caméra, acquisition, traitement, priorités, publication (périodique, immédiate ou adaptative), redémarrages, pannes, occultations, enregistrement brut local. |
 | Réseau | `beacons/netem.py` | Émulation du lien balises → robot. |
-| Réception robot | `beacons/receiver.py` | Réception UDP authentifiée, déduplication, statistiques. |
+| Réception | `beacons/receiver.py` | Réception UDP authentifiée, ordre par démarrage de balise, rapports pour le débit adaptatif, statistiques. Même classe au robot et à la station. |
+| Station PAMI | `team_station/beacons.py` | Source d'observations de la station : obstacles et couverture issus des balises, sans vidéo. |
+| Superviseur | `beacons/supervised.py`, `match_supervisor.py` | Lancement des balises des deux équipes autour d'un match à deux programmes, isolation des données. |
 | Fusion | `beacons/fusion.py` | Correction de pose datée, contrôle d'âge, réacquisition, modèle du monde (adversaires, pierres). |
-| Banc | `beacons/deploy.py`, `beacons/matrix.py`, `beacons/analysis.py` | Lancement des processus autour d'un match, matrice de validation, analyse hors ligne (vérité terrain réservée à l'évaluation). |
+| Banc | `beacons/deploy.py`, `beacons/matrix.py`, `beacons/analysis.py`, `beacons/resolution_study.py`, `examples/distributed_perception/full_match.py` | Lancement des processus, matrice de validation, analyse hors ligne (vérité terrain réservée à l'évaluation), étude de résolution, matchs complets à deux équipes. |
 
 Le traitement était auparavant fait dans le contrôleur de match (`AutonomousController._camera`, branche
 `beacon_cameras`). Il en a été extrait vers `beacons/perception.py`. Cette branche reste disponible, en
 appelant le même pipeline et la même fusion, pour comparer les deux architectures (mode `inline`).
 
-## 2. Contrat d'observation `beacon-observation/1`
+## 2. Contrat d'observation `beacon-observation/2`
 
-Une balise publie des **lots** (`ObservationBatch`), un datagramme UDP chacun.
+Une balise publie des **lots** (`ObservationBatch`), un datagramme UDP chacun. Le schéma 2 remplace le
+schéma 1 : identités absolues, gestion des redémarrages, carte de couverture, encodage compact. Un
+consommateur refuse tout autre schéma.
 
 ### 2.1 Lot
 
 | Champ | Type | Sens |
 |---|---|---|
-| `schema` | `"beacon-observation/1"` | Toute autre valeur est refusée. |
-| `team` | `"yellow"` \| `"blue"` | Équipe propriétaire. Un robot refuse les lots d'une autre équipe. |
+| `schema` | `"beacon-observation/2"` | Toute autre valeur est refusée. |
+| `team` | `"yellow"` \| `"blue"` | Équipe propriétaire de la balise. Un consommateur refuse les lots d'une autre équipe. |
 | `beacon_id` | chaîne | Identité stable du calculateur, p. ex. `yellow-central`. |
 | `camera_id` | chaîne | Caméra analysée (`central`, `lateral`, `support_a`…). |
-| `sequence` | entier ≥ 0 | +1 par lot. Les trous signalent des lots perdus ; un lot plus ancien que le dernier reçu est ignoré. |
+| `boot_id` | chaîne non vide | Tiré au hasard à chaque démarrage du processus de la balise (16 caractères hexadécimaux en simulation). |
+| `boot_started_s` | réel \| null | Heure de match du démarrage, dès que la balise connaît l'horloge. |
+| `sequence` | entier ≥ 0 | Repart de 0 à chaque démarrage, +1 par lot (§ 2.4). |
 | `publish_time_s` | réel \| null | Estimation par la balise de l'horloge de match à l'envoi. |
 | `status` | objet | Santé de la balise (§ 2.3). |
 | `analysed` | objet | `frames`, `first_time_s`, `last_time_s`, `kinds` : images analysées depuis le lot précédent. Un lot sans observation mais avec `frames > 0` signifie « regardé, rien vu ». |
-| `observations` | liste | Objets `Observation` (§ 2.2). |
+| `observations` | liste | Objets `Observation` (§ 2.2), triés par priorité (§ 2.6). |
+| `coverage` | objet \| null | Carte de visibilité de la dernière image analysée (§ 2.5). `null` : pas de carte dans ce lot. |
+| `dropped` | entier ≥ 0 | Observations écartées de ce lot faute de place (budget d'octets, § 2.6). |
 | `diag` | objet | Diagnostic de simulation uniquement (`send_mono_us`) ; jamais nécessaire au consommateur. |
 
 Une balise publie aussi des lots vides : ce sont ses battements de cœur. Si aucun lot n'arrive, la balise est
-muette (panne ou réseau coupé) ; ce cas est distinct de « rien vu ».
+muette (panne, redémarrage ou réseau coupé) ; ce cas est distinct de « rien vu ».
 
 ### 2.2 Observation
 
 | Champ | Type | Sens |
 |---|---|---|
-| `kind` | `robot`, `opponent_robot`, `stone`, `construction`, `pami`, `unknown` | `robot` = notre robot. `construction` et `pami` sont réservés (§ 6). |
+| `kind` | `robot`, `pami`, `stone`, `construction`, `unknown` | Type **physique** de l'objet, indépendant de l'équipe qui regarde. `construction` et `pami` sont réservés (§ 6). |
+| `identity` | objet | Identité **absolue** (§ 2.2.1). |
 | `acquisition_time_s` | réel | Instant d'exposition de l'image, **en horloge de match** (§ 3). |
-| `frame` | `"world"` | Repère monde : origine au centre de la table, +X vers le fond (opposé au public), +Y vers le côté jaune, +Z vers le haut, mètres. |
-| `position_m` | `[x, y, z]` | Position dans le repère monde. |
+| `frame` | `"world"` | Repère monde : origine au centre de la table, +X vers le fond, +Y vers le côté jaune, +Z vers le haut, mètres. |
+| `position_m` | `[x, y, z]` \| `null` | Position dans le repère monde. **`null` si et seulement si `valid` est faux.** |
 | `yaw_rad` | réel \| null | Cap autour de +Z. `null` si inconnu. |
 | `yaw_period_rad` | 2π ou π | π pour un objet symétrique (pierre). |
 | `covariance` | 3×3 | Covariance de (x, y, cap), axes du monde. Lignes et colonnes du cap à 0 si le cap est inconnu. |
-| `identity` | objet | `marker_id`, `team`, `label` ; pour une pierre : `level`, `face`. |
-| `valid` | booléen | `false` : détecté mais inutilisable. La position n'a alors aucun sens. |
-| `validity` | chaîne | `ok`, `too_small`, `reprojection`, `no_upward_solution`, `plane_size`, `ambiguous`… |
-| `quality` | objet | Propre au détecteur : `side_px`, `reprojection_px`, `image_xy`, `processing_ms`… |
+| `valid` | booléen | `false` : détecté mais inutilisable (pas de position). |
+| `validity` | chaîne | `ok`, `too_small`, `reprojection`, `no_upward_solution`, `ambiguous`, `not_applicable`, `rejected`. |
+| `quality` | objet | Propre au détecteur : `side_px`, `reprojection_px`, `image_xy` (où regarder dans l'image, y compris pour une détection invalide), `processing_ms`… |
 | `source` | objet | `camera_id`, `calibration_id`, `frame_sequence`. |
 | `obs_id` | chaîne | `<équipe>-<caméra>:<séquence image>:<index>`. |
 
+#### 2.2.1 Identité
+
+```json
+{"object_id": "blue/robot", "team": "blue", "marker": {"family": "aruco_4x4_50", "id": 1}}
+```
+
+- `object_id` : identifiant stable de l'objet sur la table (`yellow/robot`, `blue/robot`, plus tard
+  `yellow/pami_1`…), `null` pour un objet anonyme (une pierre).
+- `team` : équipe **propriétaire de l'objet**, `null` si l'objet n'appartient à personne.
+- `marker` : marqueur qui l'a identifié. Pour une pierre, l'identité porte aussi `level` et `face`.
+
+L'identité ne dépend pas de la balise qui l'observe : une balise bleue qui voit le robot jaune publie
+`yellow/robot`, exactement comme une balise jaune. C'est le consommateur qui décide « c'est moi » ou « c'est
+l'adversaire », en comparant `identity.team` à sa propre équipe. Le schéma 1 codait ce point de vue dans le
+type (`robot` / `opponent_robot`), ce qui rendait les lots ambigus dès qu'ils sortaient de l'équipe. Les plaques
+sont configurées par balise (`robot_markers`, `{marker_id: équipe}`), 6 jaune et 1 bleu dans le simulateur.
+
 Le consommateur ne doit **jamais** utiliser une observation invalide pour estimer une pose. Il peut s'en
-servir comme indice de présence.
+servir comme indice de présence (`quality.image_xy`).
 
 ### 2.3 État de la balise (`status`)
 
-`state` (`starting`, `ok`, `degraded`, `no_camera`, `stopping`), `frames_received`, `frames_processed`,
-`frames_skipped` (images écrasées pendant que le calculateur était occupé ou décimées), `last_frame_time_s`,
-`processing_ms_last`, `processing_ms_mean`, `clock` (origine de l'horodatage, `match_clock` en simulation),
-`detail`.
+`state` (`starting`, `ok`, `degraded`, `no_camera`, `stopping`), `frames_received`, `frames_processed`
+(depuis le démarrage courant), `frames_skipped` (images écrasées pendant que le calculateur était occupé, ou
+décimées), `last_frame_time_s`, `processing_ms_last`, `processing_ms_mean`, `clock` (origine de l'horodatage,
+`match_clock` en simulation), `detail`.
 
-### 2.4 Transport et authentification
+### 2.4 Redémarrage d'une balise
 
-Un paquet a la forme `BOB1` (4 octets) + HMAC‑SHA256(clé d'équipe, corps) (32 octets) + corps JSON UTF‑8.
-Sa taille est limitée à 60 000 octets.
+Un calculateur qui redémarre perd son compteur : sa séquence repart de 0. Avec le schéma 1, le robot ignorait
+alors tous les lots jusqu'à ce que la séquence dépasse l'ancienne valeur, parfois pendant tout le reste du match.
 
-- La clé est **propre à chaque équipe** et fournie hors bande. Dans le banc, le lanceur la génère pour chaque
-  match et la transmet par la variable `BEACON_TEAM_KEY`. Sur la table réelle, elle serait provisionnée sur le
-  Pi et sur le robot.
-- Un paquet signé avec la clé d'une autre équipe, annonçant une autre équipe, altéré, ou d'un autre schéma est
-  rejeté et compté (`receiver.stats`).
-- Le HMAC authentifie l'émetteur mais **ne chiffre pas** le contenu. L'adversaire qui écoute le réseau peut lire
-  les positions publiées. Si c'est un problème, il faudra chiffrer (AEAD) ; ce n'est pas implémenté.
+Le récepteur (`ObservationReceiver.accept`) suit maintenant chaque balise **par démarrage** :
 
-Ordre de grandeur mesuré : environ 1,3 ko par lot avec deux observations, soit environ 250 kbit/s pour deux
-balises publiant à 10 Hz. Le JSON est volontairement lisible ; un encodage binaire tiendrait en environ 60
-octets par observation (piste en § 8).
+| Lot reçu | Décision | Compteur |
+|---|---|---|
+| Même `boot_id`, `sequence` > dernière | accepté (un saut compte les lots perdus) | `sequence_gaps` |
+| Même `boot_id`, `sequence` ≤ dernière | doublon ou retard : ignoré | `stale_or_duplicate` |
+| Nouveau `boot_id`, `boot_started_s` ≥ démarrage courant | **redémarrage** : accepté, la séquence repart de ce lot | `restarts` |
+| `boot_id` déjà remplacé, ou démarré plus tôt | paquet tardif d'un processus mort : ignoré | `stale_boot` |
+
+La fusion du robot journalise `beacon_restart` (ancien et nouveau `boot_id`). Une balise qui redémarre ne
+transmet rien de son démarrage précédent : file, couverture et statistiques repartent de zéro.
+
+### 2.5 Couverture : libre, occulté, inconnu
+
+Ne rien voir n'est pas voir du vide. Chaque lot peut porter la carte de ce que la caméra **voyait** dans la
+dernière image analysée, à hauteur de plaque (0,45 m) :
+
+```json
+"coverage": {"cell_m": 0.05, "x0": -1.0, "y0": -1.5, "nx": 40, "ny": 60, "height_m": 0.4503,
+             "rle": [[0, 812], [1, 37], [2, 3], ...]}
+```
+
+Cellules ligne par ligne (y extérieur, x intérieur), codées en plages `[valeur, longueur]` :
+
+| Valeur | Sens |
+|---|---|
+| 0 | hors champ, ou trop loin pour qu'une plaque y soit mesurable (moins de `min_side_px`) |
+| 1 | **visible** : sans observation à cet endroit, la zone est vue libre |
+| 2 | **occultée** : dans le champ, mais cachée maintenant, derrière un robot détecté (cylindre de 0,21 m de rayon et 0,5 m de haut) ou par une zone masquée de l'image |
+
+La partie fixe (champ, résolution) se calcule une fois à partir de la calibration. La partie variable
+(ombres des robots détectés, masques) est recalculée à chaque image (`beacons.perception.CoverageModel`, moins
+de 0,5 ms en 1080p). Un consommateur combine les balises ainsi : visible si une balise voit le point, sinon
+occulté si une balise l'a caché, sinon inconnu. Une carte n'est valable que tant que l'image qu'elle décrit
+est récente : passé `coverage_max_age_s` (1 s à la station), la balise ne rend plus rien visible.
+
+### 2.6 Transport, priorités et débit
+
+Deux encodages portent le même contenu, au choix de la balise :
+
+| Encodage | Préfixe | Corps | Lot de 2 robots, sans carte / avec carte |
+|---|---|---|---|
+| JSON | `BOB2` + HMAC‑SHA256 tronqué à 16 octets | JSON UTF‑8 | 1 706 / 2 171 octets |
+| Compact | `BOC2` + HMAC‑SHA256 tronqué à 16 octets | binaire petit‑boutiste (`beacons/compact.py`) | 168 / 363 octets |
+
+L'encodage compact code les positions au dixième de millimètre, le cap à 10⁻⁴ rad et les écarts‑types au
+dixième de millimètre ; il omet `quality` (sauf `side_px`) et `source.calibration_id`. Un lot vide (battement
+de cœur) fait 110 octets ; chaque observation ajoute 29 octets. La disposition exacte des champs est donnée en
+tête de `beacons/compact.py`. Le récepteur accepte les deux préfixes, le HMAC couvre tout le corps.
+
+Mécanismes pour un réseau saturé (`NodeConfig`) :
+
+| Option | Effet |
+|---|---|
+| `publish_hz: null` | publication **immédiate** : un lot dès qu'une image est analysée, sans attendre la prochaine échéance. |
+| `coalesce` (défaut vrai) | une seule observation par objet et par lot, la plus récente (les pierres : celles de la dernière image). |
+| priorité | ordre fixe dans le lot : notre robot, le robot adverse, PAMI, constructions, pierres, inconnus ; les valides avant les invalides. |
+| `max_batch_bytes` | au‑delà, la carte de couverture attend le lot suivant, puis les observations de plus basse priorité sont retirées ; leur nombre part dans `dropped`. |
+| `coverage_every_s` | n'envoie la carte qu'à cette période. |
+| `adaptive` | débit adaptatif (AIMD) : chaque consommateur qui rapporte (le robot) renvoie toutes les 0,5 s un rapport signé `BRP2` (lots reçus et perdus, écho de l'heure de publication). Perte > `max_loss`, aller‑retour > `max_rtt_ms` ou rapport absent pendant `report_timeout_s` : la fréquence est divisée par 2 ; sinon +`step_hz`, entre `min_hz` et `max_hz`. |
+
+Authentification : la clé est **propre à chaque équipe** et fournie hors bande. Un paquet signé avec la clé
+d'une autre équipe, annonçant une autre équipe, altéré, ou d'un autre schéma est rejeté et compté. Le HMAC
+authentifie l'émetteur mais **ne chiffre pas** : l'adversaire qui écoute peut lire les positions publiées.
 
 ## 3. Horloge
 
@@ -140,9 +222,19 @@ directement par une erreur de position, de l'ordre de la vitesse × le décalage
 from beacons.receiver import ObservationReceiver
 from beacons.fusion import BeaconFusion, FusionConfig
 
-receiver = ObservationReceiver(team, key, bind=("0.0.0.0", 8821)).start()  # même classe sur le robot réel
+receiver = ObservationReceiver(team, key, bind=("0.0.0.0", 8821),       # même classe sur le robot réel
+                                report_to=("192.168.1.20", 8830)).start() # rapports vers les balises (optionnel)
 controller = AutonomousController(..., observation_source=receiver)        # lit receiver.drain() à chaque tick
 ```
+
+Sous le superviseur, `autonomy.program` le fait seul : il lit `MATRIX_BEACON_PORT`, `MATRIX_BEACON_KEY`
+(hexadécimal) et `MATRIX_BEACON_REPORTS` (`hôte:port`), et prend la configuration de fusion dans
+`distributed_perception.fusion` de son fichier `--config`. Sans ces variables, il fonctionne comme avant, sans
+balises.
+
+La fusion tranche l'identité ainsi : une observation `kind = "robot"` dont `identity.team` est l'équipe du
+robot est une correction de pose ; celle d'une autre équipe est un adversaire (`fusion.opponents(t)`), indexé
+par `identity.object_id`.
 
 `BeaconFusion` (configurable par `controller.beacon_fusion` ou `distributed_perception.fusion`) :
 
@@ -159,6 +251,28 @@ d'être crue sans limite de temps.
 Le code de match **n'a besoin d'aucune image fixe ni de leur calibration**. Il ne lit ni le simulateur ni la
 vérité terrain pour ces observations. La seule différence entre simulation et matériel est l'adresse UDP.
 
+### 4.1 Côté station PAMI
+
+La station (`team_station.main`) choisit les chemins des PAMI à partir d'un modèle du monde
+(`team_station.observations.WorldModel`) alimenté par des sources d'observations. Avec `--perception beacons`
+(ou `auto`, le défaut, quand le superviseur fournit les balises), la source est `team_station.beacons.BeaconSource` :
+
+- elle ouvre son propre `ObservationReceiver` sur `MATRIX_STATION_BEACON_PORT` avec la clé
+  `MATRIX_STATION_BEACON_KEY` ; le réseau émulé lui délivre les mêmes lots qu'au robot (une émission radio
+  entendue par deux récepteurs) ;
+- chaque observation valide devient un obstacle : `own_robot`, `opponent_robot` (d'après `identity.team`),
+  `stone`… ; les observations invalides sont ignorées ;
+- chaque carte de couverture met à jour ce que la balise voit, tant que l'image décrite a moins de 1 s.
+
+Le statut d'un chemin suit la priorité **bloqué > occulté > inconnu > libre** : bloqué si un obstacle coupe le
+chemin, occulté si une partie est cachée en ce moment, inconnu si une partie n'est couverte par aucune balise,
+libre seulement s'il est entièrement visible et dégagé. Avec `--unknown-policy avoid`, les chemins occultés ou
+inconnus ne sont pas utilisés ; avec `allow` (défaut), ils passent après un chemin libre qui marque autant de
+douves. Le journal de décision donne, par chemin, `status`, `unknown` (part non visible) et `occluded`.
+
+La station n'importe ni OpenCV ni le flux caméra dans ce mode (vérifié par un test). Le mode `cameras`
+(analyse locale des JPEG des caméras fixes) reste disponible, mais il n'est plus nécessaire.
+
 ## 5. Côté balise : ce qu'un Raspberry Pi doit faire
 
 Entrées :
@@ -167,9 +281,10 @@ Entrées :
 2. Un fichier de calibration au format `sensor_foundations.contracts.CameraCalibration` : intrinsèques,
    distorsion, `parent_frame = "world"` et `parent_from_optical` (4×4, repère optique → monde). Il est mesuré
    sur la table après la pose du mât. Le simulateur écrit le sien dans `runs/<run>/beacons/<cam>_calibration.json`.
-3. La clé d'équipe, l'adresse et le port UDP du robot, l'équipe, l'identifiant de balise.
-4. Les identifiants ArUco des plaques (`own_marker`, `opponent_marker`), attribués par l'organisateur. Ceux du
-   simulateur, 6 pour jaune et 1 pour bleu, sont provisoires.
+3. La clé d'équipe, la ou les adresses UDP des consommateurs (robot, station), l'équipe, l'identifiant de balise,
+   et l'adresse où écouter les rapports des consommateurs si le débit adaptatif est utilisé.
+4. La table des plaques `robot_markers` (`{marker_id: équipe}`), attribuée par l'organisateur. Celle du
+   simulateur, `{6: "yellow", 1: "blue"}`, est provisoire.
 
 Traitement (repris de `beacons/perception.py`, OpenCV ≥ 4.7, NumPy) :
 
@@ -180,9 +295,14 @@ Traitement (repris de `beacons/perception.py`, OpenCV ≥ 4.7, NumPy) :
    - la **position et le cap** viennent de l'intersection des quatre coins, une fois corrigés de la distorsion,
      avec le plan horizontal z = 0,4503 m (`PlaneTagLocalizer`). La taille projetée doit valoir 70 mm à ±15 %.
 3. Pour les pierres (option `detect_stones`) : `stone_hypotheses` dans le repère monde.
-4. Une observation est produite par détection, valide ou non, avec sa raison.
+4. Une observation est produite par détection, valide ou non, avec sa raison ; une observation invalide n'a
+   pas de position.
+5. La carte de couverture de l'image (`CoverageModel`) : champ fixe calculé une fois, ombres des robots
+   détectés et zones masquées recalculées à chaque image.
 
-Sortie : un lot toutes les `1/publish_hz` secondes, même vide, ou un lot par image traitée (`publish_hz: null`).
+Sortie : un lot toutes les `1/publish_hz` secondes, même vide, ou un lot par image traitée (`publish_hz: null`),
+ou à la fréquence décidée par le débit adaptatif. Au démarrage, la balise tire un nouveau `boot_id` et
+reprend sa séquence à 0 : elle ne doit rien conserver d'un démarrage précédent.
 
 Comportements attendus : ne garder que la dernière image si le traitement prend du retard (jamais de file
 d'attente qui vieillit) ; continuer à émettre des lots vides quand rien n'est vu ; ne jamais émettre
@@ -205,14 +325,15 @@ d'incertitude du plan (0,5 px, ±3 mm de hauteur, plancher de 4 mm) est une hypo
 
 | Type | État | Notes |
 |---|---|---|
-| `robot` (notre robot) | implémenté, utilisé pour la pose | Méthode du plan. |
-| `opponent_robot` | implémenté, gardé dans `fusion.world` / `fusion.opponents()` | La hauteur de la plaque adverse est supposée identique (0,4503 m) : à vérifier, sinon utiliser la méthode PnP pour l'adversaire. Pas encore utilisé par la stratégie (le lidar sert à l'évitement). |
+| `robot` de notre équipe | implémenté, utilisé pour la pose | Méthode du plan. |
+| `robot` de l'autre équipe | implémenté : `fusion.opponents()` au robot, obstacle `opponent_robot` à la station | La hauteur de la plaque adverse est supposée identique (0,4503 m) : à vérifier, sinon utiliser la méthode PnP pour l'adversaire. Pas encore utilisé par la stratégie du robot (le lidar sert à l'évitement). |
 | `stone` | implémenté (`detect_stones: true`), non activé dans les matchs | Réutilise `stone_hypotheses`. À 1920×1080, depuis le mât, les marqueurs de face sont vus en incidence oblique : précision non mesurée. |
 | `construction` | type réservé | Agrégat de pierres empilées (niveau, zone) : à construire au-dessus des observations `stone`. |
 | `pami` | type réservé | Les PAMI devront porter un marqueur identifiable ; aucun détecteur n'est écrit. |
 
-Ajouter un type = ajouter un détecteur dans `BeaconPipeline` qui produit des `Observation` du nouveau `kind`.
-Le contrat, le transport et le récepteur ne changent pas. Seuls les consommateurs décident de leur usage.
+Ajouter un type = ajouter un détecteur dans `BeaconPipeline` qui produit des `Observation` du nouveau `kind`
+avec une identité absolue (`object_id`, `team`). Le contrat, le transport et le récepteur ne changent pas ;
+l'encodage compact attribue un code à chaque `kind` de `KINDS`. Seuls les consommateurs décident de leur usage.
 
 ## 7. Simulation et paramètres
 
@@ -247,7 +368,11 @@ Chaque grandeur est simulée indépendamment :
 | Pertes de paquets | `netem` | `loss`, `burst` (Gilbert‑Elliott) |
 | Coupure de connexion | `netem` | `outages` (horloge de match) |
 | Panne d'une balise | balise | `node.outages` |
-| Occultation | balise (masque sur l'image réelle) | `node.occlusions` |
+| Redémarrage d'une balise | balise : nouveau `boot_id`, séquence à 0, muette pendant `down_s` | `node.reboots` (`[{"at_s", "down_s"}]`) |
+| Occultation | balise (masque sur l'image réelle, signalé occulté dans la couverture) | `node.occlusions` |
+| Encodage, priorités, budget | balise | `node.compact`, `coalesce`, `max_batch_bytes`, `coverage_every_s` (§ 2.6) |
+| Débit adaptatif | balise ← rapports du robot (lien retour émulé `network_reverse`) | `node.adaptive` |
+| Résolution, ROI, sous‑échantillonnage | balise | `cameras.<id>.resolution_px`, `node.detection` (§ 9) |
 
 Les balises analysent **les images rendues par Godot**, jamais la vérité terrain. La seule entrée du processus
 est le flux JPEG de sa caméra et son fichier de calibration.
@@ -256,6 +381,31 @@ est le flux JPEG de sa caméra et son fichier de calibration.
 dans `runs/<run>/beacons/<cam>_raw/`. Ces images servent à rejouer `BeaconPipeline` hors ligne. Le code de match
 n'en a jamais besoin. En dehors du match, les modes `--stream` et `--sensor-foundations` sans section `beacons`
 fournissent toujours toutes les caméras au poste de développement (README, `watch_aruco.py`).
+
+### 7.1 Match à deux équipes sous le superviseur
+
+`match_supervisor.py` lance les balises **des deux équipes** quand sa configuration contient une section
+`beacons` (même contenu que `distributed_perception`, plus `teams`, `teams_override`, `station`, `out_dir` ;
+détail dans `beacons/supervised.py`). Il :
+
+1. écrit une configuration capteurs dérivée (caméras de balise activées et retirées du flux des robots,
+   répertoire où le simulateur dépose les calibrations des balises) ;
+2. après le démarrage du simulateur, lance par équipe les balises, le réseau émulé aller et retour, avec une
+   **clé tirée au hasard par équipe** ;
+3. ne transmet à chaque programme que les variables de son équipe : `MATRIX_BEACON_PORT`,
+   `MATRIX_BEACON_KEY`, `MATRIX_BEACON_REPORTS` au robot, `MATRIX_STATION_BEACON_PORT`,
+   `MATRIX_STATION_BEACON_KEY` à la station de l'équipe qui a des PAMI ;
+4. écrit en fin de match `out_dir/<équipe>/summary.json` et une ligne `{"event": "beacons_summary"}`.
+
+Isolation : clés, ports et processus distincts par équipe ; un lot d'une équipe est refusé par les
+récepteurs de l'autre (clé ou nom d'équipe), y compris si la clé fuyait. Comme pour les jetons, c'est une
+protection contre les erreurs dans un banc local de confiance, pas un bac à sable du système. Le simulateur doit
+tourner **fenêtré** (`"headless": false`) : en mode headless, Godot ne rend aucune image, et le superviseur
+refuse cette combinaison.
+
+```sh
+python -m examples.distributed_perception.full_match --out runs/dp-full     # 4 matchs complets, ≈ 10 min
+```
 
 **Ports.** Par défaut, `base_port = port du flux + 100`. Jaune utilise `base_port + i`, bleu
 `base_port + 10 + i`, où `i` est l'indice de la caméra dans `cameras`. Chaque port n'accepte que le jeton
@@ -270,7 +420,7 @@ python -m beacons.analysis runs/dp1                       # métriques (vérité
 # matrice complète (≈ 1 h, temps réel)
 python -m beacons.matrix --out runs/dp_matrix --seeds 0 1
 # tests
-python -m unittest tests.python.test_beacons
+python -m unittest tests.python.test_beacons tests.python.test_beacons_v2
 RUN_CAMERA_GRAPHICAL=1 python -m unittest tests.python.test_beacon_ports_integration
 ```
 
@@ -287,11 +437,32 @@ RUN_CAMERA_GRAPHICAL=1 python -m unittest tests.python.test_beacon_ports_integra
 - La synchronisation d'horloge est idéale en simulation (§ 3).
 - La publication périodique non synchronisée avec les images ajoute de 0 à 1/`publish_hz` de latence, selon la
   phase. La publication immédiate supprime ce terme (voir le rapport).
-- Le JSON est verbeux : il dépasse vite un lien de quelques dizaines de kbit/s. Un encodage compact ou une
-  priorité aux observations du robot (les adversaires et les pierres ensuite) serait nécessaire sur un réseau
-  saturé.
+- Sur un lien de quelques dizaines de kbit/s, le JSON n'est plus utilisable (aucune correction de pose
+  acceptée à 16 kbit/s) ; l'encodage compact avec coalescence, priorités et débit adaptatif l'est (rapport,
+  § 6). Les seuils du débit adaptatif (`max_loss`, `max_rtt_ms`) sont des réglages de simulation à reprendre
+  sur le réseau réel.
 - Le HMAC authentifie sans chiffrer ; la clé est générée à chaque match par le banc.
 - Seuls `central` et `lateral` ont été évalués. Les sites `support_a` et `support_b` sont pris en charge (ce
   sont aussi des identifiants de caméra) mais n'ont pas été mesurés.
-- Le superviseur à deux programmes (`match_supervisor.py`) ne lance pas encore les balises. Le runner
-  `autonomy.run` le fait pour une équipe. Le support dans le superviseur reste à faire, avec les mêmes classes.
+- Les balises en simulation exigent un Godot fenêtré (le mode headless ne rend pas les caméras).
+- L'occultation de la carte de couverture ne vient que des robots détectés et des zones masquées de l'image :
+  un objet non détecté n'occulte rien.
+- La station traite notre propre robot comme un obstacle fixe à l'instant de la décision ; dans les matchs à
+  deux équipes, il bloque souvent les couloirs des PAMI entre 80 et 85 s (rapport, § 6.3).
+
+## 9. Résolution, sous‑échantillonnage et régions d'intérêt
+
+Options de détection d'une balise (`node.detection`, `BeaconPipeline(detection=...)`) :
+
+| Option | Effet |
+|---|---|
+| `scale` (< 1) | détection sur une copie réduite (`INTER_AREA`), coins raffinés en pleine résolution (`cornerSubPix`) |
+| `decode_reduced` (2, 4, 8) | le décodeur JPEG produit directement l'image réduite ; utile seulement en simulation (un Pi reçoit du YUV) |
+| `roi` | `{"enabled", "margin_px", "full_scan_every"}` : entre deux balayages complets, détection seulement autour des marqueurs de l'image précédente |
+
+Synthèse de l'étude (`python -m beacons.resolution_study`, rapport § 6.4, mesures sur le Mac) : la résolution
+sert d'abord la portée (plaque la plus lointaine : 14,5 px en 1080p, sous le seuil de 18 px ; 46 px en 16 MP).
+En 16 MP, la détection pleine image coûte ≈ 200 ms ; le sous‑échantillonnage ×0,5 avec raffinement garde toutes
+les plaques à ≤ 1,4 mm pour ≈ 28 ms, et le suivi par ROI descend à ≈ 9 ms entre deux balayages complets. Un
+sous‑échantillonnage plus fort crée des positions fausses sur les petites plaques : ne pas descendre sous
+≈ 12 px de côté dans l'image réduite. Les temps sur Raspberry Pi restent à mesurer.

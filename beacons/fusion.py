@@ -4,15 +4,16 @@ Shared by both architectures compared in DISTRIBUTED-PERCEPTION-001 (observation
 controller, or received from the beacon computers), so that the comparison isolates the effect of the
 distribution (rates, latency, losses), not a difference of fusion.
 
-* Own-robot observations (``kind == "robot"``, valid) are absolute pose fixes.  They are applied at their
+* Own-robot observations (``kind == "robot"`` and ``identity.team`` = our team, valid) are absolute pose fixes.  They are applied at their
   **acquisition time** (``StateEstimator.apply_absolute`` computes the innovation against the estimated pose at
   that instant and applies it to the current pose), after an age gate ``max_age_s``.
 * The estimator rejects a fix outside its 3σ gate.  When the on-board estimate has drifted beyond its own σ
   (translational slip is invisible to the encoders and the gyro), every fix would then be rejected forever.
   ``relocalize`` re-acquires: if at least ``relocalize_min`` rejected fixes from the last ``relocalize_window_s``
   agree with each other (innovation spread below ``relocalize_spread_m``), their mean innovation is applied.
-* Opponent robots, stones and the other kinds are kept in ``world`` (latest per identity) for the strategy; they
-  are not used for the robot's own pose.
+* Opponent robots (``kind == "robot"`` of the other team), stones and the other kinds are kept in ``world``
+  (latest per ``identity.object_id``, stones per position) for the strategy; they are not used for the own pose.
+* A beacon restart (new ``boot_id``) is logged; the receiver has already re-synchronised its sequence numbers.
 * Beacon health (``heard``) gives, per beacon, the last batch time and state: a stale beacon is visible to the
   strategy instead of being silently trusted.
 """
@@ -55,8 +56,13 @@ class BeaconFusion:
     # -- inputs ------------------------------------------------------------------------------------------------
     def on_batch(self, batch, now_s):
         self.counts["batches"] += 1
+        previous = self.heard.get(batch.beacon_id)
+        if previous is not None and previous.get("boot_id") != batch.boot_id:
+            self.counts["beacon_restarts"] += 1
+            self.log("beacon_restart", t=now_s, beacon=batch.beacon_id, boot_id=batch.boot_id,
+                     previous=previous.get("boot_id"), boot_started_s=batch.boot_started_s)
         self.heard[batch.beacon_id] = {"t": now_s, "state": batch.status.state, "seq": batch.sequence,
-                                       "last_frame_time_s": batch.status.last_frame_time_s}
+                                       "boot_id": batch.boot_id, "last_frame_time_s": batch.status.last_frame_time_s}
         diag = batch.diag or {}
         self.log("beacon_batch", t=now_s, beacon=batch.beacon_id, seq=batch.sequence, state=batch.status.state,
                  n=len(batch.observations), analysed=batch.analysed.get("frames", 0), net_ms=diag.get("net_delay_ms"),
@@ -67,11 +73,12 @@ class BeaconFusion:
     def on_observations(self, observations, now_s, beacon_id=None):
         for o in sorted(observations, key=lambda o: o.acquisition_time_s):
             self.counts["obs:" + o.kind] += 1
-            if o.kind == "robot":
+            if o.kind == "robot" and o.team == self.team:
                 self._own(o, now_s, beacon_id or o.source.get("camera_id"))
             elif o.valid:
                 x, y, _ = world_to_team(o.position_m, self.team)
-                key = (o.kind, o.identity.get("marker_id") if o.kind != "stone" else round(x, 1), None if o.kind != "stone" else round(y, 1))
+                object_id = o.identity.get("object_id")
+                key = (o.kind, object_id) if object_id else (o.kind, round(x, 1), round(y, 1))
                 self.world[key] = (o.acquisition_time_s, x, y, o)
 
     def _own(self, o, now_s, beacon_id):
@@ -141,8 +148,8 @@ class BeaconFusion:
 
     # -- queries -------------------------------------------------------------------------------------------------
     def opponents(self, now_s):
-        return [(x, y) for (kind, *_), (t, x, y, _) in self.world.items()
-                if kind == "opponent_robot" and now_s - t <= self.cfg.opponent_memory_s]
+        return [(x, y) for (kind, *_), (t, x, y, o) in self.world.items()
+                if kind == "robot" and o.team not in (None, self.team) and now_s - t <= self.cfg.opponent_memory_s]
 
     def summary(self):
         a = sorted(self.ages)
