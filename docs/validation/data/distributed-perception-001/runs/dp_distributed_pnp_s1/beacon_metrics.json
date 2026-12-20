@@ -1,0 +1,154 @@
+{
+ "run": "dp_distributed_pnp_s1",
+ "mode": "distributed",
+ "classification": "timeout_failure_in_ALIGNMENT",
+ "score": 10,
+ "pose_error_mm": {
+  "n": 4196,
+  "mean": 29.0,
+  "p50": 32.0,
+  "p95": 64.7,
+  "max": 94.8
+ },
+ "yaw_error_deg": {
+  "n": 4196,
+  "mean": 0.57,
+  "p50": 0.64,
+  "p95": 1.02,
+  "max": 2.54
+ },
+ "metrics_position_error_mm": {
+  "mean": 29.2,
+  "max": 93.2,
+  "final": 37.3
+ },
+ "beacons": {
+  "yellow-central": {
+   "reasons": {
+    "accepted": 916,
+    "gate": 68,
+    "relocalized": 5
+   },
+   "error_mm": {
+    "n": 989,
+    "mean": 30.2,
+    "p50": 39.0,
+    "p95": 65.3,
+    "max": 111.6
+   },
+   "bias_mm": [
+    -22.3,
+    17.7
+   ],
+   "yaw_error_deg": {
+    "n": 989,
+    "mean": 1.45,
+    "p50": 1.84,
+    "p95": 2.32,
+    "max": 4.14
+   },
+   "age_ms": {
+    "n": 989,
+    "mean": 78.1,
+    "p50": 61.7,
+    "p95": 137.5,
+    "max": 161.1
+   }
+  },
+  "yellow-lateral": {
+   "reasons": {
+    "too_small": 58
+   },
+   "error_mm": null,
+   "bias_mm": null,
+   "yaw_error_deg": null,
+   "age_ms": null
+  }
+ },
+ "fixes": {
+  "used": 921,
+  "relocalizations": 5,
+  "longest_gap_s": 0.51,
+  "first_s": 0.216666666666667
+ },
+ "network": {
+  "net_delay_ms": {
+   "n": 1983,
+   "mean": 15.6,
+   "p50": 15.8,
+   "p95": 21.9,
+   "max": 39.1
+  },
+  "batches": 1983,
+  "observation_kbps": 259.8,
+  "receiver": {
+   "counts": {
+    "packets": 1997,
+    "accepted": 1997
+   },
+   "sequence_gaps": {
+    "yellow-central": 6,
+    "yellow-lateral": 3
+   },
+   "bytes": 3256696,
+   "kbps": 257.43,
+   "net_delay_ms": {
+    "p50": 15.74,
+    "p95": 21.86,
+    "max": 39.12
+   }
+  },
+  "emulator": {
+   "received": 2006,
+   "forwarded": 1997,
+   "bytes_in": 3272285,
+   "bytes_out": 3256696,
+   "dropped_loss": 9,
+   "dropped_burst": 0,
+   "dropped_outage": 0,
+   "dropped_queue": 0,
+   "delay_ms": {
+    "p50": 15.47,
+    "p95": 21.6,
+    "max": 38.73
+   },
+   "wall_s": 100.95,
+   "in_kbps": 259.32,
+   "out_kbps": 258.09
+  }
+ },
+ "video_equivalent_kbps": 40370.9,
+ "beacon_processing_ms": {
+  "central": {
+   "mean": 9.38,
+   "p50": 9.25,
+   "p95": 10.38,
+   "max": 23.2
+  },
+  "lateral": {
+   "mean": 8.21,
+   "p50": 8.08,
+   "p95": 9.19,
+   "max": 22.31
+  }
+ },
+ "controller": {
+  "tick_mean_ms": 10.77,
+  "tick_max_ms": 44.8,
+  "beacon_inline_mean_ms": null,
+  "loop_wall_ms": {
+   "n": 4196,
+   "mean": 23.76567807624643,
+   "p50": 23.170667001977563,
+   "p95": 30.431209015659988,
+   "p99": 33.444624976255,
+   "max": 44.90291606634855
+  }
+ },
+ "first_failure": "ALIGNMENT exceeded 18.0s",
+ "releases_s": [],
+ "safe_stop": [
+  59.8,
+  "arrived (estimated fully inside: True)"
+ ]
+}

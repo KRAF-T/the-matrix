@@ -1,0 +1,26 @@
+{
+  "extends": "dp_distributed.json",
+  "description": "Wheel slip: traction 0.5 over the whole yellow half (world y in [0, 1] m).",
+  "simulator": {
+    "overrides": {
+      "simulation": {
+        "dynamics_overrides": {
+          "drivetrain": {
+            "surface_zones": [
+              {
+                "bounds_xz": [
+                  -1.0,
+                  0.0,
+                  -1.0,
+                  1.0
+                ],
+                "traction": 0.5
+              }
+            ]
+          }
+        },
+        "central_camera_owner": "per_team"
+      }
+    }
+  }
+}

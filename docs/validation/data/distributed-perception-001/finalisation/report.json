@@ -1,0 +1,1037 @@
+[
+ {
+  "case": "disturbed",
+  "score": {
+   "yellow": 18,
+   "blue": 6
+  },
+  "pami_points": 10,
+  "pamis": {
+   "pami_1": {
+    "state": "arrived",
+    "path_id": "far/opp_far",
+    "path_source": "station"
+   },
+   "pami_2": {
+    "state": "running",
+    "path_id": "near/opp_near",
+    "path_source": "station"
+   }
+  },
+  "pami_radio": {
+   "delivered": 361,
+   "duplicated": 0,
+   "lost": 37,
+   "outage_dropped": 0,
+   "sent": 398
+  },
+  "station": {
+   "perception": {
+    "source": "beacons",
+    "batches": 853,
+    "observations": 851,
+    "dropped_by_beacons": 0,
+    "fresh_coverage": [
+     "yellow-lateral"
+    ],
+    "restarts": {
+     "yellow-central": 1
+    },
+    "sequence_gaps": {
+     "yellow-central": 845,
+     "yellow-lateral": 248
+    },
+    "kbps": 123.36
+   },
+   "decisions": 1,
+   "last_status": {
+    "far/opp_far": "unknown",
+    "far/opp_centre": "unknown",
+    "far/opp_near": "unknown",
+    "near/opp_near": "unknown",
+    "near/opp_centre": "unknown",
+    "near/opp_far": "unknown"
+   },
+   "last_assignment": {
+    "pami_1": "far/opp_far",
+    "pami_2": "near/opp_near"
+   }
+  },
+  "teams": {
+   "yellow": {
+    "score": 18,
+    "nodes": {
+     "central": {
+      "batches": 973,
+      "bytes_sent": 2377919,
+      "observations": 1898,
+      "coalesced": 22,
+      "dropped_budget": 0,
+      "reboots": 1,
+      "down_skipped": 30,
+      "processed": 970,
+      "adaptive_hz": null,
+      "processing_ms_p50": 11.59
+     },
+     "lateral": {
+      "batches": 1003,
+      "bytes_sent": 1814522,
+      "observations": 899,
+      "coalesced": 39,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 9.88
+     }
+    },
+    "network": {
+     "received": 1976,
+     "forwarded": 857,
+     "dropped_loss": 49,
+     "dropped_burst": 153,
+     "dropped_outage": 80,
+     "dropped_queue": 827,
+     "delay_ms": {
+      "p50": 982.24,
+      "p95": 1049.18,
+      "max": 1084.4
+     }
+    },
+    "robot_receiver": {
+     "accepted": 854,
+     "kbps": 123.4,
+     "gaps": {
+      "yellow-central": 845,
+      "yellow-lateral": 248
+     },
+     "restarts": {
+      "yellow-central": 1
+     },
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 982.5,
+      "p95": 1049.42,
+      "max": 1084.64
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 853,
+      "obs:robot": 851,
+      "own_accepted": 35,
+      "own_stale": 719,
+      "beacon_restarts": 1
+     },
+     "own_age_s": {
+      "p50": 0.9583,
+      "p95": 1.05,
+      "max": 1.1083
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   },
+   "blue": {
+    "score": 6,
+    "nodes": {
+     "central": {
+      "batches": 1005,
+      "bytes_sent": 2465523,
+      "observations": 1969,
+      "coalesced": 14,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 11.58
+     },
+     "lateral": {
+      "batches": 1005,
+      "bytes_sent": 1816320,
+      "observations": 957,
+      "coalesced": 42,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 9.59
+     }
+    },
+    "network": {
+     "received": 2010,
+     "forwarded": 1979,
+     "dropped_loss": 31,
+     "dropped_burst": 0,
+     "dropped_outage": 0,
+     "dropped_queue": 0,
+     "delay_ms": {
+      "p50": 15.56,
+      "p95": 23.27,
+      "max": 28.01
+     }
+    },
+    "robot_receiver": {
+     "accepted": 1974,
+     "kbps": 324.83,
+     "gaps": {
+      "blue-lateral": 17,
+      "blue-central": 14
+     },
+     "restarts": {},
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 15.89,
+      "p95": 23.6,
+      "max": 28.24
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 1971,
+      "obs:robot": 2880,
+      "own_accepted": 1899,
+      "own_gated": 4
+     },
+     "own_age_s": {
+      "p50": 0.0167,
+      "p95": 0.0667,
+      "max": 0.1083
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   }
+  },
+  "exit_code": 0,
+  "wall_s": 106.3
+ },
+ {
+  "case": "disturbed_compact",
+  "score": {
+   "yellow": 18,
+   "blue": 18
+  },
+  "pami_points": 0,
+  "pamis": {
+   "pami_1": {
+    "state": "hold",
+    "path_id": null,
+    "path_source": "station"
+   },
+   "pami_2": {
+    "state": "hold",
+    "path_id": null,
+    "path_source": "station"
+   }
+  },
+  "pami_radio": {
+   "delivered": 367,
+   "duplicated": 0,
+   "lost": 35,
+   "outage_dropped": 0,
+   "sent": 402
+  },
+  "station": {
+   "perception": {
+    "source": "beacons",
+    "batches": 1104,
+    "observations": 1566,
+    "dropped_by_beacons": 0,
+    "fresh_coverage": [
+     "yellow-central"
+    ],
+    "restarts": {
+     "yellow-central": 1
+    },
+    "sequence_gaps": {
+     "yellow-central": 101,
+     "yellow-lateral": 107
+    },
+    "kbps": 14.6
+   },
+   "decisions": 3,
+   "last_status": {
+    "far/opp_far": "blocked",
+    "far/opp_centre": "blocked",
+    "far/opp_near": "blocked",
+    "near/opp_near": "blocked",
+    "near/opp_centre": "blocked",
+    "near/opp_far": "blocked"
+   },
+   "last_assignment": {}
+  },
+  "teams": {
+   "yellow": {
+    "score": 18,
+    "nodes": {
+     "central": {
+      "batches": 639,
+      "bytes_sent": 124419,
+      "observations": 1251,
+      "coalesced": 676,
+      "dropped_budget": 0,
+      "reboots": 1,
+      "down_skipped": 30,
+      "processed": 970,
+      "adaptive_hz": 4.0,
+      "processing_ms_p50": 12.07
+     },
+     "lateral": {
+      "batches": 675,
+      "bytes_sent": 111991,
+      "observations": 617,
+      "coalesced": 322,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": 5.0,
+      "processing_ms_p50": 10.3
+     }
+    },
+    "network": {
+     "received": 1314,
+     "forwarded": 1106,
+     "dropped_loss": 36,
+     "dropped_burst": 103,
+     "dropped_outage": 69,
+     "dropped_queue": 0,
+     "delay_ms": {
+      "p50": 54.94,
+      "p95": 95.76,
+      "max": 172.12
+     }
+    },
+    "robot_receiver": {
+     "accepted": 1105,
+     "kbps": 14.62,
+     "gaps": {
+      "yellow-central": 101,
+      "yellow-lateral": 107
+     },
+     "restarts": {
+      "yellow-central": 1
+     },
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 55.33,
+      "p95": 96.84,
+      "max": 186.5
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 1104,
+      "obs:robot": 1566,
+      "own_accepted": 1041,
+      "beacon_restarts": 1
+     },
+     "own_age_s": {
+      "p50": 0.1,
+      "p95": 0.1667,
+      "max": 0.1917
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   },
+   "blue": {
+    "score": 18,
+    "nodes": {
+     "central": {
+      "batches": 957,
+      "bytes_sent": 174463,
+      "observations": 1790,
+      "coalesced": 200,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": 10,
+      "processing_ms_p50": 12.12
+     },
+     "lateral": {
+      "batches": 942,
+      "bytes_sent": 149142,
+      "observations": 876,
+      "coalesced": 124,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": 9.0,
+      "processing_ms_p50": 10.08
+     }
+    },
+    "network": {
+     "received": 1899,
+     "forwarded": 1869,
+     "dropped_loss": 30,
+     "dropped_burst": 0,
+     "dropped_outage": 0,
+     "dropped_queue": 0,
+     "delay_ms": {
+      "p50": 5.51,
+      "p95": 9.73,
+      "max": 50.82
+     }
+    },
+    "robot_receiver": {
+     "accepted": 1862,
+     "kbps": 23.34,
+     "gaps": {
+      "blue-lateral": 15,
+      "blue-central": 15
+     },
+     "restarts": {},
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 5.74,
+      "p95": 10.11,
+      "max": 51.05
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 1860,
+      "obs:robot": 2620,
+      "own_accepted": 1735,
+      "own_gated": 2
+     },
+     "own_age_s": {
+      "p50": 0.05,
+      "p95": 0.0917,
+      "max": 0.175
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   }
+  },
+  "exit_code": 0,
+  "wall_s": 111.8
+ },
+ {
+  "case": "nominal",
+  "score": {
+   "yellow": 18,
+   "blue": 6
+  },
+  "pami_points": 0,
+  "pamis": {
+   "pami_1": {
+    "state": "hold",
+    "path_id": null,
+    "path_source": "station"
+   },
+   "pami_2": {
+    "state": "hold",
+    "path_id": null,
+    "path_source": "station"
+   }
+  },
+  "pami_radio": {
+   "delivered": 402,
+   "duplicated": 0,
+   "lost": 0,
+   "outage_dropped": 0,
+   "sent": 402
+  },
+  "station": {
+   "perception": {
+    "source": "beacons",
+    "batches": 1976,
+    "observations": 2928,
+    "dropped_by_beacons": 0,
+    "fresh_coverage": [
+     "yellow-central",
+     "yellow-lateral"
+    ],
+    "restarts": {},
+    "sequence_gaps": {
+     "yellow-lateral": 3,
+     "yellow-central": 6
+    },
+    "kbps": 333.86
+   },
+   "decisions": 4,
+   "last_status": {
+    "far/opp_far": "blocked",
+    "far/opp_centre": "blocked",
+    "far/opp_near": "blocked",
+    "near/opp_near": "blocked",
+    "near/opp_centre": "blocked",
+    "near/opp_far": "blocked"
+   },
+   "last_assignment": {}
+  },
+  "teams": {
+   "yellow": {
+    "score": 18,
+    "nodes": {
+     "central": {
+      "batches": 993,
+      "bytes_sent": 2447236,
+      "observations": 1962,
+      "coalesced": 24,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 11.71
+     },
+     "lateral": {
+      "batches": 995,
+      "bytes_sent": 1835461,
+      "observations": 984,
+      "coalesced": 15,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 9.98
+     }
+    },
+    "network": {
+     "received": 1988,
+     "forwarded": 1979,
+     "dropped_loss": 9,
+     "dropped_burst": 0,
+     "dropped_outage": 0,
+     "dropped_queue": 0,
+     "delay_ms": {
+      "p50": 15.28,
+      "p95": 22.86,
+      "max": 31.74
+     }
+    },
+    "robot_receiver": {
+     "accepted": 1979,
+     "kbps": 334.27,
+     "gaps": {
+      "yellow-lateral": 3,
+      "yellow-central": 6
+     },
+     "restarts": {},
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 15.61,
+      "p95": 23.2,
+      "max": 39.17
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 1976,
+      "obs:robot": 2928,
+      "own_accepted": 1961
+     },
+     "own_age_s": {
+      "p50": 0.0583,
+      "p95": 0.1,
+      "max": 0.1417
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   },
+   "blue": {
+    "score": 6,
+    "nodes": {
+     "central": {
+      "batches": 996,
+      "bytes_sent": 2427904,
+      "observations": 1930,
+      "coalesced": 20,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 11.76
+     },
+     "lateral": {
+      "batches": 996,
+      "bytes_sent": 1828497,
+      "observations": 984,
+      "coalesced": 14,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 9.68
+     }
+    },
+    "network": {
+     "received": 1992,
+     "forwarded": 1983,
+     "dropped_loss": 9,
+     "dropped_burst": 0,
+     "dropped_outage": 0,
+     "dropped_queue": 0,
+     "delay_ms": {
+      "p50": 15.74,
+      "p95": 23.59,
+      "max": 30.88
+     }
+    },
+    "robot_receiver": {
+     "accepted": 1978,
+     "kbps": 332.05,
+     "gaps": {
+      "blue-lateral": 6,
+      "blue-central": 3
+     },
+     "restarts": {},
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 16.1,
+      "p95": 24.01,
+      "max": 31.18
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 1977,
+      "obs:robot": 2899,
+      "own_accepted": 1910,
+      "own_gated": 3
+     },
+     "own_age_s": {
+      "p50": 0.0583,
+      "p95": 0.1,
+      "max": 0.1167
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   }
+  },
+  "exit_code": 0,
+  "wall_s": 104.4
+ },
+ {
+  "case": "saturated_compact",
+  "score": {
+   "yellow": 18,
+   "blue": 2
+  },
+  "pami_points": 5,
+  "pamis": {
+   "pami_1": {
+    "state": "hold",
+    "path_id": null,
+    "path_source": "station"
+   },
+   "pami_2": {
+    "state": "running",
+    "path_id": "near/opp_near",
+    "path_source": "station"
+   }
+  },
+  "pami_radio": {
+   "delivered": 397,
+   "duplicated": 0,
+   "lost": 0,
+   "outage_dropped": 0,
+   "sent": 397
+  },
+  "station": {
+   "perception": {
+    "source": "beacons",
+    "batches": 862,
+    "observations": 1134,
+    "dropped_by_beacons": 0,
+    "fresh_coverage": [
+     "yellow-central",
+     "yellow-lateral"
+    ],
+    "restarts": {},
+    "sequence_gaps": {
+     "yellow-central": 3,
+     "yellow-lateral": 13
+    },
+    "kbps": 12.04
+   },
+   "decisions": 1,
+   "last_status": {
+    "far/opp_far": "blocked",
+    "far/opp_centre": "blocked",
+    "far/opp_near": "blocked",
+    "near/opp_near": "free",
+    "near/opp_centre": "free",
+    "near/opp_far": "blocked"
+   },
+   "last_assignment": {
+    "pami_2": "near/opp_near"
+   }
+  },
+  "teams": {
+   "yellow": {
+    "score": 18,
+    "nodes": {
+     "central": {
+      "batches": 285,
+      "bytes_sent": 66273,
+      "observations": 570,
+      "coalesced": 1416,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": 3,
+      "processing_ms_p50": 11.93
+     },
+     "lateral": {
+      "batches": 597,
+      "bytes_sent": 104892,
+      "observations": 636,
+      "coalesced": 425,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": 4.5,
+      "processing_ms_p50": 10.22
+     }
+    },
+    "network": {
+     "received": 882,
+     "forwarded": 865,
+     "dropped_loss": 15,
+     "dropped_burst": 0,
+     "dropped_outage": 0,
+     "dropped_queue": 0,
+     "delay_ms": {
+      "p50": 173.03,
+      "p95": 315.09,
+      "max": 574.61
+     }
+    },
+    "robot_receiver": {
+     "accepted": 864,
+     "kbps": 12.05,
+     "gaps": {
+      "yellow-central": 3,
+      "yellow-lateral": 13
+     },
+     "restarts": {},
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 173.4,
+      "p95": 315.29,
+      "max": 574.79
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 862,
+      "obs:robot": 1180,
+      "own_accepted": 841,
+      "own_stale": 7
+     },
+     "own_age_s": {
+      "p50": 0.2,
+      "p95": 0.3417,
+      "max": 0.5667
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   },
+   "blue": {
+    "score": 2,
+    "nodes": {
+     "central": {
+      "batches": 596,
+      "bytes_sent": 116430,
+      "observations": 1170,
+      "coalesced": 815,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": 4.0,
+      "processing_ms_p50": 11.91
+     },
+     "lateral": {
+      "batches": 277,
+      "bytes_sent": 59033,
+      "observations": 277,
+      "coalesced": 661,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": 2,
+      "processing_ms_p50": 9.87
+     }
+    },
+    "network": {
+     "received": 873,
+     "forwarded": 858,
+     "dropped_loss": 15,
+     "dropped_burst": 0,
+     "dropped_outage": 0,
+     "dropped_queue": 0,
+     "delay_ms": {
+      "p50": 191.39,
+      "p95": 337.93,
+      "max": 660.24
+     }
+    },
+    "robot_receiver": {
+     "accepted": 856,
+     "kbps": 12.38,
+     "gaps": {
+      "blue-lateral": 6,
+      "blue-central": 8
+     },
+     "restarts": {},
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 191.95,
+      "p95": 338.14,
+      "max": 660.43
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 855,
+      "obs:robot": 1419,
+      "own_accepted": 777,
+      "own_stale": 15,
+      "own_gated": 48
+     },
+     "own_age_s": {
+      "p50": 0.2083,
+      "p95": 0.375,
+      "max": 0.6917
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   }
+  },
+  "exit_code": 0,
+  "wall_s": 113.6
+ },
+ {
+  "case": "saturated_json",
+  "score": {
+   "yellow": 16,
+   "blue": 13
+  },
+  "pami_points": 10,
+  "pamis": {
+   "pami_1": {
+    "state": "arrived",
+    "path_id": "far/opp_far",
+    "path_source": "station"
+   },
+   "pami_2": {
+    "state": "running",
+    "path_id": "near/opp_near",
+    "path_source": "station"
+   }
+  },
+  "pami_radio": {
+   "delivered": 399,
+   "duplicated": 0,
+   "lost": 0,
+   "outage_dropped": 0,
+   "sent": 399
+  },
+  "station": {
+   "perception": {
+    "source": "beacons",
+    "batches": 119,
+    "observations": 100,
+    "dropped_by_beacons": 0,
+    "fresh_coverage": [],
+    "restarts": {},
+    "sequence_gaps": {
+     "yellow-lateral": 871,
+     "yellow-central": 285
+    },
+    "kbps": 15.88
+   },
+   "decisions": 1,
+   "last_status": {
+    "far/opp_far": "unknown",
+    "far/opp_centre": "unknown",
+    "far/opp_near": "unknown",
+    "near/opp_near": "unknown",
+    "near/opp_centre": "unknown",
+    "near/opp_far": "unknown"
+   },
+   "last_assignment": {
+    "pami_1": "far/opp_far",
+    "pami_2": "near/opp_near"
+   }
+  },
+  "teams": {
+   "yellow": {
+    "score": 16,
+    "nodes": {
+     "central": {
+      "batches": 1005,
+      "bytes_sent": 2462820,
+      "observations": 1955,
+      "coalesced": 38,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 12.16
+     },
+     "lateral": {
+      "batches": 1008,
+      "bytes_sent": 1846615,
+      "observations": 981,
+      "coalesced": 17,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 10.26
+     }
+    },
+    "network": {
+     "received": 2013,
+     "forwarded": 119,
+     "dropped_loss": 32,
+     "dropped_burst": 0,
+     "dropped_outage": 0,
+     "dropped_queue": 1860,
+     "delay_ms": {
+      "p50": 1467.16,
+      "p95": 1539.77,
+      "max": 1551.95
+     }
+    },
+    "robot_receiver": {
+     "accepted": 119,
+     "kbps": 15.88,
+     "gaps": {
+      "yellow-lateral": 871,
+      "yellow-central": 285
+     },
+     "restarts": {},
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 1467.42,
+      "p95": 1540.34,
+      "max": 1552.17
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 119,
+      "obs:robot": 100,
+      "own_stale": 99
+     },
+     "own_age_s": {
+      "p50": 1.4667,
+      "p95": 1.5667,
+      "max": 1.6167
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   },
+   "blue": {
+    "score": 13,
+    "nodes": {
+     "central": {
+      "batches": 1007,
+      "bytes_sent": 2460824,
+      "observations": 1956,
+      "coalesced": 25,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 12.14
+     },
+     "lateral": {
+      "batches": 1011,
+      "bytes_sent": 1845994,
+      "observations": 979,
+      "coalesced": 20,
+      "dropped_budget": 0,
+      "reboots": 0,
+      "down_skipped": 0,
+      "processed": 1000,
+      "adaptive_hz": null,
+      "processing_ms_p50": 10.08
+     }
+    },
+    "network": {
+     "received": 2018,
+     "forwarded": 120,
+     "dropped_loss": 34,
+     "dropped_burst": 0,
+     "dropped_outage": 0,
+     "dropped_queue": 1861,
+     "delay_ms": {
+      "p50": 1477.33,
+      "p95": 1529.78,
+      "max": 1570.99
+     }
+    },
+    "robot_receiver": {
+     "accepted": 120,
+     "kbps": 15.92,
+     "gaps": {
+      "blue-lateral": 880,
+      "blue-central": 721
+     },
+     "restarts": {},
+     "stale_boot": null,
+     "rejected": {},
+     "net_delay_ms": {
+      "p50": 1477.97,
+      "p95": 1530.02,
+      "max": 1574.93
+     }
+    },
+    "fusion": {
+     "counts": {
+      "batches": 120,
+      "obs:robot": 100,
+      "own_stale": 97
+     },
+     "own_age_s": {
+      "p50": 1.4667,
+      "p95": 1.5667,
+      "max": 1.6167
+     },
+     "relocalizations": 0
+    },
+    "final_state": null
+   }
+  },
+  "exit_code": 0,
+  "wall_s": 105.9
+ }
+]

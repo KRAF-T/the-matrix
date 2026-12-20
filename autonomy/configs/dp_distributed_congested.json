@@ -1,0 +1,21 @@
+{
+  "extends": "dp_base.json",
+  "description": "Distributed beacons, congested network: 60 +/- 40 ms, 5 % loss + bursts, 32 kbit/s left after background traffic, 6 kB queue.",
+  "distributed_perception": {
+    "mode": "distributed",
+    "network": {
+      "latency_ms": 60.0,
+      "jitter_ms": 40.0,
+      "loss": 0.05,
+      "burst": {
+        "p_enter": 0.02,
+        "p_exit": 0.25,
+        "loss_in_burst": 1.0
+      },
+      "bandwidth_kbps": 128,
+      "background_kbps": 96,
+      "queue_limit_bytes": 6000,
+      "seed": 1
+    }
+  }
+}

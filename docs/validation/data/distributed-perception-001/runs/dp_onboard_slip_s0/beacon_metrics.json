@@ -1,0 +1,60 @@
+{
+ "run": "dp_onboard_slip_s0",
+ "mode": "off",
+ "classification": "perception_failure_in_ALIGNMENT",
+ "score": 5,
+ "pose_error_mm": {
+  "n": 4062,
+  "mean": 249.9,
+  "p50": 262.9,
+  "p95": 348.2,
+  "max": 397.1
+ },
+ "yaw_error_deg": {
+  "n": 4062,
+  "mean": 1.35,
+  "p50": 0.78,
+  "p95": 3.34,
+  "max": 5.56
+ },
+ "metrics_position_error_mm": {
+  "mean": 249.1,
+  "max": 397.0,
+  "final": 163.9
+ },
+ "beacons": {},
+ "fixes": {
+  "used": 0,
+  "relocalizations": 0,
+  "longest_gap_s": null,
+  "first_s": null
+ },
+ "network": {
+  "net_delay_ms": null,
+  "batches": 0,
+  "observation_kbps": 0.0,
+  "receiver": null,
+  "emulator": {}
+ },
+ "video_equivalent_kbps": null,
+ "beacon_processing_ms": {},
+ "controller": {
+  "tick_mean_ms": 11.81,
+  "tick_max_ms": 223.2,
+  "beacon_inline_mean_ms": null,
+  "loop_wall_ms": {
+   "n": 4062,
+   "mean": 24.649908224541228,
+   "p50": 23.49491696804762,
+   "p95": 33.26783294323832,
+   "p99": 39.46041699964553,
+   "max": 223.20854105055332
+  }
+ },
+ "first_failure": "stone not visible during alignment",
+ "releases_s": [],
+ "safe_stop": [
+  97.1,
+  "timeout: RETURN exceeded 25.0s"
+ ]
+}

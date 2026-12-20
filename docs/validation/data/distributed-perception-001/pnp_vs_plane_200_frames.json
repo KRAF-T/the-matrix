@@ -1,0 +1,46 @@
+{
+ "central": {
+  "pnp": {
+   "frames": 200,
+   "fixes": 198,
+   "err_p50_mm": 20.2,
+   "err_p95_mm": 59.6,
+   "err_max_mm": 105.9,
+   "yaw_p95_deg": 2.15,
+   "sigma_p50_mm": 4.9,
+   "within_2sigma": 0.38
+  },
+  "plane": {
+   "frames": 200,
+   "fixes": 198,
+   "err_p50_mm": 2.0,
+   "err_p95_mm": 3.5,
+   "err_max_mm": 4.6,
+   "yaw_p95_deg": 2.09,
+   "sigma_p50_mm": 7.1,
+   "within_2sigma": 1.0
+  }
+ },
+ "lateral": {
+  "pnp": {
+   "frames": 200,
+   "fixes": 0,
+   "err_p50_mm": null,
+   "err_p95_mm": null,
+   "err_max_mm": null,
+   "yaw_p95_deg": null,
+   "sigma_p50_mm": null,
+   "within_2sigma": null
+  },
+  "plane": {
+   "frames": 200,
+   "fixes": 0,
+   "err_p50_mm": null,
+   "err_p95_mm": null,
+   "err_max_mm": null,
+   "yaw_p95_deg": null,
+   "sigma_p50_mm": null,
+   "within_2sigma": null
+  }
+ }
+}

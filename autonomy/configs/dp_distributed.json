@@ -1,0 +1,7 @@
+{
+  "extends": "dp_base.json",
+  "description": "Distributed beacons, nominal network (4 +/- 2 ms, 0.5 % loss, 2 Mbit/s).",
+  "distributed_perception": {
+    "mode": "distributed"
+  }
+}

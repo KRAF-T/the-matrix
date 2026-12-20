@@ -1,0 +1,36 @@
+{
+  "extends": "dp_distributed.json",
+  "description": "Robot hidden from the central beacon 15-60 s and from the lateral beacon 30-45 s (whole image masked; the beacons keep publishing).",
+  "distributed_perception": {
+    "nodes": {
+      "central": {
+        "occlusions": [
+          {
+            "start_s": 15.0,
+            "end_s": 60.0,
+            "region": [
+              0,
+              0,
+              1,
+              1
+            ]
+          }
+        ]
+      },
+      "lateral": {
+        "occlusions": [
+          {
+            "start_s": 30.0,
+            "end_s": 45.0,
+            "region": [
+              0,
+              0,
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

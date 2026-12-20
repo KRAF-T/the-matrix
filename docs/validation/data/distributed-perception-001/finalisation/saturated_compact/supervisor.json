@@ -1,0 +1,100 @@
+{
+ "mode": "dual",
+ "yellow": [
+  "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim/.venv/bin/python",
+  "-m",
+  "autonomy.program",
+  "--config",
+  "autonomy/configs/dp_base.json",
+  "--log",
+  "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/yellow.jsonl",
+  "--metrics",
+  "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/yellow_metrics.json"
+ ],
+ "blue": [
+  "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim/.venv/bin/python",
+  "-m",
+  "autonomy.program",
+  "--config",
+  "autonomy/configs/dp_base.json",
+  "--log",
+  "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/blue.jsonl",
+  "--metrics",
+  "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/blue_metrics.json"
+ ],
+ "sensor_config": "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/sensors.json",
+ "beacons": {
+  "cameras": {
+   "central": {
+    "hz": 10,
+    "resolution_px": [
+     1920,
+     1080
+    ]
+   },
+   "lateral": {
+    "hz": 10,
+    "resolution_px": [
+     1920,
+     1080
+    ]
+   }
+  },
+  "robot_method": "plane",
+  "node": {
+   "publish_hz": 10,
+   "compact": true,
+   "coalesce": true,
+   "max_batch_bytes": 400,
+   "coverage_every_s": 1.0,
+   "adaptive": {
+    "enabled": true,
+    "min_hz": 2,
+    "max_hz": 10,
+    "step_hz": 1,
+    "max_loss": 0.05,
+    "max_rtt_ms": 300,
+    "report_timeout_s": 1.5
+   }
+  },
+  "network": {
+   "latency_ms": 30.0,
+   "jitter_ms": 15.0,
+   "loss": 0.02,
+   "bandwidth_kbps": 48,
+   "background_kbps": 32,
+   "queue_limit_bytes": 3000,
+   "seed": 3
+  },
+  "out_dir": "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/beacons"
+ },
+ "pamis": {
+  "pami_1": [
+   "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim/.venv/bin/python",
+   "-m",
+   "pami.main",
+   "--log",
+   "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/pami_1.jsonl"
+  ],
+  "pami_2": [
+   "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim/.venv/bin/python",
+   "-m",
+   "pami.main",
+   "--log",
+   "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/pami_2.jsonl"
+  ]
+ },
+ "station": [
+  "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim/.venv/bin/python",
+  "-m",
+  "team_station.main",
+  "--perception",
+  "beacons",
+  "--log",
+  "/Users/arthur.escriou/workspace/CDR_STL/eurobot-sim-distperc/runs/dp-full/saturated_compact/station.jsonl"
+ ],
+ "headless": false,
+ "final_score": true,
+ "startup_timeout_wall_s": 90,
+ "match_timeout_wall_s": 400
+}

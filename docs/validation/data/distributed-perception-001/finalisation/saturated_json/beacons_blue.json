@@ -1,0 +1,203 @@
+{
+ "receiver": null,
+ "nodes": {
+  "central": {
+   "beacon_id": "blue-central",
+   "batches": 1007,
+   "bytes_sent": 2460824,
+   "observations": 1956,
+   "valid": 1956,
+   "send_errors": 0,
+   "outage_skipped": 0,
+   "decimated": 0,
+   "processed": 1000,
+   "coalesced": 25,
+   "dropped_budget": 0,
+   "reports": 189,
+   "reboots": 0,
+   "down_skipped": 0,
+   "boots": [
+    {
+     "boot_id": "0351ae65d9661419",
+     "started_s": 0.10024954099208117
+    }
+   ],
+   "camera_frames": 1000,
+   "camera_overwritten": 0,
+   "camera_bytes": 267181679,
+   "camera_error": "ConnectionRefusedError(61, 'Connection refused')",
+   "processing_ms": {
+    "mean": 13.11,
+    "p50": 12.14,
+    "p95": 16.14,
+    "max": 135.13
+   },
+   "pipeline_ms_per_frame": {
+    "decode_s": 3.04,
+    "detect_s": 9.38,
+    "pose_s": 0.41,
+    "coverage_s": 0.25
+   },
+   "full_scans": 1000,
+   "adaptive": null,
+   "config": {
+    "acquisition_hz": null,
+    "publish_hz": 10,
+    "processing": {
+     "time_scale": 1.0,
+     "extra_ms": 0.0
+    },
+    "outages": [],
+    "reboots": [],
+    "occlusions": [],
+    "detect_stones": false,
+    "robot_markers": null,
+    "min_side_px": 18.0,
+    "max_reprojection_px": 1.5,
+    "robot_method": "plane",
+    "detection": {},
+    "coverage": {},
+    "record_raw": {
+     "enabled": false,
+     "every_n": 1
+    },
+    "compact": false,
+    "coalesce": true,
+    "max_batch_bytes": null,
+    "coverage_every_s": 0.0,
+    "adaptive": {}
+   }
+  },
+  "lateral": {
+   "beacon_id": "blue-lateral",
+   "batches": 1011,
+   "bytes_sent": 1845994,
+   "observations": 979,
+   "valid": 979,
+   "send_errors": 0,
+   "outage_skipped": 0,
+   "decimated": 0,
+   "processed": 1000,
+   "coalesced": 20,
+   "dropped_budget": 0,
+   "reports": 189,
+   "reboots": 0,
+   "down_skipped": 0,
+   "boots": [
+    {
+     "boot_id": "750cd0b5a5cba33a",
+     "started_s": 0.10189375001937151
+    }
+   ],
+   "camera_frames": 1000,
+   "camera_overwritten": 0,
+   "camera_bytes": 191232796,
+   "camera_error": "ConnectionRefusedError(61, 'Connection refused')",
+   "processing_ms": {
+    "mean": 10.78,
+    "p50": 10.08,
+    "p95": 13.15,
+    "max": 118.22
+   },
+   "pipeline_ms_per_frame": {
+    "decode_s": 2.32,
+    "detect_s": 7.84,
+    "pose_s": 0.37,
+    "coverage_s": 0.25
+   },
+   "full_scans": 1000,
+   "adaptive": null,
+   "config": {
+    "acquisition_hz": null,
+    "publish_hz": 10,
+    "processing": {
+     "time_scale": 1.0,
+     "extra_ms": 0.0
+    },
+    "outages": [],
+    "reboots": [],
+    "occlusions": [],
+    "detect_stones": false,
+    "robot_markers": null,
+    "min_side_px": 18.0,
+    "max_reprojection_px": 1.5,
+    "robot_method": "plane",
+    "detection": {},
+    "coverage": {},
+    "record_raw": {
+     "enabled": false,
+     "every_n": 1
+    },
+    "compact": false,
+    "coalesce": true,
+    "max_batch_bytes": null,
+    "coverage_every_s": 0.0,
+    "adaptive": {}
+   }
+  }
+ },
+ "network": {
+  "received": 2018,
+  "forwarded": 120,
+  "bytes_in": 4306818,
+  "bytes_out": 205834,
+  "dropped_loss": 34,
+  "dropped_burst": 0,
+  "dropped_outage": 0,
+  "dropped_queue": 1861,
+  "delay_ms": {
+   "p50": 1477.33,
+   "p95": 1529.78,
+   "max": 1570.99
+  },
+  "wall_s": 104.36,
+  "in_kbps": 330.14,
+  "out_kbps": 15.78,
+  "config": {
+   "latency_ms": 30.0,
+   "jitter_ms": 15.0,
+   "loss": 0.02,
+   "bandwidth_kbps": 48,
+   "background_kbps": 32,
+   "queue_limit_bytes": 3000,
+   "burst": null,
+   "outages": [],
+   "seed": 3
+  }
+ },
+ "network_reverse": {
+  "received": 384,
+  "forwarded": 378,
+  "bytes_in": 79154,
+  "bytes_out": 77917,
+  "dropped_loss": 6,
+  "dropped_burst": 0,
+  "dropped_outage": 0,
+  "dropped_queue": 0,
+  "delay_ms": {
+   "p50": 165.67,
+   "p95": 261.13,
+   "max": 291.76
+  },
+  "wall_s": 104.24,
+  "in_kbps": 6.07,
+  "out_kbps": 5.98,
+  "config": {
+   "latency_ms": 30.0,
+   "jitter_ms": 15.0,
+   "loss": 0.02,
+   "bandwidth_kbps": 48,
+   "background_kbps": 32,
+   "queue_limit_bytes": 3000,
+   "burst": null,
+   "outages": [],
+   "seed": 3
+  }
+ },
+ "exit_codes": {
+  "netem": 0,
+  "netem_reverse": 0,
+  "central": 0,
+  "lateral": 0
+ }
+}

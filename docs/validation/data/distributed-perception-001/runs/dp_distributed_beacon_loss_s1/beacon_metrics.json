@@ -1,0 +1,147 @@
+{
+ "run": "dp_distributed_beacon_loss_s1",
+ "mode": "distributed",
+ "classification": "time_failure_in_TRANSPORT",
+ "score": 2,
+ "pose_error_mm": {
+  "n": 4017,
+  "mean": 3.2,
+  "p50": 1.8,
+  "p95": 9.5,
+  "max": 15.8
+ },
+ "yaw_error_deg": {
+  "n": 4017,
+  "mean": 0.45,
+  "p50": 0.33,
+  "p95": 1.56,
+  "max": 4.13
+ },
+ "metrics_position_error_mm": {
+  "mean": 2.8,
+  "max": 9.8,
+  "final": 2.7
+ },
+ "beacons": {
+  "yellow-central": {
+   "reasons": {
+    "accepted": 621,
+    "gate": 1
+   },
+   "error_mm": {
+    "n": 622,
+    "mean": 1.5,
+    "p50": 1.3,
+    "p95": 2.6,
+    "max": 49.8
+   },
+   "bias_mm": [
+    -1.2,
+    -0.3
+   ],
+   "yaw_error_deg": {
+    "n": 622,
+    "mean": 0.47,
+    "p50": 0.42,
+    "p95": 1.12,
+    "max": 3.31
+   },
+   "age_ms": {
+    "n": 622,
+    "mean": 56.1,
+    "p50": 55.4,
+    "p95": 76.1,
+    "max": 175.3
+   }
+  }
+ },
+ "fixes": {
+  "used": 621,
+  "relocalizations": 0,
+  "longest_gap_s": 30.17,
+  "first_s": 0.208333333333333
+ },
+ "network": {
+  "net_delay_ms": {
+   "n": 1250,
+   "mean": 15.8,
+   "p50": 15.8,
+   "p95": 21.5,
+   "max": 28.0
+  },
+  "batches": 1250,
+  "observation_kbps": 157.9,
+  "receiver": {
+   "counts": {
+    "packets": 1264,
+    "accepted": 1264
+   },
+   "sequence_gaps": {
+    "yellow-central": 76,
+    "yellow-lateral": 70
+   },
+   "bytes": 1982234,
+   "kbps": 156.37,
+   "net_delay_ms": {
+    "p50": 15.72,
+    "p95": 21.44,
+    "max": 28.03
+   }
+  },
+  "emulator": {
+   "received": 1410,
+   "forwarded": 1264,
+   "bytes_in": 2215357,
+   "bytes_out": 1982234,
+   "dropped_loss": 6,
+   "dropped_burst": 0,
+   "dropped_outage": 140,
+   "dropped_queue": 0,
+   "delay_ms": {
+    "p50": 15.39,
+    "p95": 21.06,
+    "max": 26.33
+   },
+   "wall_s": 101.15,
+   "in_kbps": 175.21,
+   "out_kbps": 156.78
+  }
+ },
+ "video_equivalent_kbps": 40134.4,
+ "beacon_processing_ms": {
+  "central": {
+   "mean": 9.53,
+   "p50": 9.43,
+   "p95": 10.38,
+   "max": 13.27
+  },
+  "lateral": {
+   "mean": 8.17,
+   "p50": 8.07,
+   "p95": 9.12,
+   "max": 11.42
+  }
+ },
+ "controller": {
+  "tick_mean_ms": 10.59,
+  "tick_max_ms": 161.5,
+  "beacon_inline_mean_ms": null,
+  "loop_wall_ms": {
+   "n": 4017,
+   "mean": 24.89590743515582,
+   "p50": 24.61716695688665,
+   "p95": 29.72345903981477,
+   "p99": 33.86787499766797,
+   "max": 161.53791698161513
+  }
+ },
+ "first_failure": "return deadline reached before task completion",
+ "releases_s": [
+  30.0,
+  59.8
+ ],
+ "safe_stop": [
+  98.0,
+  "match end guard"
+ ]
+}

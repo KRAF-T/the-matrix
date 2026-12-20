@@ -1,0 +1,33 @@
+{
+  "extends": "dp_inline.json",
+  "description": "Inline beacons, same occlusions as dp_distributed_occlusion.",
+  "faults": {
+    "seed": 1,
+    "windows": [
+      {
+        "sensor": "central",
+        "start_s": 15.0,
+        "end_s": 60.0,
+        "mode": "occlude",
+        "region": [
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      {
+        "sensor": "lateral",
+        "start_s": 30.0,
+        "end_s": 45.0,
+        "mode": "occlude",
+        "region": [
+          0,
+          0,
+          1,
+          1
+        ]
+      }
+    ]
+  }
+}

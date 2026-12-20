@@ -1,20 +1,23 @@
 """Team station program (off-board computer with the PAMI radio and a perception source).
 
-    python3 -m team_station.main [--log runs/station.jsonl] [--perception cameras|none] [--unknown-policy allow|avoid]
+    python3 -m team_station.main [--log runs/station.jsonl] [--perception beacons|cameras|none] [--unknown-policy allow|avoid]
 
 Ports default to MATRIX_STATION_PORT / MATRIX_STATION_CAMERA_PORT (set by the supervisor).  From ``--decide-from``
 (sim s) the station re-evaluates the path choice every ``--period-sim`` s until ``--final-decision``.  Each change
 becomes a new assignment version for the PAMIs concerned, including "stay home" (a revocation); the current
 version is resent until it is acknowledged, up to ``--send-until`` (just before the PAMIs leave).
 
-Perception is an ``ObservationSource`` (``team_station.observations``): ``cameras`` analyses the fixed-camera JPEGs
-locally (temporary); ``none`` observes nothing, so every path is unknown.  Observations analysed elsewhere can be
-fed through ``PushSource`` without any video stream.
+Perception is an ``ObservationSource`` (``team_station.observations``): ``beacons`` receives the observations and
+coverage grids analysed by the team's beacon computers (no video; address and key from
+MATRIX_STATION_BEACON_PORT / MATRIX_STATION_BEACON_KEY, set by the supervisor); ``cameras`` analyses the
+fixed-camera JPEGs locally (previous, temporary source); ``none`` observes nothing, so every path is unknown.
+``auto`` (default) is ``beacons`` when the supervisor provides them, else ``cameras``.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 
@@ -24,7 +27,16 @@ from .observations import NoPerception, WorldModel
 from .selection import choose
 
 
-def build_sources(kind, link, camera_port, record):
+def build_sources(kind, link, camera_port, record, beacon_port=None, beacon_key=None):
+    if kind == "auto":
+        kind = "beacons" if beacon_port and beacon_key else "cameras"
+    if kind == "beacons":
+        if not (beacon_port and beacon_key):
+            raise SystemExit("--perception beacons needs MATRIX_STATION_BEACON_PORT and MATRIX_STATION_BEACON_KEY")
+        from .beacons import BeaconSource
+        source = BeaconSource(link.team, bytes.fromhex(beacon_key), int(beacon_port))
+        record("perception_on", source=source.name, port=int(beacon_port))
+        return [source]
     if kind == "none":
         record("perception_off", reason="--perception none")
         return [NoPerception()]
@@ -43,7 +55,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--camera-port", type=int, default=None)
-    parser.add_argument("--perception", choices=("cameras", "none"), default="cameras")
+    parser.add_argument("--perception", choices=("auto", "beacons", "cameras", "none"), default="auto")
+    parser.add_argument("--beacon-port", type=int, default=os.environ.get("MATRIX_STATION_BEACON_PORT"))
     parser.add_argument("--no-cameras", action="store_true", help="same as --perception none")
     parser.add_argument("--unknown-policy", choices=("allow", "avoid"), default="allow",
                         help="use paths through unobserved areas (allow, ranked last) or never (avoid)")
@@ -77,7 +90,8 @@ def main(argv=None):
                      "summary", "radio_error"):
             print("station:", json.dumps(line, ensure_ascii=False), flush=True)
 
-    world = WorldModel(build_sources(perception, link, args.camera_port, record))
+    world = WorldModel(build_sources(perception, link, args.camera_port, record, args.beacon_port,
+                                     os.environ.get("MATRIX_STATION_BEACON_KEY")))
     assignments = StationAssignments(resend_after_s=args.resend_after)
     current, last_eval, now, warned = None, -1.0, 0.0, False
     try:
@@ -98,7 +112,7 @@ def main(argv=None):
             world.update(now)
             if samples.clock.started and args.decide_from <= now <= args.final_decision and now - last_eval >= args.period_sim:
                 last_eval = now
-                choice = choose(link.pamis, link.team, world.obstacles(now), observed=world.observed, now_s=now,
+                choice = choose(link.pamis, link.team, world.obstacles(now), state=world.state, now_s=now,
                                 unknown_policy=args.unknown_policy)
                 changed = assignments.decide(now, choice.assignment, link.pamis)
                 if changed or current is None:
@@ -107,6 +121,7 @@ def main(argv=None):
                            distinct_douves=choice.distinct_douves, unknown_paths=choice.unknown_paths,
                            length_m=round(choice.total_length_m, 2),
                            status=choice.status, unknown={k: round(v, 2) for k, v in choice.unknown.items()},
+                           occluded={k: round(v, 2) for k, v in choice.occluded.items()},
                            clearances={k: round(v, 2) for k, v in choice.clearances.items()},
                            world=world.describe(now))
                 current = choice
