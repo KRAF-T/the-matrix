@@ -204,7 +204,7 @@ func handle_line(line: String) -> void:
 		var idle_evaluation: bool = action == "evaluation" and not second_robot
 		if arena.dual_robot and not idle_evaluation and action in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
 			action = "unsupported_second_sensor"
-		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "wheels", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
+		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "wheels", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples", "hardware_samples"]:
 			action = "unsupported_second_sensor"
 		match action:
 			"idle_opponent_read_only":
@@ -257,6 +257,13 @@ func handle_line(line: String) -> void:
 						"open": actuator.open()
 						"close": actuator.close()
 						"lift": actuator.lift_clearance()
+						"lift_stack":
+							if not actuator.has_method("lift_stack"):
+								error = "levage de pile non configuré"
+							elif not is_instance_valid(actuator.held) or absf(actuator.height - 0.055) > 0.008:
+								error = "levage de pile exige une pierre tenue au niveau 1"
+							else:
+								actuator.lift_stack()
 						"level1": actuator.set_level(0)
 						"level2": actuator.set_level(1)
 						"level3": actuator.set_level(2)
@@ -285,6 +292,10 @@ func handle_line(line: String) -> void:
 			"sensor_samples", "encoder_samples":
 				if not arena.sensor_mode:
 					error = "sensor mode disabled"
+			"hardware_samples":
+				var bank = arena.other_experimental_hardware if second_robot else arena.experimental_hardware
+				if bank == null:
+					error = "experimental hardware sensors disabled"
 			_: error = "action inconnue"
 	if error.is_empty() and parsed is Dictionary:
 		var recorded_action := str(parsed.get("action", ""))
@@ -345,6 +356,10 @@ func handle_line(line: String) -> void:
 		arena.camera_truth_queue.clear()
 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
 		response["configuration"] = arena.sensor_configuration.duplicate(true)
+		# Do not disclose the other team's experimental sensor overrides.
+		response.configuration.simulation.erase("experimental_hardware")
+		var hardware_bank = arena.other_experimental_hardware if second_robot else arena.experimental_hardware
+		response.configuration["experimental_hardware_sensors"] = hardware_bank.configuration() if hardware_bank != null else []
 		if second_robot:
 			response.configuration.simulation["encoders_enabled"] = arena.other_encoder_enabled
 			response.configuration.simulation["encoder_hz"] = arena.other_encoder_hz
@@ -389,6 +404,12 @@ func handle_line(line: String) -> void:
 			arena.imu_samples.clear()
 			response["encoder_samples"] = arena.encoder_samples.duplicate(true)
 			arena.encoder_samples.clear()
+	if parsed is Dictionary and parsed.get("action", "") == "hardware_samples" and error.is_empty():
+		var hardware_bank = arena.other_experimental_hardware if second_robot else arena.experimental_hardware
+		response["hardware_samples"] = hardware_bank.consume()
+		response["hardware_owner_id"] = "blue" if second_robot else "yellow"
+		response["hardware_session_id"] = arena.sensor_session_id + "-blue" if second_robot else arena.sensor_session_id
+		response["hardware_match_session_id"] = arena.sensor_session_id if arena.dual_robot else ""
 	if parsed is Dictionary and parsed.get("action", "") == "encoder_samples" and error.is_empty():
 		# Snapshot and consume: bounded queue drops oldest samples when the client lags.
 		if second_robot:

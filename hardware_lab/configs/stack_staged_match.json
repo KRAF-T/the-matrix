@@ -1,0 +1,5 @@
+{
+  "extends": "stack_match.json",
+  "description": "Experimental stack transfer with a heading staging pose before return.",
+  "strategy_class": "stack_staged_experimental"
+}

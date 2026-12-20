@@ -59,6 +59,7 @@ class StrategyConfig:
     stale_abort_s: float = 2.0
     obstacle_abort_s: float = 8.0
     localization_wait_s: float = 3.0
+    range_final_mode: str = "off"
     timeouts: dict = field(default_factory=lambda: {
         "INIT": 3.0, "DEPARTURE": 12.0, "TARGET_SELECTION": 12.0, "APPROACH": 12.0, "ALIGNMENT": 18.0,
         "GRASP": 4.0, "LIFT": 5.0, "TRANSPORT": 15.0, "RELEASE": 8.0, "RETURN": 20.0})
@@ -78,6 +79,8 @@ class Context:
     gripper: GripperSequencer
     beacon_fix_time: float | None = None
     camera_obstructed: bool = False      # onboard camera view blocked (low-texture centre)
+    hardware_samples: list = field(default_factory=list)
+    hardware_descriptors: list = field(default_factory=list)
 
 
 class MatchStrategy:

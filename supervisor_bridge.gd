@@ -99,11 +99,20 @@ func _process(_delta: float) -> void:
 	var command: Variant = JSON.parse_string(buffer.slice(0, end).get_string_from_utf8())
 	buffer = buffer.slice(end + 1)
 	arena.check_ready_timeout()
-	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier", "final_state", "show_result"] and command.get("nonce", "") == nonce
+	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier", "final_state", "show_result", "evaluation_pose"] and command.get("nonce", "") == nonce
 	if not valid:
 		queue_reply({"ok": false, "error": "invalid status request"})
 		return
 	var action := str(command.get("action"))
+	if action == "evaluation_pose":
+		# Evaluation only, supervisor nonce protected; never available to a robot endpoint.
+		if not arena.evaluation_enabled or not arena.dual_robot:
+			queue_reply({"ok": false, "error": "dual evaluation disabled"})
+		else:
+			queue_reply({"ok": true, "time_s": arena.simulation_time,
+				"yellow_godot": [arena.robot.global_position.x, arena.robot.global_position.z, arena.robot.global_rotation.y],
+				"blue_godot": [arena.other_robot.global_position.x, arena.other_robot.global_position.z, arena.other_robot.global_rotation.y]})
+		return
 	if action == "final_state":
 		# Supervisor-only (nonce): the final table state, so the supervisor can score the match. It is never
 		# reachable from a controller endpoint and does not need --evaluation.

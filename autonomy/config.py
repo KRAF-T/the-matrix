@@ -44,8 +44,14 @@ def strategy_factory_from(run_cfg):
     """Strategy factory selected by the run configuration (``"strategy_class": "full"`` or ``"stack"``, plus an
     optional ``"plan"``)."""
     kind = run_cfg.get("strategy_class")
-    if kind == "stack":
+    if kind in ("stack", "v2_range_stack", "v2_tfluna_stack"):
         from .stack_match import StackMatchStrategy, StackPlanConfig
+        if kind == "v2_range_stack":
+            from hardware_lab.v2_range_stack import V2RangeStackStrategy
+            StackMatchStrategy = V2RangeStackStrategy
+        elif kind == "v2_tfluna_stack":
+            from hardware_lab.v2_tfluna_stack import V2TFLunaStackStrategy
+            StackMatchStrategy = V2TFLunaStackStrategy
         plan = _dataclass_from(StackPlanConfig, run_cfg.get("plan"))
         return lambda strategy_config, log: StackMatchStrategy(strategy_config, log, plan)
     if kind != "full":
