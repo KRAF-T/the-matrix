@@ -1,66 +1,61 @@
-"""Team station program (off-board computer with the fixed cameras and the PAMI radio).
+"""Team station program (off-board computer with the PAMI radio and a perception source).
 
-    python3 -m team_station.main [--log runs/station.jsonl] [--no-cameras]
+    python3 -m team_station.main [--log runs/station.jsonl] [--perception cameras|none] [--unknown-policy allow|avoid]
 
-Ports default to MATRIX_STATION_PORT / MATRIX_STATION_CAMERA_PORT (set by the supervisor).  From
-``--decide-from`` (sim s) it re-evaluates the path choice every ``--period-sim`` s and radios each PAMI its path;
-the last change is allowed until ``--final-decision`` (the PAMIs leave at 85.25 s and then ignore new paths).
+Ports default to MATRIX_STATION_PORT / MATRIX_STATION_CAMERA_PORT (set by the supervisor).  From ``--decide-from``
+(sim s) the station re-evaluates the path choice every ``--period-sim`` s until ``--final-decision``.  Each change
+becomes a new assignment version for the PAMIs concerned, including "stay home" (a revocation); the current
+version is resent until it is acknowledged, up to ``--send-until`` (just before the PAMIs leave).
+
+Perception is an ``ObservationSource`` (``team_station.observations``): ``cameras`` analyses the fixed-camera JPEGs
+locally (temporary); ``none`` observes nothing, so every path is unknown.  Observations analysed elsewhere can be
+fed through ``PushSource`` without any video stream.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-import threading
 import time
 
-from pami.link import StationLink, station_frames
+from pami.assignment import StationAssignments
+from pami.link import StationLink
+from .observations import NoPerception, WorldModel
 from .selection import choose
 
 
-class LatestFrame:
-    """Background receiver keeping only the newest frame group (processing must never lag the match)."""
-
-    def __init__(self, port):
-        self.port, self.frame, self.received, self.error = port, None, 0, None
-        self._lock, self._stop = threading.Lock(), threading.Event()
-        self._thread = threading.Thread(target=self._run, daemon=True, name="station-cameras")
-        self._thread.start()
-
-    def _run(self):
-        while not self._stop.is_set():
-            try:
-                source = station_frames(self.port, timeout=2.0)
-                for frame in source:
-                    with self._lock:
-                        self.frame, self.received = frame, self.received + 1
-                    if self._stop.is_set():
-                        break
-                source.close()
-            except (OSError, EOFError, ValueError) as exc:
-                self.error = exc
-                self._stop.wait(0.5)
-
-    def take(self):
-        with self._lock:
-            frame, self.frame = self.frame, None
-            return frame
-
-    def close(self):
-        self._stop.set()
+def build_sources(kind, link, camera_port, record):
+    if kind == "none":
+        record("perception_off", reason="--perception none")
+        return [NoPerception()]
+    try:
+        from .perception import CameraTagSource
+        calibrations = link.calibrations()
+        source = CameraTagSource(link.team, calibrations, camera_port)
+        record("perception_on", source=source.name, cameras=sorted(calibrations))
+        return [source]
+    except ImportError as exc:          # OpenCV missing
+        record("perception_off", reason=str(exc))
+        return [NoPerception()]
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--camera-port", type=int, default=None)
-    parser.add_argument("--no-cameras", action="store_true", help="choose without perception (no obstacle known)")
+    parser.add_argument("--perception", choices=("cameras", "none"), default="cameras")
+    parser.add_argument("--no-cameras", action="store_true", help="same as --perception none")
+    parser.add_argument("--unknown-policy", choices=("allow", "avoid"), default="allow",
+                        help="use paths through unobserved areas (allow, ranked last) or never (avoid)")
     parser.add_argument("--decide-from", type=float, default=80.0)
     parser.add_argument("--final-decision", type=float, default=85.0)
+    parser.add_argument("--send-until", type=float, default=85.2, help="last resend of unacknowledged decisions")
     parser.add_argument("--period-sim", type=float, default=0.5)
+    parser.add_argument("--resend-after", type=float, default=0.3)
     parser.add_argument("--log", default=None)
     parser.add_argument("--connect-timeout", type=float, default=30.0)
     args = parser.parse_args(argv)
+    perception = "none" if args.no_cameras else args.perception
 
     deadline = time.monotonic() + args.connect_timeout
     while True:
@@ -78,65 +73,61 @@ def main(argv=None):
         if log:
             log.write(json.dumps(line) + "\n")
             log.flush()
-        if event in ("decision", "ack", "nack", "perception_off", "summary"):
+        if event in ("decision", "ack", "nack", "reply_check", "unconfirmed", "perception_off", "perception_on",
+                     "summary", "radio_error"):
             print("station:", json.dumps(line, ensure_ascii=False), flush=True)
 
-    tracker, feed = None, None
-    if not args.no_cameras:
-        try:
-            from .perception import RobotTracker
-            calibrations = link.calibrations()
-            tracker = RobotTracker(link.team, calibrations)
-            feed = LatestFrame(args.camera_port)
-            record("perception_on", cameras=sorted(calibrations))
-        except ImportError as exc:          # OpenCV missing
-            record("perception_off", reason=str(exc))
-    else:
-        record("perception_off", reason="--no-cameras")
-
-    sent, acked, last_eval = {}, {}, -1.0
-    current = None
+    world = WorldModel(build_sources(perception, link, args.camera_port, record))
+    assignments = StationAssignments(resend_after_s=args.resend_after)
+    current, last_eval, now, warned = None, -1.0, 0.0, False
     try:
         while True:
             samples = link.samples()
             now = samples.clock.time_s
             for message in samples.radio:
                 payload = message.payload
-                if payload.get("type") in ("ack", "nack"):
-                    acked[message.sender] = payload
-                    record(payload["type"], pami=message.sender, t=now, payload=payload)
-                elif payload.get("type") == "telemetry":
+                kind = payload.get("type")
+                if kind in ("ack", "nack", "stale"):
+                    verdict = assignments.on_reply(message.sender, payload, now)
+                    record("ack" if verdict == "confirmed" else "nack" if verdict == "refused" else "reply_check",
+                           pami=message.sender, t=now, verdict=verdict, payload=payload)
+                elif kind == "telemetry":
                     record("telemetry", pami=message.sender, t=now, **{k: v for k, v in payload.items() if k != "type"})
             if samples.clock.ended:
                 break
-            if feed is not None and (frame := feed.take()) is not None:
-                tracker.update(frame)
+            world.update(now)
             if samples.clock.started and args.decide_from <= now <= args.final_decision and now - last_eval >= args.period_sim:
                 last_eval = now
-                obstacles = tracker.obstacles(now) if tracker else []
-                choice = choose(link.pamis, link.team, obstacles)
-                if current is None or choice.assignment != current.assignment:
-                    current = choice
-                    record("decision", t=now, assignment=choice.assignment, distinct_douves=choice.distinct_douves,
+                choice = choose(link.pamis, link.team, world.obstacles(now), observed=world.observed, now_s=now,
+                                unknown_policy=args.unknown_policy)
+                changed = assignments.decide(now, choice.assignment, link.pamis)
+                if changed or current is None:
+                    record("decision", t=now, assignment=choice.assignment, changed=changed,
+                           versions={i: assignments.links[i].version for i in changed},
+                           distinct_douves=choice.distinct_douves, unknown_paths=choice.unknown_paths,
                            length_m=round(choice.total_length_m, 2),
+                           status=choice.status, unknown={k: round(v, 2) for k, v in choice.unknown.items()},
                            clearances={k: round(v, 2) for k, v in choice.clearances.items()},
-                           seen=tracker.describe(now) if tracker else None,
-                           frames=feed.received if feed else 0)
-                for pami_id, path_id in current.assignment.items():
-                    ack = acked.get(pami_id)
-                    if ack and ack.get("path_id") == path_id:
-                        continue
-                    if sent.get(pami_id, (None, -1))[0] != path_id or now - sent[pami_id][1] > 0.3:
-                        link.radio_send(pami_id, {"type": "path", "path_id": path_id, "decided_at_s": now})
-                        sent[pami_id] = (path_id, now)
+                           world=world.describe(now))
+                current = choice
+            if samples.clock.started and now <= args.send_until:
+                for pami_id, payload in assignments.due(now):
+                    try:
+                        link.radio_send(pami_id, payload)
+                    except RuntimeError as exc:
+                        record("radio_error", pami=pami_id, t=now, error=str(exc))
+            elif now > args.send_until and not warned:
+                warned = True
+                pending = assignments.pending()
+                if pending:      # these PAMIs act on an older decision, or on their on-board default plan
+                    record("unconfirmed", t=now, pamis=pending, detail=assignments.summary()["pamis"])
             time.sleep(0.01)
     except (ConnectionError, OSError) as exc:
         print(f"station: lien perdu ({exc})", file=sys.stderr, flush=True)
     finally:
-        record("summary", assignment=current.assignment if current else {}, acks=acked,
-               frames=feed.received if feed else 0, seen=tracker.describe(samples.clock.time_s) if tracker else None)
-        if feed:
-            feed.close()
+        record("summary", assignment=current.assignment if current else {}, assignments=assignments.summary(),
+               world=world.describe(now))
+        world.close()
         if log:
             log.close()
         link.close()

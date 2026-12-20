@@ -171,10 +171,11 @@ python -m autonomy.run --config autonomy/configs/stage_b.json --out runs/b0 --la
 
 ## PAMI douve et station d'équipe (expérimental, jaune seulement)
 
-Deux PAMI dans les écuries jaunes, chacun piloté par son propre programme (`pami/`), et une station d'équipe (`team_station/`) qui voit la table par les caméras fixes et choisit par radio un chemin préparé par PAMI. Géométrie, protocole, choix et limites : [docs/pami-integration.md](docs/pami-integration.md).
+Deux PAMI dans les écuries jaunes, chacun piloté par son propre programme (`pami/`), et une station d'équipe (`team_station/`) qui choisit par radio, pour chaque PAMI, un chemin préparé ou le maintien dans l'écurie. Les décisions sont versionnées et renvoyées jusqu'à leur accusé de réception. La station distingue une zone observée libre d'une zone inconnue. Elle reçoit des observations déjà analysées : aujourd'hui celles de ses caméras fixes, demain d'autres sources, sans dépendre du flux vidéo. Sans radio, chaque PAMI garde la dernière décision reçue ou suit son plan embarqué. Géométrie, protocole, choix et limites : [docs/pami-integration.md](docs/pami-integration.md).
 
 ```sh
 python3 match_supervisor.py examples/pami_match/supervisor-headless.json
+.venv/bin/python -m examples.pami_match.series          # matchs nominaux et de stress
 ```
 
 ## Rejouer et exporter une vue

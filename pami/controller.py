@@ -2,11 +2,16 @@
 
 Behaviour agreed in PAMI-DOUVE-V1/INTEGRATION_SIMULATION.md:
 
-* wait in the écurie; the team station chooses one of the prepared paths and sends it by radio;
+* wait in the écurie; the team station chooses one of the prepared paths, or "stay home", and sends it by radio
+  as a versioned assignment (``pami.assignment``): the latest version received wins, so a revocation replaces an
+  earlier path;
 * leave after the attack phase opens (85 s + margin), follow that path, never compute a detour;
 * stop when the front rangefinder sees something closer than the stop threshold, resume on the same path after
   the way has been clear (beyond the resume threshold) for ``clear_time_s``;
-* stop when the range data is stale or invalid; zero output from the end of the match.
+* stop when the range data is stale or invalid, or when it cannot tell the way is clear (a TF-Luna "no return"
+  with ``no_return_is_clear`` false), even while already moving; zero output from the end of the match;
+* the radio is never needed to move: with no assignment at all by the release time, the PAMI may use its
+  on-board default plan (``autonomous_fallback``); once it has one, it keeps it if the radio goes silent.
 
 Hypotheses that the hardware team has not decided are parameters (``PamiPolicy``), not hidden constants.
 """
@@ -15,6 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .assignment import AssignmentState
 from .paths import PATHS, START_POSES
 
 
@@ -38,8 +44,18 @@ class PamiPolicy:
     goal_tolerance_m: float = 0.03
     approach_slowdown_m: float = 0.25
     min_speed_m_s: float = 0.08
-    fallback_path_id: str | None = None    # path to use when no radio choice arrived (None: stay put)
-    fallback_after_s: float = 86.0
+    # Radio loss: with NO assignment received by ``fallback_after_s``, follow the on-board default plan of the écurie
+    # (``default_paths``; distinct douves for the two écuries).  An explicit "stay home" from the station is obeyed.
+    autonomous_fallback: bool = True
+    default_paths: tuple = (("far", "far/opp_far"), ("near", "near/opp_near"))
+    fallback_path_id: str | None = None    # overrides the default plan of this PAMI's écurie
+    fallback_after_s: float = 85.25
+    assignment_max_age_s: float = 2.0      # an assignment older than this when received is refused
+
+    def fallback_for(self, ecurie):
+        if self.fallback_path_id is not None:
+            return self.fallback_path_id
+        return dict(self.default_paths).get(ecurie) if self.autonomous_fallback else None
 
 
 @dataclass
@@ -89,11 +105,14 @@ class PamiController:
         self.odometry = Odometry(*START_POSES[self.ecurie], metres_per_count=mpc, track_m=self.track)
         self.path = None
         self.path_received_s = None
+        self.path_source = None                  # "station" | "fallback"
+        self.assignment = AssignmentState(max_age_s=self.policy.assignment_max_age_s)
         self.waypoint = 0
         self.state = "wait_path"
         self.last_range = None
         self.blocked = False
         self.clear_since = None
+        self.unknown_since = None
         self.events = []
 
     # ------------------------------------------------------------------ inputs
@@ -101,22 +120,32 @@ class PamiController:
         """Return a reply payload for the station, or None."""
         payload = message.payload
         kind = payload.get("type")
-        if kind == "path":
-            path_id = payload.get("path_id")
-            path = PATHS.get(path_id)
-            if path is None or path.ecurie != self.ecurie:
-                return {"type": "nack", "path_id": path_id, "reason": "unknown path for this écurie"}
-            if self.state not in ("wait_path", "wait_release"):
-                return {"type": "nack", "path_id": path_id, "reason": f"already {self.state}"}
-            self.path, self.path_received_s, self.waypoint = path, now_s, 0
-            self.state = "wait_release"
-            self._event(now_s, "path", path_id)
-            return {"type": "ack", "path_id": path_id}
+        if kind == "assign":
+            locked = None if self.state in ("wait_path", "wait_release", "hold") else f"already {self.state}"
+            reply, changed = self.assignment.receive(payload, message.sent_time_s, message.received_time_s,
+                                                     self._path_refusal, locked)
+            if changed:
+                path_id = self.assignment.path_id
+                if path_id is None:
+                    previous = self.path.path_id if self.path else None
+                    self.path, self.path_source, self.state = None, "station", "hold"
+                    self._event(now_s, "revoked" if previous else "hold", previous or "")
+                else:
+                    self.path, self.path_received_s, self.path_source, self.waypoint = PATHS[path_id], now_s, "station", 0
+                    self.state = "wait_release"
+                    self._event(now_s, "path", path_id)
+            elif reply["type"] != "ack":
+                self._event(now_s, "assign_" + reply["type"], reply.get("reason") or str(reply.get("current")))
+            return reply
         if kind == "abort":
             self.state = "aborted"
             self._event(now_s, "abort", payload.get("reason", ""))
             return {"type": "ack", "abort": True}
         return None
+
+    def _path_refusal(self, path_id):
+        path = PATHS.get(path_id)
+        return "unknown path for this écurie" if path is None or path.ecurie != self.ecurie else None
 
     def on_encoders(self, sample):
         self.odometry.update(sample.motor_counts)
@@ -130,12 +159,14 @@ class PamiController:
         p = self.policy
         if now_s >= match_duration_s - p.stop_before_end_s:
             return self._halt("ended", "end of match")
-        if self.state in ("aborted", "arrived"):
+        if self.state in ("aborted", "arrived", "hold"):
             return self._halt(self.state)
         if self.state == "wait_path":
-            if p.fallback_path_id and now_s >= p.fallback_after_s and PATHS[p.fallback_path_id].ecurie == self.ecurie:
-                self.path, self.waypoint, self.state = PATHS[p.fallback_path_id], 0, "wait_release"
-                self._event(now_s, "fallback_path", p.fallback_path_id)
+            fallback = p.fallback_for(self.ecurie)
+            if (not self.assignment.received and fallback and now_s >= p.fallback_after_s
+                    and fallback in PATHS and PATHS[fallback].ecurie == self.ecurie):
+                self.path, self.path_source, self.waypoint, self.state = PATHS[fallback], "fallback", 0, "wait_release"
+                self._event(now_s, "fallback_path", fallback)
             else:
                 return self._halt("wait_path")
         if self.state == "wait_release":
@@ -150,15 +181,26 @@ class PamiController:
         return self._follow(now_s)
 
     def _safety(self, now_s):
+        """Classify the latest TF-Luna sample: obstacle, clear, hysteresis band or unknown.
+
+        * stale, invalid, or "no return" when ``no_return_is_clear`` is false: the way is NOT known to be clear, so
+          the PAMI stops at once, whether it is starting or already moving; it moves again on the next sample that
+          shows the way clear (or in the hysteresis band while not blocked by an obstacle);
+        * obstacle (below_min_range, or valid closer than the stop threshold): stop and stay blocked until the way
+          has been clear for ``clear_time_s``.
+        """
         p, r = self.policy, self.last_range
         if r is None or now_s - r.time_s > p.max_sample_age_s:
-            self.clear_since = None
-            return False, "range stale"
-        if r.status in ("invalid",):
-            self.clear_since = None
-            return False, "range invalid"
+            return self._unknown(now_s, "range stale")
+        if r.status == "invalid":
+            return self._unknown(now_s, "range invalid")
+        if r.status == "no_return" and not p.no_return_is_clear:
+            return self._unknown(now_s, "range no_return")
+        if r.status not in ("valid", "no_return", "below_min_range"):
+            return self._unknown(now_s, f"range {r.status}")
+        self.unknown_since = None
         close = r.status == "below_min_range" or (r.status == "valid" and r.distance_m < p.stop_threshold_m)
-        far = (r.status == "valid" and r.distance_m > p.resume_threshold_m) or (r.status == "no_return" and p.no_return_is_clear)
+        far = (r.status == "valid" and r.distance_m > p.resume_threshold_m) or r.status == "no_return"
         if close:
             if not self.blocked:
                 self._event(now_s, "obstacle_stop", f"{r.status} {r.distance_m}")
@@ -174,6 +216,15 @@ class PamiController:
             self.blocked = False
             self._event(now_s, "resume", "")
         return True, ""
+
+    def _unknown(self, now_s, reason):
+        """Way not known to be clear: stop now; an obstacle hysteresis in progress restarts its clear timer."""
+        self.clear_since = None
+        if self.unknown_since is None:
+            self.unknown_since = now_s
+            if self.state == "running":
+                self._event(now_s, "unknown_stop", reason)
+        return False, reason
 
     def _follow(self, now_s):
         """Pure pursuit on the prepared polyline (start pose -> waypoints); pivot in place at sharp corners."""
@@ -233,5 +284,6 @@ class PamiController:
     def telemetry(self):
         o = self.odometry
         return {"type": "telemetry", "state": self.state, "path_id": self.path.path_id if self.path else None,
+                "path_source": self.path_source, "version": list(self.assignment.version) if self.assignment.version else None,
                 "segment": self.waypoint, "odometry_team": [round(o.x, 3), round(o.y, 3), round(o.yaw, 3)],
                 "blocked": self.blocked}

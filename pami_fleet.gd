@@ -8,7 +8,8 @@ extends Node
 ##   "valid", "no_return", "below_min_range" and "invalid", noise, quantization, rate and latency.
 ## * Rules: a PAMI that leaves its écurie before the attack phase (85 s) is removed from the table; motors stop at
 ##   the end of the match.
-## * Radio: messages between the team station and each PAMI, delivered after a simulated latency, with loss.
+## * Radio: messages between the team station and each PAMI, delivered after a simulated latency plus jitter (so
+##   they may be reordered), with independent loss, duplication and total outages (time windows).
 ## * One loopback newline-JSON endpoint per PAMI and one for the team station. No ground truth is served on them;
 ##   the final poses go only to the supervisor through Arena.evaluation_state().
 
@@ -24,6 +25,10 @@ var station: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var radio_latency := 0.02
 var radio_loss := 0.0
+var radio_jitter := 0.0
+var radio_duplicate := 0.0
+var radio_outages: Array = []
+var radio_stats := {"sent": 0, "lost": 0, "outage_dropped": 0, "duplicated": 0, "delivered": 0}
 var radio_queue: Array[Dictionary] = []
 var attack_start := 85.0
 var ecuries: Dictionary = {}
@@ -54,6 +59,13 @@ func setup(scene: Node, config: Dictionary, profiles: Dictionary) -> String:
 	var radio: Dictionary = config.get("radio", {})
 	radio_latency = float(radio.get("latency_s", 0.02))
 	radio_loss = float(radio.get("loss_probability", 0.0))
+	radio_jitter = maxf(0.0, float(radio.get("jitter_s", 0.0)))
+	radio_duplicate = clampf(float(radio.get("duplicate_probability", 0.0)), 0.0, 1.0)
+	radio_outages = []
+	for window in radio.get("outages", []):
+		if not window is Array or window.size() != 2 or float(window[1]) <= float(window[0]):
+			return "PAMI fleet: radio outages must be [start_s, end_s] pairs"
+		radio_outages.append([float(window[0]), float(window[1])])
 	attack_start = float(config.get("attack_phase_start_s", 85.0))
 	ecuries = config.get("ecuries_world", {})
 	station_camera_ids = config.get("station_cameras", ["central", "lateral", "support_a", "support_b"])
@@ -317,6 +329,8 @@ func stop_all() -> void:
 	for unit in units:
 		unit.cmd = [0.0, 0.0]
 		unit.deadline = 0.0
+	# Medium statistics for the run log (not served on any PAMI or station link: a real radio would not tell).
+	print("PAMI radio : " + JSON.stringify(radio_stats))
 
 
 # ------------------------------------------------------------------------------------------------ radio
@@ -336,12 +350,30 @@ func send_radio(sender: String, recipient: String, payload: Variant) -> String:
 				targets.append(recipient)
 		if targets.is_empty():
 			return "unknown radio recipient"
+	var now := float(arena.simulation_time)
 	for target in targets:
-		if rng.randf() < radio_loss:
+		radio_stats.sent += 1
+		if radio_outage(now):
+			radio_stats.outage_dropped += 1
 			continue
-		radio_queue.append({"deliver_at": float(arena.simulation_time) + radio_latency, "to": target,
-			"message": {"from": sender, "sent_time_s": float(arena.simulation_time), "payload": payload}})
+		if rng.randf() < radio_loss:
+			radio_stats.lost += 1
+			continue
+		var copies := 2 if rng.randf() < radio_duplicate else 1
+		if copies == 2:
+			radio_stats.duplicated += 1
+		for copy in range(copies):
+			radio_queue.append({"deliver_at": now + radio_latency + rng.randf() * radio_jitter, "to": target,
+				"message": {"from": sender, "sent_time_s": now, "payload": payload}})
 	return ""
+
+
+## A radio outage drops what is sent during the window, and what would be delivered during it.
+func radio_outage(time_s: float) -> bool:
+	for window in radio_outages:
+		if time_s >= float(window[0]) and time_s < float(window[1]):
+			return true
+	return false
 
 
 func deliver_radio(time_s: float) -> void:
@@ -350,6 +382,10 @@ func deliver_radio(time_s: float) -> void:
 		if float(item.deliver_at) > time_s + 1e-9:
 			remaining.append(item)
 			continue
+		if radio_outage(time_s):
+			radio_stats.outage_dropped += 1
+			continue
+		radio_stats.delivered += 1
 		var message: Dictionary = item.message.duplicate(true)
 		message["received_time_s"] = time_s
 		if item.to == "station":

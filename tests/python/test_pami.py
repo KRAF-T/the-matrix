@@ -13,6 +13,12 @@ from pami.link import MotorEncoderSample, RadioMessage, RangeSample
 from pami.paths import PATHS, START_POSES, check_consistency, opponent_douves_team_frame
 from team_station.selection import Obstacle, choose, path_clearance
 
+
+def assign(path_id, t=80.0, seq=1, received=None):
+    """Radio message carrying a versioned assignment (pami.assignment)."""
+    return RadioMessage("station", t, t if received is None else received,
+                        {"type": "assign", "version": [t, seq], "path_id": path_id})
+
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE = json.loads((ROOT / "pami_profiles.json").read_text())["douve_v1"]
 CONFIG = json.loads((ROOT / "examples/configs/pami-yellow.json").read_text())["simulation"]["pami"]
@@ -71,7 +77,7 @@ class Plant:
 def run(controller, plant, t0=80.0, t1=100.0, dt=1 / 120, range_fn=lambda t, plant: ("valid", 3.0), path_id=None):
     t, seq, trace = t0, 0, []
     if path_id:
-        controller.on_radio(RadioMessage("station", t0, t0, {"type": "path", "path_id": path_id}), t0)
+        controller.on_radio(assign(path_id, t0), t0)
     cmd = None
     while t < t1:
         seq += 1
@@ -109,8 +115,8 @@ class ControllerTest(unittest.TestCase):
         run(controller, plant, path_id="far/opp_far")
         self.assertTrue(in_douve(plant, "opp_far"))
 
-    def test_without_path_it_stays_home(self):
-        controller, plant = PamiController("near", PROFILE), Plant("near")
+    def test_without_path_and_without_fallback_it_stays_home(self):
+        controller, plant = PamiController("near", PROFILE, PamiPolicy(autonomous_fallback=False)), Plant("near")
         run(controller, plant)
         self.assertEqual((plant.x, plant.y), START_POSES["near"][:2])
 
@@ -136,25 +142,26 @@ class ControllerTest(unittest.TestCase):
                 run(controller, plant, range_fn=lambda t, p, s=status: (s, None), path_id="far/opp_far")
                 self.assertEqual((plant.x, plant.y), START_POSES["far"][:2])
         controller, plant = PamiController("far", PROFILE), Plant("far")
-        controller.on_radio(RadioMessage("station", 80, 80, {"type": "path", "path_id": "far/opp_far"}), 80)
+        controller.on_radio(assign("far/opp_far"), 80)
         self.assertEqual(controller.step(86.0).left_m_s, 0.0)        # never received a range sample
 
     def test_zero_output_at_the_end(self):
         controller = PamiController("far", PROFILE)
-        controller.on_radio(RadioMessage("station", 80, 80, {"type": "path", "path_id": "far/opp_near"}), 80)
+        controller.on_radio(assign("far/opp_near"), 80)
         controller.on_range(RangeSample(1, 99.85, "valid", 3.0))
         command = controller.step(99.9)
         self.assertEqual((command.left_m_s, command.right_m_s, command.state), (0.0, 0.0, "ended"))
 
     def test_rejects_foreign_path_and_late_change(self):
         controller = PamiController("far", PROFILE)
-        reply = controller.on_radio(RadioMessage("station", 80, 80, {"type": "path", "path_id": "near/opp_near"}), 80)
+        reply = controller.on_radio(assign("near/opp_near", seq=1), 80)
         self.assertEqual(reply["type"], "nack")
-        controller.on_radio(RadioMessage("station", 80, 80, {"type": "path", "path_id": "far/opp_far"}), 80)
+        controller.on_radio(assign("far/opp_far", seq=2), 80)
         controller.on_range(RangeSample(1, 85.3, "valid", 3.0))
         controller.step(85.3)
-        reply = controller.on_radio(RadioMessage("station", 85.4, 85.4, {"type": "path", "path_id": "far/opp_centre"}), 85.4)
+        reply = controller.on_radio(assign("far/opp_centre", 85.4, seq=3), 85.4)
         self.assertEqual(reply["type"], "nack")
+        self.assertEqual(controller.path.path_id, "far/opp_far")
 
 
 class SelectionTest(unittest.TestCase):
