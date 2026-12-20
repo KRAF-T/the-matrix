@@ -83,4 +83,35 @@ func run() -> void:
 	check(absf(arena.robot.global_position.y) < 0.001, "Robot soulevé pendant la poussée latérale.")
 	print("Poussée latérale : pierre %.3f m, pas robot max %.4f m" % [
 		stone.global_position.distance_to(stone_start), peak_step])
+
+	# Isolated push (AUDIT-MECANUM-001): in the sequence above the first stone hit can be a neighbour of the
+	# measured one, which had already moved. Here only the target remains, at rest and in place, the opponent
+	# does not collide, and the push must move the target in the commanded direction without sinking it.
+	arena.other_robot.collision_layer = 0
+	arena.other_robot.collision_mask = 0
+	var target: RigidBody3D = arena.stones[0]
+	for other in arena.stones:
+		if other != target:
+			other.freeze = true
+			other.collision_layer = 0
+			other.collision_mask = 0
+			other.global_position = Vector3(0, -5, 0)
+	target.linear_velocity = Vector3.ZERO
+	target.angular_velocity = Vector3.ZERO
+	target.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.40, stone_start.y, 0.40))
+	arena.robot.global_position = Vector3(0.10, 0, 0.40)
+	arena.robot.rotation.y = 0.0
+	await frames(30)
+	var target_start := target.global_position
+	var lowest := target_start.y
+	press(KEY_D, true)
+	for tick in range(180):
+		await physics_frame
+		lowest = minf(lowest, target.global_position.y)
+	press(KEY_D, false)
+	var moved := target.global_position - target_start
+	check(moved.x > 0.02, "Poussée isolée : la pierre cible ne s'est pas déplacée vers +x (%.3f m)." % moved.x)
+	check(absf(moved.z) < 0.5 * absf(moved.x), "Poussée isolée : déplacement hors de l'axe de poussée.")
+	check(lowest > target_start.y - 0.005, "Poussée isolée : la pierre s'enfonce dans le plateau (%.4f m)." % lowest)
+	print("Poussée isolée : pierre %.3f m vers +x, hauteur min %.4f m" % [moved.x, lowest])
 	quit(1 if failures else 0)
