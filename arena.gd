@@ -2104,9 +2104,12 @@ func flush_camera_draw() -> void:
 func isolated_force_draw(tag: String) -> void:
 	var start := Time.get_ticks_usec()
 	var root_rid := get_viewport().get_viewport_rid()
-	RenderingServer.viewport_set_active(root_rid, false)
+	# Skip the main window by disabling its updates, not by deactivating it: an inactive root viewport also stops
+	# its child capture viewports from being drawn, and get_image() then returned the previous capture (or a blank
+	# first frame). Window viewports update when visible by default.
+	RenderingServer.viewport_set_update_mode(root_rid, RenderingServer.VIEWPORT_UPDATE_DISABLED)
 	RenderingServer.force_draw(false)
-	RenderingServer.viewport_set_active(root_rid, true)
+	RenderingServer.viewport_set_update_mode(root_rid, RenderingServer.VIEWPORT_UPDATE_WHEN_VISIBLE)
 	if perf.enabled:
 		perf.add("force_draw_ms." + tag, (Time.get_ticks_usec() - start) / 1000.0)
 		perf.count("force_draws")
