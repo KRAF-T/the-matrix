@@ -22,13 +22,15 @@ Les branches sources ne sont pas supprimées.
 
 ### Rapports introuvables
 
-Le README et [`design_recommendations.md`](design_recommendations.md) renvoient à sept rapports d'un ancien dossier
+Le README et [`design_recommendations.md`](design_recommendations.md) renvoyaient à sept rapports d'un ancien dossier
 `hardware-lab-main/hardware_lab/results` (~835 Mo, cité dans [`v2_results/inventaire.md`](v2_results/inventaire.md)).
 Ce dossier n'existe plus sur le poste, et aucune branche ne contient ces fichiers :
 `results/rapport-comparatif.md`, `results/closed-loop-report.md`, `results/rendered-camera/rapport.md`,
 `results/rendered-imu/rapport.md`, `results/rendered-mecanum/rapport.md`, `results/rendered-physical/rapport.md`,
-`results/dual-active-evaluated/rapport.md`. Les conclusions qui en dépendent ne sont pas vérifiables dans le dépôt.
-Il faut les régénérer ou retrouver une copie.
+`results/dual-active-evaluated/rapport.md`. Les liens ont été retirés : les deux documents citent désormais
+ces rapports par leur chemin, signalés comme introuvables, et leurs conclusions et chiffres sont marqués non vérifiés.
+Ils sont conservés pour mémoire et ne doivent pas servir de base de décision. Il faut les régénérer ou en retrouver
+une copie.
 
 ## Ce qui reste optionnel
 
@@ -68,9 +70,7 @@ python3 hardware_lab/v2_stack_envelope.py --out /tmp/stack-envelope
 python3 hardware_lab/v2_stop_envelope.py --out /tmp/stopping-envelope
 ```
 
-Chaque `v2_results/*/manifest.json` donne la révision, les SHA-256 des sources et, quand elle existe, la commande
-exacte. Les séries de match (`baseline`, `tof-paired`, `tfluna-paired`, `localization-*`) ont tourné sur la base
-`549ce45` plus les modifications non commitées archivées dans `tracked.patch` du même dossier. Pour
-`tof-paired`, ce correctif est identique au commit V2 rejoué ici sur `arena.gd`, `match_bridge.gd` et
-`match_supervisor.py`, mais diffère sur `autonomy/controller.py` : ces séries ne sont donc pas exactement
-reproductibles sur cette branche sans appliquer leur `tracked.patch`.
+Les séries V2 ne se rejouent pas telles quelles sur cette branche : elles ont tourné sur `549ce45` avec des
+modifications non commitées. La recette exacte, vérifiée sur les 14 séries par les SHA-256 des manifestes, et les
+écarts série par série (notamment `autonomy/controller.py` pour `tof-paired`, et `camera-roi` dont le correctif n'a
+pas été archivé) sont dans [`v2_results/REPRODUIRE.md`](v2_results/REPRODUIRE.md).

@@ -86,7 +86,7 @@ def main():
             lines.append('')
         lines += ['Ces causes peuvent se combiner et reflètent les journaux du contrôleur, pas un diagnostic matériel. '
                   'Les capteurs expérimentaux de distance ne pilotaient pas ces matchs ; leur '
-                  '[comparaison en boucle fermée](../rendered-mecanum/rapport.md) a été effectuée dans un banc distinct.', '']
+                  'comparaison en boucle fermée (rendered-mecanum, rapport historique introuvable) a été effectuée dans un banc distinct.', '']
     (root / 'rapport.md').write_text('\n'.join(lines))
     print(root / 'rapport.md')
 

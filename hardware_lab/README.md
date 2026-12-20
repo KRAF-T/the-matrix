@@ -101,7 +101,7 @@ Pour reproduire une série avec l'environnement Python du projet et Godot graphi
 .venv/bin/python hardware_lab/match_baseline.py --out runs/essai-pile --config hardware_lab/configs/stack_clear_match.json --seeds 1 2 3
 ```
 
-Le dossier de sortie doit être nouveau. Les ports locaux doivent être libres ; une erreur de lancement ne compte pas comme un score nul. Le [rapport comparatif](results/rapport-comparatif.md) réunit résultats, vidéos, méthodes et limites. Le nombre de ticks de collision instrumentés concerne seulement les requêtes de déplacement et ne compte pas tous les contacts.
+Le dossier de sortie doit être nouveau. Les ports locaux doivent être libres ; une erreur de lancement ne compte pas comme un score nul. Le rapport comparatif (`results/rapport-comparatif.md`) réunissait résultats, vidéos, méthodes et limites *(rapport historique introuvable : conclusion non vérifiée, voir [INTEGRATION.md](INTEGRATION.md#rapports-introuvables))*. Le nombre de ticks de collision instrumentés concerne seulement les requêtes de déplacement et ne compte pas tous les contacts.
 
 ## Capteurs expérimentaux dans un match
 
@@ -129,9 +129,11 @@ Vérification de bout en bout avec deux équipes et configurations distinctes : 
 
 ## Comparaison courte en boucle fermée
 
-La [comparaison géométrique des capteurs](results/closed-loop-report.md) utilise les collisions physiques et des observations seulement, sur cinq graines. Elle est distincte du contrôle de match : la caméra y est une silhouette par rayons, l'odométrie est un modèle 1D et l'IMU, les images réelles et les collisions du châssis ne sont pas modélisées.
+> Les rapports de cette section et des comparaisons rendues ci-dessous sont introuvables (voir [INTEGRATION.md](INTEGRATION.md#rapports-introuvables)). Les descriptions sont conservées pour mémoire ; leurs conclusions ne sont pas vérifiées.
 
-La [comparaison avec caméra effectivement rendue](results/rendered-camera/rapport.md) complète la sonde géométrique : elle utilise un marqueur blanc simplifié et non le détecteur ArUco de match. Ses limites et les 20 résultats individuels sont documentés dans le rapport.
+La comparaison géométrique des capteurs (`results/closed-loop-report.md`, introuvable) utilise les collisions physiques et des observations seulement, sur cinq graines. Elle est distincte du contrôle de match : la caméra y est une silhouette par rayons, l'odométrie est un modèle 1D et l'IMU, les images réelles et les collisions du châssis ne sont pas modélisées.
+
+La comparaison avec caméra effectivement rendue (`results/rendered-camera/rapport.md`, introuvable) complète la sonde géométrique : elle utilise un marqueur blanc simplifié et non le détecteur ArUco de match. Ses limites et les 20 résultats individuels étaient documentés dans ce rapport.
 
 ## Série à deux robots actifs
 
@@ -144,11 +146,11 @@ python3 hardware_lab/summarize_dual_series.py runs/serie-active
 
 La sortie comprend les configurations, le patch des fichiers suivis, des copies et empreintes des sources expérimentales, les journaux des deux contrôleurs et les scores partiels. Le résumé ne transforme jamais un échec ou un match absent en zéro. Les « ticks de collision » proviennent des requêtes de déplacement et ne dénombrent ni contacts distincts ni tous les chocs ; ils sont disponibles seulement côté évaluation, pas dans les contrôleurs. La commande de lancement accepte `--resume` si les sources, les graines et les profils correspondent exactement au manifeste initial ; une tentative interrompue est conservée et reprise dans un autre dossier. Les lignes déjà enregistrées, y compris les échecs, ne sont pas relancées automatiquement.
 
-La [comparaison avec petit angle initial et gyroscope simulé](results/rendered-imu/rapport.md) ajoute une correction d'orientation à la caméra rendue. Elle reste un banc cinématique et ne remplace pas un essai d'odométrie Mecanum et d'IMU en match.
+La comparaison avec petit angle initial et gyroscope simulé (`results/rendered-imu/rapport.md`, introuvable) ajoute une correction d'orientation à la caméra rendue. Elle reste un banc cinématique et ne remplace pas un essai d'odométrie Mecanum et d'IMU en match.
 
-La [comparaison avec châssis physique](results/rendered-physical/rapport.md) ajoute les collisions en translation au banc caméra/IMU. Elle documente une anomalie : immobilisation et proximité de la pierre sans retour de collision `move_and_collide` dans certains essais.
+La comparaison avec châssis physique (`results/rendered-physical/rapport.md`, introuvable) ajoute les collisions en translation au banc caméra/IMU. Elle documente une anomalie : immobilisation et proximité de la pierre sans retour de collision `move_and_collide` dans certains essais.
 
-La [comparaison avec Mecanum, quatre encodeurs et IMU](results/rendered-mecanum/rapport.md) couvre cinq graines et les profils nominal et stressé. Le seuil de réussite y est radial et ne constitue pas un essai de prise.
+La comparaison avec Mecanum, quatre encodeurs et IMU (`results/rendered-mecanum/rapport.md`, introuvable) couvre cinq graines et les profils nominal et stressé. Le seuil de réussite y est radial et ne constitue pas un essai de prise.
 
 ### Guidage final en match (expérimental)
 
