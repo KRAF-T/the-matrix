@@ -1,0 +1,64 @@
+{
+ "run": "dp_onboard_s0",
+ "mode": "off",
+ "classification": "success",
+ "score": 18,
+ "pose_error_mm": {
+  "n": 4204,
+  "mean": 11.3,
+  "p50": 11.9,
+  "p95": 20.3,
+  "max": 25.1
+ },
+ "yaw_error_deg": {
+  "n": 4204,
+  "mean": 0.38,
+  "p50": 0.24,
+  "p95": 1.7,
+  "max": 4.27
+ },
+ "metrics_position_error_mm": {
+  "mean": 11.4,
+  "max": 22.2,
+  "final": 9.2
+ },
+ "beacons": {},
+ "fixes": {
+  "used": 0,
+  "relocalizations": 0,
+  "longest_gap_s": null,
+  "first_s": null
+ },
+ "network": {
+  "net_delay_ms": null,
+  "batches": 0,
+  "observation_kbps": 0.0,
+  "receiver": null,
+  "emulator": {}
+ },
+ "video_equivalent_kbps": null,
+ "beacon_processing_ms": {},
+ "controller": {
+  "tick_mean_ms": 10.29,
+  "tick_max_ms": 53.9,
+  "beacon_inline_mean_ms": null,
+  "loop_wall_ms": {
+   "n": 4204,
+   "mean": 23.751218987874275,
+   "p50": 23.422666010446846,
+   "p95": 30.304500018246472,
+   "p99": 35.83283303305507,
+   "max": 53.92458301503211
+  }
+ },
+ "first_failure": null,
+ "releases_s": [
+  25.2,
+  52.7,
+  80.0
+ ],
+ "safe_stop": [
+  93.8,
+  "arrived (estimated fully inside: True)"
+ ]
+}

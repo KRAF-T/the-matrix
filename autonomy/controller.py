@@ -24,16 +24,19 @@ from .lidar import LandmarkLocalizer, LidarConfig, LidarPerception
 from .manipulation import GripperSequencer
 from .odometry import MecanumOdometry, WheelGeometry
 from .strategy import Context, MatchStrategy, StrategyConfig
-from .vision import (view_obstructed, STONE_MARKER_ID, STONE_MARKER_SIZE_M, ROBOT_TAG_SIZE_M, BeaconLocalizer, MarkerDetector,
-                     stone_hypotheses)
+from .vision import view_obstructed, STONE_MARKER_ID, STONE_MARKER_SIZE_M, MarkerDetector, stone_hypotheses
 
 
 @dataclass
 class ControllerConfig:
     tick_s: float = 0.02
     estimate_log_period_s: float = 0.05
-    beacon_cameras: list = field(default_factory=list)   # e.g. ["central"]; empty disables
+    # Inline beacon processing (architecture before DISTRIBUTED-PERCEPTION-001, kept for comparison): fixed
+    # cameras whose raw frames reach the controller and are analysed in its loop.  Empty disables.
+    beacon_cameras: list = field(default_factory=list)   # e.g. ["central"]
     beacon_period_s: float = 0.2
+    beacon_fusion: dict = field(default_factory=dict)    # beacons.fusion.FusionConfig, both architectures
+    beacon_robot_method: str = "plane"                   # beacons.perception: "plane" or "pnp"
     start_timeout_wall_s: float = 60.0   # wait for the other controller before the clock starts
     team: str = "yellow"           # frame in which the strategy works; same code plays both teams
     robot_tag_id: int = 6           # identification plate of this robot (SDK: MatchRobot.marker_id)
@@ -45,7 +48,8 @@ class AutonomousController:
     def __init__(self, robot, source, calibrations, configuration, log, *, recorder=None,
                  strategy_config: StrategyConfig | None = None, estimator_config: EstimatorConfig | None = None,
                  lidar_config: LidarConfig | None = None, controller_config: ControllerConfig | None = None,
-                 faults: FaultInjector | None = None, imu_mount=None, gravity=9.8, frame_sink=None, strategy_factory=None):
+                 faults: FaultInjector | None = None, imu_mount=None, gravity=9.8, frame_sink=None, strategy_factory=None,
+                 observation_source=None):
         self.robot = robot
         self.calibrations = calibrations
         self.log = log
@@ -61,7 +65,12 @@ class AutonomousController:
         self.landmarks = LandmarkLocalizer(team_landmarks(self.cfg.team))
         self._last_stationary = None
         self.detector = MarkerDetector()
-        self.beacon = BeaconLocalizer(self.cfg.robot_tag_id)
+        from beacons.fusion import BeaconFusion, FusionConfig
+        # Distributed perception: ``observation_source`` (beacons.receiver.ObservationReceiver) delivers the
+        # beacons' observation batches; no fixed-camera image is needed by the match code.
+        self.observation_source = observation_source
+        self.fusion = BeaconFusion(self.estimator, self.cfg.team, log, FusionConfig(**self.cfg.beacon_fusion))
+        self.beacon_pipelines = {}
         self.gripper = GripperSequencer(robot)
         strategy_config = strategy_config or StrategyConfig()
         self.strategy = strategy_factory(strategy_config, log) if strategy_factory else MatchStrategy(strategy_config, log)
@@ -133,12 +142,6 @@ class AutonomousController:
         elif isinstance(item, CameraFrame):
             self._camera(item)
 
-    def _fix_to_team_frame(self, fix):
-        """World-frame absolute fixes (world-mounted camera) into the team frame."""
-        from match_sdk.frames import team_to_world, team_yaw_to_world
-        x, y, z = team_to_world((fix["x"], fix["y"], fix["z"]), self.cfg.team)
-        return {**fix, "x": x, "y": y, "z": z, "yaw": team_yaw_to_world(fix["yaw"], self.cfg.team)}
-
     def _pose_at(self, t):
         return self.estimator.pose_at(t)
 
@@ -175,17 +178,15 @@ class AutonomousController:
             if t - last < self.cfg.beacon_period_s:
                 return
             self.last_beacon[frame.camera_id] = t
-            gray = self._timed("jpeg_decode", self.detector.decode, frame)
-            dets = self._timed("aruco_beacon", self.detector.detect, gray, cal, {self.cfg.robot_tag_id: ROBOT_TAG_SIZE_M})
-            for d in dets:
-                fix = self.beacon.estimate(d, cal)
-                if fix is None:
-                    continue
-                fix = self._fix_to_team_frame(fix)
-                accepted = self.estimator.apply_absolute(t, fix["x"], fix["y"], fix["yaw"], fix["sigma_xy"], fix["sigma_yaw"])
-                if accepted:
-                    self.beacon_fix_time = t
-                self.log("beacon", t=t, camera=frame.camera_id, accepted=accepted, **fix)
+            pipeline = self.beacon_pipelines.get(frame.camera_id)
+            if pipeline is None:
+                from beacons.perception import BeaconPipeline
+                pipeline = self.beacon_pipelines[frame.camera_id] = BeaconPipeline(
+                    self.cfg.team, cal, own_marker=self.cfg.robot_tag_id, camera_id=frame.camera_id,
+                    robot_method=self.cfg.beacon_robot_method)
+            observations = self._timed("beacon_inline", pipeline.process_jpeg, frame.image, t, frame.metadata.sequence)
+            self.fusion.on_observations(observations, self.match_time, beacon_id="inline-" + frame.camera_id)
+            self.beacon_fix_time = self.fusion.last_fix_time
 
     # -- main loop ------------------------------------------------------------------------------
     def run(self, max_wall_s=200.0):
@@ -221,6 +222,10 @@ class AutonomousController:
                 for item in items:
                     for out in (self.faults.apply(item, self.match_time) if self.faults else (item,)):
                         self._handle(out)
+                if self.observation_source is not None:
+                    for batch in self.observation_source.drain():
+                        self._timed("beacon_fusion", self.fusion.on_batch, batch, self.match_time)
+                    self.beacon_fix_time = self.fusion.last_fix_time
                 self.estimator.flush(self.match_time)
                 # The previous drive/stop response carries the match clock and actuator
                 # feedback, so one bridge round trip per tick suffices.
@@ -315,7 +320,7 @@ class AutonomousController:
                               "fix_rejections": self.estimator.fix_rejections, "travel_m": self.estimator.travel_m},
                 "lidar": {"scans": self.lidar.scans, "gaps": self.lidar.gaps,
                           "landmark_attempts": self.landmarks.attempts, "landmark_matches": self.landmarks.matches},
-                "vision": vars(self.detector.stats), "beacon": {"attempts": self.beacon.attempts, "accepted": self.beacon.accepted},
+                "vision": vars(self.detector.stats), "beacon": self.fusion.summary(),
                 "faults": dict(self.faults.counts) if self.faults else {},
                 "loop": self.loop_stats.summary(), "sequence_gaps": dict(self.sequence_gaps),
                 "transport": self._transport_timing(),

@@ -24,6 +24,7 @@ class FaultWindow:
     mode: str = "drop"     # "drop" | "delay" | "occlude"
     delay_s: float = 0.0
     probability: float = 1.0
+    region: list | None = None     # "occlude": masked area as image fractions [x0, y0, x1, y1]
 
 
 @dataclass
@@ -60,18 +61,19 @@ class FaultInjector:
                     self.delayed.append((t + w.delay_s, item))
                     return out
                 if w.mode == "occlude" and isinstance(item, CameraFrame):
-                    item = _occluded(item)
+                    item = _occluded(item, w.region)
         out.append(item)
         return out
 
 
-def _occluded(frame: CameraFrame):
+def _occluded(frame: CameraFrame, region=None):
     import cv2
     import numpy as np
     from dataclasses import replace
     img = cv2.imdecode(np.frombuffer(frame.image, np.uint8), cv2.IMREAD_COLOR)
     h, w = img.shape[:2]
-    cv2.rectangle(img, (int(w * 0.25), int(h * 0.2)), (int(w * 0.75), int(h * 0.95)), (40, 40, 40), -1)
+    x0, y0, x1, y1 = region or (0.25, 0.2, 0.75, 0.95)
+    cv2.rectangle(img, (int(w * x0), int(h * y0)), (int(w * x1), int(h * y1)), (40, 40, 40), -1)
     ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
     return replace(frame, image=buf.tobytes())
 

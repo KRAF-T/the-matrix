@@ -1,0 +1,95 @@
+{
+ "run": "dp_inline_s0",
+ "mode": "inline",
+ "classification": "success",
+ "score": 18,
+ "pose_error_mm": {
+  "n": 2638,
+  "mean": 2.4,
+  "p50": 1.4,
+  "p95": 7.3,
+  "max": 19.1
+ },
+ "yaw_error_deg": {
+  "n": 2638,
+  "mean": 0.4,
+  "p50": 0.22,
+  "p95": 1.79,
+  "max": 5.08
+ },
+ "metrics_position_error_mm": {
+  "mean": 1.3,
+  "max": 3.3,
+  "final": 2.2
+ },
+ "beacons": {
+  "inline-central": {
+   "reasons": {
+    "accepted": 1000
+   },
+   "error_mm": {
+    "n": 1000,
+    "mean": 1.4,
+    "p50": 1.2,
+    "p95": 2.6,
+    "max": 4.2
+   },
+   "bias_mm": [
+    -1.1,
+    -0.4
+   ],
+   "yaw_error_deg": {
+    "n": 1000,
+    "mean": 0.48,
+    "p50": 0.36,
+    "p95": 1.51,
+    "max": 3.61
+   },
+   "age_ms": {
+    "n": 1000,
+    "mean": 21.2,
+    "p50": 24.1,
+    "p95": 60.9,
+    "max": 101.2
+   }
+  }
+ },
+ "fixes": {
+  "used": 1000,
+  "relocalizations": 0,
+  "longest_gap_s": 0.48,
+  "first_s": 0.1
+ },
+ "network": {
+  "net_delay_ms": null,
+  "batches": 0,
+  "observation_kbps": 0.0,
+  "receiver": null,
+  "emulator": {}
+ },
+ "video_equivalent_kbps": null,
+ "beacon_processing_ms": {},
+ "controller": {
+  "tick_mean_ms": 31.25,
+  "tick_max_ms": 491.0,
+  "beacon_inline_mean_ms": 17.16,
+  "loop_wall_ms": {
+   "n": 2638,
+   "mean": 37.90517633278989,
+   "p50": 24.331791908480227,
+   "p95": 89.19070800766349,
+   "p99": 182.20533290877938,
+   "max": 491.0425000125542
+  }
+ },
+ "first_failure": null,
+ "releases_s": [
+  27.6,
+  57.3,
+  83.3
+ ],
+ "safe_stop": [
+  97.1,
+  "arrived (estimated fully inside: True)"
+ ]
+}

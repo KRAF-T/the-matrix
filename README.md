@@ -169,6 +169,19 @@ Le paquet `autonomy/` contient un programme de match qui n'utilise que les infor
 python -m autonomy.run --config autonomy/configs/stage_b.json --out runs/b0 --launch-godot
 ```
 
+## Perception distribuée des balises (expérimental)
+
+Chaque caméra fixe a son propre calculateur (processus `beacons.node`, prévu sur Raspberry Pi). Il analyse ses
+images et envoie au robot des observations horodatées, jamais la vidéo. Le flux du robot ne contient alors plus
+les caméras fixes. Contrat, interfaces pour le Pi et paramètres de simulation (acquisition, traitement,
+publication, réseau, pannes) : [docs/distributed-perception.md](docs/distributed-perception.md). Mesures :
+[docs/validation/DISTRIBUTED-PERCEPTION-001.md](docs/validation/DISTRIBUTED-PERCEPTION-001.md).
+
+```sh
+python -m autonomy.run --config autonomy/configs/dp_distributed.json --out runs/dp1 --launch-godot
+python -m beacons.analysis runs/dp1
+```
+
 ## Rejouer et exporter une vue
 
 Godot peut exporter les images d'une caméra sans interface, à une cadence fixée. Depuis ce dossier :

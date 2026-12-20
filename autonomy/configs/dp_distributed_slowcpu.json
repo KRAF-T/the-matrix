@@ -1,0 +1,13 @@
+{
+  "extends": "dp_distributed.json",
+  "description": "Distributed beacons, nominal network, processing emulated 6x slower than this Mac plus 5 ms (an assumption about a small computer, NOT a Raspberry Pi measurement).",
+  "distributed_perception": {
+    "node": {
+      "publish_hz": 10,
+      "processing": {
+        "time_scale": 6.0,
+        "extra_ms": 5.0
+      }
+    }
+  }
+}

@@ -58,6 +58,11 @@ var latest_meta: Array = []
 var shared_meta: Array = []
 # Shared camera fan-out uses one bounded latest-packet slot per subscriber.
 var shared_target: Node
+## Distributed perception (DISTRIBUTED-PERCEPTION-001): beacon camera id -> CameraStream of that beacon's
+## computer. Each capture of such a camera is copied to its beacon port (latest-frame slot, no extra render).
+var beacon_targets: Dictionary = {}
+## Camera ids captured and rendered for the beacons but withheld from this (robot) stream.
+var withheld_camera_ids: Array = []
 var shared_pending := PackedByteArray()
 var shared_overwrites := 0
 var prefer_shared := false
@@ -506,6 +511,22 @@ func collect_versioned_frame_body() -> void:
 	if observation_camera_callback.is_valid():
 		for i in range(descriptors.size()):
 			observation_camera_callback.call(descriptors[i], payloads[i])
+	if not beacon_targets.is_empty():
+		var kept_descriptors: Array[Dictionary] = []
+		var kept_payloads: Array[PackedByteArray] = []
+		for i in range(descriptors.size()):
+			var target: Node = beacon_targets.get(descriptors[i].sensor_id)
+			if target != null:
+				target.accept_shared_camera(descriptors[i], payloads[i])
+			if not descriptors[i].sensor_id in withheld_camera_ids:
+				kept_descriptors.append(descriptors[i])
+				kept_payloads.append(payloads[i])
+		descriptors = kept_descriptors
+		payloads = kept_payloads
+		if descriptors.is_empty():
+			if observation_camera_finished.is_valid():
+				observation_camera_finished.call()
+			return
 	if shared_target != null:
 		# Both owners receive the shared central camera through the same latest-frame slot, so neither is
 		# favoured: it is not part of the renderer's private packet, which a slow delivery could overwrite.

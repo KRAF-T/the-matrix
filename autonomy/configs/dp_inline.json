@@ -1,0 +1,7 @@
+{
+  "extends": "dp_base.json",
+  "description": "Previous architecture: raw beacon frames reach the controller and are analysed in its loop (every frame).",
+  "distributed_perception": {
+    "mode": "inline"
+  }
+}

@@ -101,6 +101,10 @@ def main(argv=None):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=False)
     sim_cfg = build_sim_config(run_cfg, args.seed)
+    from beacons import deploy as beacon_deploy
+    dp = beacon_deploy.section(run_cfg)
+    if dp:
+        beacon_deploy.apply_sim_config(sim_cfg, dp, args.stream_port)
     sim_cfg_path = out / "sim_config.json"
     sim_cfg_path.write_text(json.dumps(sim_cfg, indent=2))
     (out / "run_config.json").write_text(json.dumps({**run_cfg, "seed": args.seed}, indent=2))
@@ -110,7 +114,7 @@ def main(argv=None):
         proc, log_file = launch_godot(sim_cfg_path.resolve(), args.command_port, args.stream_port, out / "godot.log",
                                       evaluation=not args.no_evaluation, extra=list(run_cfg["simulator"].get("extra_args", [])) + (["--dual-robot"] if args.dual_robot else []) + list(args.godot_arg), engine_args=list(args.engine_arg))
     log = JsonlLog(out / "controller.jsonl")
-    probe = recorder = controller = None
+    probe = recorder = controller = beacons = None
     status = "error"
     try:
         blue = args.team == "blue"
@@ -130,15 +134,21 @@ def main(argv=None):
                 from .evaluation import GroundTruthProbe   # evaluation-only; never given to the controller
                 probe = GroundTruthProbe(connection, out / "evaluation" / "ground_truth.jsonl")
             robot = RobotInterface(sdk_robot)
+            if dp and dp["mode"] == "distributed":
+                beacons = beacon_deploy.BeaconDeployment(dp, args.team, sdk_robot.camera_calibrations,
+                                                         connection.auth_token, args.stream_port, out / "beacons")
             faults = FaultInjector(FaultConfig.from_dict(run_cfg.get("faults"))) if run_cfg.get("faults") else None
             controller = AutonomousController(
                 robot, source, sdk_robot.camera_calibrations, sdk_robot.configuration, log, recorder=recorder,
                 strategy_config=_dataclass_from(StrategyConfig, run_cfg.get("strategy")),
                 estimator_config=_dataclass_from(EstimatorConfig, run_cfg.get("estimator")),
                 lidar_config=_dataclass_from(LidarConfig, run_cfg.get("lidar")),
-                controller_config=_dataclass_from(ControllerConfig, {**(run_cfg.get("controller") or {}), "team": args.team, "robot_tag_id": sdk_robot.marker_id}),
+                controller_config=_dataclass_from(ControllerConfig, {**(run_cfg.get("controller") or {}),
+                                                                     **(beacon_deploy.controller_overrides(dp) if dp else {}),
+                                                                     "team": args.team, "robot_tag_id": sdk_robot.marker_id}),
                 faults=faults, imu_mount=sdk_robot.imu_mount, gravity=sdk_robot.gravity_m_s2 or 9.8,
-                strategy_factory=strategy_factory_from(run_cfg))
+                strategy_factory=strategy_factory_from(run_cfg),
+                observation_source=beacons.receiver if beacons else None)
             if probe:
                 probe.start()
             controller.run(max_wall_s=args.max_wall_s)
@@ -148,6 +158,8 @@ def main(argv=None):
         finally:
             if probe:
                 probe.close()
+            if beacons:
+                beacons.close()
             sdk_robot.close()
     except KeyboardInterrupt:
         status = "interrupted"
@@ -158,6 +170,8 @@ def main(argv=None):
     finally:
         summary = controller.summary() if controller else {}
         summary["runner_status"] = status
+        if beacons:
+            summary["distributed_perception"] = beacons.summary()
         if recorder:
             recorder.close()
             summary["recording"] = {"written": recorder.written, "dropped": recorder.dropped,

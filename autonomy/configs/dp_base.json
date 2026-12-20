@@ -1,0 +1,50 @@
+{
+  "extends": "full_match.json",
+  "description": "DISTRIBUTED-PERCEPTION-001 common base: full match (yellow) against an idle opponent (as the full-match reference, docs/full-match-strategy.md \u00a76), central camera per team, beacon cameras central + lateral at 1920x1080, 10 Hz. Network figures are scenario assumptions, not venue measurements.",
+  "distributed_perception": {
+    "mode": "off",
+    "cameras": {
+      "central": {
+        "hz": 10,
+        "resolution_px": [
+          1920,
+          1080
+        ]
+      },
+      "lateral": {
+        "hz": 10,
+        "resolution_px": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "node": {
+      "publish_hz": 10,
+      "processing": {
+        "time_scale": 1.0,
+        "extra_ms": 0.0
+      }
+    },
+    "network": {
+      "latency_ms": 4.0,
+      "jitter_ms": 2.0,
+      "loss": 0.005,
+      "bandwidth_kbps": 2000,
+      "background_kbps": 0,
+      "queue_limit_bytes": 65536,
+      "seed": 1
+    },
+    "fusion": {}
+  },
+  "simulator": {
+    "overrides": {
+      "simulation": {
+        "central_camera_owner": "per_team"
+      }
+    },
+    "extra_args": [
+      "--dual-idle"
+    ]
+  }
+}

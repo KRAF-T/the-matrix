@@ -1,0 +1,63 @@
+{
+ "run": "dp_onboard_s1",
+ "mode": "off",
+ "classification": "time_failure_in_TRANSPORT",
+ "score": 2,
+ "pose_error_mm": {
+  "n": 4181,
+  "mean": 14.0,
+  "p50": 14.6,
+  "p95": 21.9,
+  "max": 29.4
+ },
+ "yaw_error_deg": {
+  "n": 4181,
+  "mean": 0.32,
+  "p50": 0.19,
+  "p95": 1.66,
+  "max": 4.12
+ },
+ "metrics_position_error_mm": {
+  "mean": 14.2,
+  "max": 26.7,
+  "final": 12.2
+ },
+ "beacons": {},
+ "fixes": {
+  "used": 0,
+  "relocalizations": 0,
+  "longest_gap_s": null,
+  "first_s": null
+ },
+ "network": {
+  "net_delay_ms": null,
+  "batches": 0,
+  "observation_kbps": 0.0,
+  "receiver": null,
+  "emulator": {}
+ },
+ "video_equivalent_kbps": null,
+ "beacon_processing_ms": {},
+ "controller": {
+  "tick_mean_ms": 9.99,
+  "tick_max_ms": 52.0,
+  "beacon_inline_mean_ms": null,
+  "loop_wall_ms": {
+   "n": 4181,
+   "mean": 23.8670515527399,
+   "p50": 23.64050003234297,
+   "p95": 30.333834001794457,
+   "p99": 33.7422089651227,
+   "max": 52.01883299741894
+  }
+ },
+ "first_failure": "return deadline reached before task completion",
+ "releases_s": [
+  26.5,
+  66.3
+ ],
+ "safe_stop": [
+  98.0,
+  "match end guard"
+ ]
+}

@@ -253,13 +253,19 @@ class BeaconLocalizer:
         self.max_reprojection_px = max_reprojection_px
         self.attempts = 0
         self.accepted = 0
+        self.last_reason = ""          # why the last estimate() returned None (beacons report it)
+        self.last_side_px = None
 
     def estimate(self, detection: MarkerDetection, calibration):
+        self.last_reason, self.last_side_px = "", None
         if detection.marker_id != self.tag_id or calibration.parent_frame != "world":
+            self.last_reason = "not_applicable"
             return None
         self.attempts += 1
         side = float(np.mean(np.linalg.norm(np.roll(detection.corners, -1, axis=0) - detection.corners, axis=1)))
+        self.last_side_px = side
         if side < self.min_side_px:
+            self.last_reason = "too_small"
             return None
         _, _, T = calibration_arrays(calibration)
         best = None
@@ -270,6 +276,7 @@ class BeaconLocalizer:
             if best is None or err < best[2]:
                 best = (Rw, tw, err)
         if best is None or best[2] > self.max_reprojection_px:
+            self.last_reason = "no_upward_solution" if best is None else "reprojection"
             return None
         Rw, tw, err = best
         forward = Rw[:, 1]

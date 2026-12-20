@@ -1,0 +1,7 @@
+{
+  "extends": "dp_base.json",
+  "description": "Reference: on-board sensors only (beacon cameras rendered but unused).",
+  "distributed_perception": {
+    "mode": "off"
+  }
+}
