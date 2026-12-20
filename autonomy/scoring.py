@@ -1,7 +1,8 @@
 """Evaluation-only: official-rule score of each robot from the final ground-truth snapshot.
 
-Implements the rules the simulator can represent (stones, walls, return to the throne room).  Graal, PAMI,
-bombardment and vertical constructions (towers, door) are not modelled by the simulator and score 0 here.
+Implements the rules the simulator can represent (stones, walls, return to the throne room, and PAMI douves when
+the PAMI fleet is enabled).  Graal, PAMI attacks, bombardment and vertical constructions (towers, door) are not
+modelled by the simulator and score 0 here.
 Never imported by runtime controller modules.
 """
 from __future__ import annotations
@@ -11,7 +12,8 @@ import math
 import sys
 from pathlib import Path
 
-from .field import STONE_LEVEL_CENTER_Z, YELLOW_CONSTRUCTION_ZONES, YELLOW_THRONE_ROOM, robot_footprint, stone_footprint
+from .field import (STONE_LEVEL_CENTER_Z, YELLOW_CONSTRUCTION_ZONES, YELLOW_THRONE_ROOM, opponent_douves,
+                    pami_footprint, robot_footprint, stone_footprint)
 from .geometry import Pose2D
 
 
@@ -57,6 +59,25 @@ def score_final(final, team="yellow"):
     arrival = 10 if YELLOW_THRONE_ROOM.contains(fp) else 5 if YELLOW_THRONE_ROOM.overlaps(fp) else 0
     return {"stones_in_zones": stones, "walls": walls, "arrival": arrival, "zones": detail,
             "total": stones + 5 * walls + arrival, "t": final["t"]}
+
+
+def score_pamis(pamis, team):
+    """E.4: 5 points per DISTINCT opponent douve where any part of a team PAMI's vertical projection lies at the
+    end; a PAMI removed for leaving its écurie before 85 s does not count.  ``pamis`` is the simulator truth list
+    (``pose_world`` = [x, y, yaw] of the wheel-axle midpoint, world frame)."""
+    douves = opponent_douves(team)
+    occupied, units = set(), {}
+    for pami in pamis:
+        if pami.get("team") != team:
+            continue
+        if pami.get("removed"):
+            units[pami["id"]] = "removed"
+            continue
+        footprint = pami_footprint(Pose2D(*pami["pose_world"]))
+        hits = sorted(z.name for z in douves if z.overlaps(footprint))
+        units[pami["id"]] = {"douves": hits, "pose_world": [round(v, 3) for v in pami["pose_world"]]}
+        occupied.update(hits)
+    return {"douves": sorted(occupied), "points": 5 * len(occupied), "units": units}
 
 
 def score_run(run_dir, both=False):
