@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-LEVEL_HEIGHTS = {"level1": 0.055, "level2": 0.165, "level3": 0.275, "lift": 0.2825}
+LEVEL_HEIGHTS = {"level1": 0.055, "level2": 0.165, "level3": 0.275, "lift": 0.2825, "lift_stack": 0.065}
 GRASPED = "pierre saisie"
 NO_STONE = "aucune pierre alignée"
 JAWS_BLOCKED = "mors bloqués"

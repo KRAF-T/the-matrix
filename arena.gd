@@ -556,14 +556,14 @@ func _ready() -> void:
 	build_stones()
 	build_robot()
 	if physics_mode:
-		gripper = Gripper.new()
+		gripper = configured_gripper()
 		robot.add_child(gripper)
 		gripper.setup(robot as CharacterBody3D, stones, gripper_config)
 	build_other_robot()
 	if dual_robot and match_mode:
 		other_robot.position = Vector3(1.16, 0, 0)
 		other_robot.rotation.y = -PI / 2.0
-		other_gripper = Gripper.new()
+		other_gripper = configured_gripper()
 		other_robot.add_child(other_gripper)
 		other_gripper.setup(other_robot as CharacterBody3D, stones, gripper_config)
 		if sensor_mode:
@@ -2311,3 +2311,13 @@ func update_vibrations() -> void:
 			0.0,
 			0.45 * amplitude * sin(TAU * 9.0 * elapsed)
 		)
+
+
+# Experimental designs remain opt-in for both team instances.
+func configured_gripper() -> Gripper:
+	var args := OS.get_cmdline_user_args()
+	if "--experimental-guided-gripper" in args:
+		return preload("res://hardware_lab/guided_gripper.gd").new()
+	if "--experimental-stack-gripper" in args:
+		return preload("res://hardware_lab/stack_gripper.gd").new()
+	return Gripper.new()

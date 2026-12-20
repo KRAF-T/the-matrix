@@ -192,7 +192,7 @@ class MatchRobot:
         return self._track(self.connection.request('stop'))
 
     def gripper(self, command):
-        if command not in ('open', 'close', 'lift', 'level1', 'level2', 'level3'):
+        if command not in ('open', 'close', 'lift', 'lift_stack', 'level1', 'level2', 'level3'):
             raise ValueError('unknown gripper command')
         return self._track(self.connection.request('gripper', command=command))
 
