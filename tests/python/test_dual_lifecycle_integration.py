@@ -58,10 +58,17 @@ class DualLifecycleTest(unittest.TestCase):
         self.assertTrue(yellow.match_session_id)
         self.assertEqual((yellow.owner_id, blue.owner_id), ('yellow', 'blue'))
         self.assertEqual(blue.configuration['simulation']['lidar']['distance_noise_m'], .04)
-        for connection in (yellow, blue):
-            for action in ('evaluation', 'camera_truth', 'recording_mode', 'recording_barrier'):
-                with self.assertRaises(RuntimeError):
-                    connection.request(action)
+        # Debug channels: the ground-truth evaluation probe is dev tooling, enabled only by the `--evaluation`
+        # flag (never passed by the match supervisor), and then readable on the yellow connection only
+        # (docs/dual-team-sensor-symmetry.md). The blue connection never gets any of them.
+        evaluation = yellow.request('evaluation')['evaluation']
+        self.assertIn('robot_position_godot_m', evaluation)
+        for action in ('camera_truth', 'recording_mode', 'recording_barrier'):
+            with self.assertRaises(RuntimeError):
+                yellow.request(action)
+        for action in ('evaluation', 'camera_truth', 'recording_mode', 'recording_barrier'):
+            with self.assertRaises(RuntimeError):
+                blue.request(action)
         yellow.start()
         self.assertTrue(yellow.request('status')['ready'])
         self.assertFalse(yellow.request('status')['started'])
