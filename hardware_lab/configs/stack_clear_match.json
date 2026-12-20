@@ -1,0 +1,6 @@
+{
+  "extends": "stack_match.json",
+  "description": "Stack transfer with jaws turned away from the deposit before return.",
+  "strategy_class": "stack_clear_experimental",
+  "strategy": {"timeouts": {"INIT": 3.0, "DEPARTURE": 12.0, "TARGET_SELECTION": 25.0, "APPROACH": 12.0, "ALIGNMENT": 18.0, "GRASP": 4.0, "LIFT": 5.0, "TRANSPORT": 15.0, "RELEASE": 10.0, "RETURN": 40.0}}
+}

@@ -45,6 +45,15 @@ def _stop(process):
     try:
         os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=3)
+    except PermissionError:
+        # Some managed macOS environments reject process-group signals while
+        # permitting a signal to the child itself. Do not silently leave it alive.
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
     except (ProcessLookupError, subprocess.TimeoutExpired):
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -128,6 +137,9 @@ def run(config):
     extra_args = config.get('godot_args', [])
     if not isinstance(extra_args, list) or any(not isinstance(item, str) for item in extra_args):
         raise ValueError('godot_args must be a list of strings')
+    evaluation_trace = config.get('evaluation_trace')
+    if evaluation_trace is not None and (not isinstance(evaluation_trace, str) or not evaluation_trace or mode != 'dual' or '--evaluation' not in extra_args):
+        raise ValueError('evaluation_trace requires dual mode and --evaluation')
     args.extend(extra_args)
     if dashboard:
         args.append('--dashboard')
@@ -147,8 +159,11 @@ def run(config):
     sock = None
     stream = None
     observer = None
+    truth_stream = None
     observer_drops = 0
     try:
+        if evaluation_trace:
+            truth_stream = open(evaluation_trace, 'x', encoding='utf-8')
         simulator_env = os.environ.copy()
         simulator_env.pop('MATRIX_ROBOT_TOKEN', None)
         simulator_env.pop('MATRIX_YELLOW_TOKEN', None)
@@ -226,12 +241,14 @@ def run(config):
         def publish_score():
             # Scoring is informative: a failure is reported but never turns a finished match into an error.
             try:
-                score, detail = compute_final_score(request('final_state')['final_state'])
+                final = request('final_state')['final_state']
+                score, detail = compute_final_score(final)
                 request('show_result', score=score, detail=detail)
             except (ValueError, KeyError, ImportError, ConnectionError, OSError) as exc:
                 print(f'supervisor: final score unavailable ({type(exc).__name__}: {exc})', file=sys.stderr, flush=True)
                 return None
-            print(json.dumps({'event': 'score', **score, 'detail': detail}), flush=True)
+            print(json.dumps({'event': 'score', **score, 'detail': detail,
+                              'collision_ticks': final.get('collision_ticks')}), flush=True)
             return {**score, 'detail': detail}
 
         controllers = {}
@@ -250,6 +267,7 @@ def run(config):
             processes.append(controllers[team])
         started_at = None
         last_state = None
+        next_truth_wall = 0.0
         while True:
             if simulator.poll() is not None:
                 raise RuntimeError(f'simulator exited unexpectedly ({simulator.returncode})')
@@ -263,6 +281,11 @@ def run(config):
                 print(json.dumps({'event': 'lifecycle', **state}), flush=True)
                 last_state = state['lifecycle']
             now = time.monotonic()
+            if truth_stream is not None and state['lifecycle'] == 'running' and now >= next_truth_wall:
+                truth = request('evaluation_pose')
+                truth_stream.write(json.dumps(truth, separators=(',', ':')) + '\n')
+                truth_stream.flush()
+                next_truth_wall = now + 0.1
             if state['lifecycle'] == 'ended':
                 if state['end_reason'] != 'duration_elapsed':
                     raise RuntimeError('match ended: ' + state['end_reason'])
@@ -292,6 +315,8 @@ def run(config):
             time.sleep(.05)
     finally:
         try:
+            if truth_stream is not None:
+                truth_stream.close()
             if observer is not None:
                 # No camera data or completion barrier: never mark complete.
                 observer.close(source_dropped=observer_drops)
