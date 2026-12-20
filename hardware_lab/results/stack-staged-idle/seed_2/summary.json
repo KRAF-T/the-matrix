@@ -1,0 +1,170 @@
+{
+  "strategy": {
+    "grasp_success": false,
+    "release_done": false,
+    "returned": false,
+    "failure": null,
+    "first_failure": null,
+    "transitions": 4,
+    "obstacle_holds": 0,
+    "sensor_holds": 0,
+    "localization_holds": 0,
+    "retries": {
+      "alignment_iteration": 1
+    },
+    "alignment": [
+      {
+        "t": 8.50833333333349,
+        "iteration": 0,
+        "stone_robot": [
+          0.41403197932986485,
+          0.0016835119222576652,
+          0.055
+        ],
+        "rel_yaw": 0.04364623250489205,
+        "rel_yaw_vision": 0.02499961754934211,
+        "yaw_source": "map+vision (w_map=0.97)",
+        "lateral": 0.0016835119222576652,
+        "distance": 0.41403197932986485,
+        "count": 171,
+        "spread": 0.001409045104519058,
+        "level": 1
+      }
+    ],
+    "placement_estimate": null,
+    "placements": [],
+    "stones_placed": 0,
+    "skipped_cycles": 0,
+    "replans": 0,
+    "jobs": 1
+  },
+  "final_state": "ALIGNMENT",
+  "estimate": {
+    "t": 8.59166666666682,
+    "x": 0.5100983835937655,
+    "y": 0.47957970896986885,
+    "yaw": -0.04363223728068798,
+    "sigma_xy": 0.008097971766093517,
+    "sigma_yaw": 0.0042382071372670084,
+    "confidence": "good",
+    "vx": 0.015462526341894735,
+    "vy": -0.03092505268378947,
+    "wz": 0.055191311177599324,
+    "slip": false,
+    "slip_events": 0,
+    "residual_events": 0,
+    "fixes": 16
+  },
+  "timing": {
+    "strategy": {
+      "count": 384,
+      "mean_ms": 0.3101135959392802,
+      "max_ms": 83.6962079629302
+    },
+    "bridge_command": {
+      "count": 383,
+      "mean_ms": 11.900249227891159,
+      "max_ms": 32.95187489129603
+    },
+    "tick": {
+      "count": 383,
+      "mean_ms": 13.175206496890917,
+      "max_ms": 107.12791595142335
+    },
+    "encoders": {
+      "count": 859,
+      "mean_ms": 0.0060694896625799405,
+      "max_ms": 0.03158301115036011
+    },
+    "imu": {
+      "count": 859,
+      "mean_ms": 0.01010641307115763,
+      "max_ms": 0.03133295103907585
+    },
+    "jpeg_decode": {
+      "count": 258,
+      "mean_ms": 0.26449388120496686,
+      "max_ms": 0.4175420617684722
+    },
+    "aruco_robot": {
+      "count": 258,
+      "mean_ms": 0.7116894401039553,
+      "max_ms": 1.1452080216258764
+    },
+    "lidar": {
+      "count": 85,
+      "mean_ms": 0.28234363177462535,
+      "max_ms": 3.9428749587386847
+    }
+  },
+  "counts": {
+    "WheelEncoderSample": 859,
+    "ImuSample": 859,
+    "CameraFrame": 516,
+    "LidarScan": 85
+  },
+  "pump_dropped": 0,
+  "odometry": {
+    "samples": 858,
+    "gaps": 0,
+    "rejected": 0
+  },
+  "imu": {
+    "samples": 858,
+    "gaps": 0,
+    "bias": 0.0022734345271938953
+  },
+  "estimator": {
+    "gyro_fallbacks": 0,
+    "fixes": 16,
+    "fix_rejections": 0,
+    "travel_m": 1.0003984914929083
+  },
+  "lidar": {
+    "scans": 85,
+    "gaps": 0,
+    "landmark_attempts": 16,
+    "landmark_matches": 16
+  },
+  "vision": {
+    "frames": 258,
+    "detections": 655,
+    "accepted": 637,
+    "ambiguous": 18,
+    "rejected_geometry": 0,
+    "decode_s": 0.06797725008800626,
+    "detect_s": 0.18334024061914533
+  },
+  "beacon": {
+    "attempts": 0,
+    "accepted": 0
+  },
+  "faults": {},
+  "gripper_history": [
+    {
+      "t": 0.00833333333333333,
+      "command": "open"
+    },
+    {
+      "t": 6.00833333333342,
+      "command": "level3"
+    },
+    {
+      "t": 6.43333333333344,
+      "command": "level3"
+    },
+    {
+      "t": 6.43333333333344,
+      "command": "level1"
+    },
+    {
+      "t": 6.53333333333345,
+      "command": "level1"
+    }
+  ],
+  "runner_status": "interrupted",
+  "ground_truth_probe": {
+    "samples": 130,
+    "errors": 1
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "speed_m_s": [
+    0.35,
+    0.6,
+    1.2
+  ],
+  "latency_s": [
+    0.05,
+    0.15,
+    0.3
+  ],
+  "decel_m_s2": [
+    0.5,
+    1.0,
+    2.5
+  ],
+  "provenance": "illustrative parameter ranges, not measured stopping performance",
+  "limitations": "constant speed during response and constant deceleration; no uncertainty, jerk, collision, slopes or obstacle detection model"
+}

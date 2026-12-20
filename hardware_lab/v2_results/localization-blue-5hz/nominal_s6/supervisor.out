@@ -1,0 +1,42 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+OpenGL API 4.1 Metal - 91.7 - Compatibility - Using Device: Apple - Apple M3 Pro
+
+Flux Eurobot : 127.0.0.1:29765 (640x360, 30 Hz simulés)
+Flux Eurobot : 127.0.0.1:29768 (640x360, 30 Hz simulés)
+{"event": "lifecycle", "end_reason": "", "error": "", "lifecycle": "waiting", "observation_error": "", "ok": true, "ready": [false, false], "recording_state": "inactive", "session_id": "1797762792.42403-659571", "time": 0.0}
+2026-12-20 11:33:13,058 INFO team yellow marker 6 sensors {'cameras': ('central', 'lateral', 'robot'), 'lidar': True, 'imu': True, 'wheel_encoders': True}
+{"event": "lifecycle", "end_reason": "", "error": "", "lifecycle": "running", "observation_error": "", "ok": true, "ready": [true, true], "recording_state": "inactive", "session_id": "1797762792.42403-659571", "time": 0.0166666666666667}
+Traceback (most recent call last):
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 278, in run
+    state = read_status()
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 200, in read_status
+    state = request('status')
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 191, in request
+    line = stream.readline(16_000_001)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/socket.py", line 729, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 345, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 337, in main
+    run(json.loads(args.config.read_text()))
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 329, in run
+    _stop(process)
+    ~~~~~^^^^^^^^^
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 47, in _stop
+    process.wait(timeout=3)
+    ~~~~~~~~~~~~^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1279, in wait
+    return self._wait(timeout=timeout)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 2078, in _wait
+    time.sleep(delay)
+    ~~~~~~~~~~^^^^^^^
+KeyboardInterrupt

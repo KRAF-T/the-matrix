@@ -1,0 +1,28 @@
+{
+  "mass_per_stone_kg": [
+    0.05,
+    0.09,
+    0.15
+  ],
+  "jaw_mu": [
+    0.2,
+    0.4,
+    0.7
+  ],
+  "interstone_mu": [
+    0.2,
+    0.4,
+    0.7
+  ],
+  "horizontal_acceleration_m_s2": [
+    0.5,
+    1.8,
+    3.0,
+    5.0
+  ],
+  "safety_factor": 2.0,
+  "stone_depth_m": 0.11,
+  "stone_height_m": 0.109,
+  "provenance": "0.09 kg and geometry simulator constants; all other sweep values are hypothetical, not measurements",
+  "limitations": "rigid equal blocks; no impacts, rotation, pressure distribution, cardboard crushing, deformation or force dynamics"
+}

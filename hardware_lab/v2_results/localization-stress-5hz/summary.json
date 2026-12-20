@@ -1,0 +1,50 @@
+[
+  {
+    "profile": "stress",
+    "seed": 6,
+    "case": "stress_s6",
+    "status": "lossy_closed",
+    "exit": 0,
+    "score": {
+      "event": "score",
+      "yellow": 5,
+      "blue": 5,
+      "partial": true,
+      "detail": {
+        "yellow": {
+          "stones_in_zones": 0,
+          "walls": 0,
+          "arrival": 5,
+          "zones": {},
+          "total": 5,
+          "t": 100.0
+        },
+        "blue": {
+          "stones_in_zones": 0,
+          "walls": 0,
+          "arrival": 5,
+          "zones": {},
+          "total": 5,
+          "t": 100.0
+        }
+      },
+      "collision_ticks": {
+        "blue": {
+          "other": 0,
+          "stone": 0
+        },
+        "yellow": {
+          "other": 0,
+          "stone": 0
+        }
+      }
+    },
+    "validation_errors": [],
+    "sequence_gap_events": 1376,
+    "recording": {
+      "dropped": 0,
+      "written": 26097,
+      "error": null
+    }
+  }
+]

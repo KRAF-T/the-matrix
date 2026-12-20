@@ -1,5 +1,10 @@
 # Laboratoire matériel — premier incrément
 
+> **Intégration (SIMULATOR-CONSOLIDATION-001)** : provenance, options, limites et commandes de reproduction dans
+> [INTEGRATION.md](INTEGRATION.md). Sept rapports cités plus bas (`rapport-comparatif.md`, `closed-loop-report.md`,
+> `rendered-*/rapport.md`, `dual-active-evaluated/rapport.md`) sont introuvables : voir la section « Rapports
+> introuvables » d’INTEGRATION.md.
+
 `directional_sensor.gd` est un prototype autonome de télémètre à rayon unique. Il interroge le moteur physique, sans lire les positions des objets. Le premier objet intercepté occulte les suivants. Il est utilisé par le banc autonome ci-dessous ; ce n'est pas un modèle validé du TF-Luna.
 
 Le montage est un `Transform3D` dans le repère du robot : mètres, axe local −Z vers l'avant. Les paramètres incluent identifiant, équipe, montage, portées, fréquence, latence, écart type du bruit gaussien, masque de collision et graine. Les RID du robot doivent être fournis à `update` pour éviter l'auto-occlusion. Les objets non présents dans le masque de collision sont invisibles. Aucun champ de mesure ou effet de réflectivité n'est encore simulé.

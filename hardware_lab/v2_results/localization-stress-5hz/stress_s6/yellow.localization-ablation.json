@@ -1,0 +1,242 @@
+[
+  {
+    "mode": "encoders",
+    "counts": {
+      "WheelEncoderSample": 9601,
+      "ImuSample": 9995,
+      "CameraFrame": 5502,
+      "LidarScan": 999
+    },
+    "fixes": {
+      "onboard_proposed": 0,
+      "onboard_accepted": 0,
+      "lidar_proposed": 0,
+      "lidar_accepted": 0,
+      "beacon_proposed": 0,
+      "beacon_accepted": 0
+    },
+    "gyro_bias": 0.0,
+    "pose": {
+      "team": "yellow",
+      "matched_estimates": 1723,
+      "unmatched_estimates": 2,
+      "position_m": {
+        "p50": 1.2640054355006582,
+        "p95": 1.264209876178008,
+        "max": 1.2643693255722104
+      },
+      "yaw_deg": {
+        "p50": 150.57971226525203,
+        "p95": 150.6315821423013,
+        "max": 150.75176983156754
+      },
+      "velocity_tracking_m_s": {
+        "p50": null,
+        "p95": null,
+        "samples": 0,
+        "window_s": 0.2,
+        "delay_compensated": false
+      }
+    }
+  },
+  {
+    "mode": "encoders_imu",
+    "counts": {
+      "WheelEncoderSample": 9601,
+      "ImuSample": 9995,
+      "CameraFrame": 5502,
+      "LidarScan": 999
+    },
+    "fixes": {
+      "onboard_proposed": 0,
+      "onboard_accepted": 0,
+      "lidar_proposed": 0,
+      "lidar_accepted": 0,
+      "beacon_proposed": 0,
+      "beacon_accepted": 0
+    },
+    "gyro_bias": 0.0015264788826232403,
+    "pose": {
+      "team": "yellow",
+      "matched_estimates": 1723,
+      "unmatched_estimates": 2,
+      "position_m": {
+        "p50": 0.23878161099974496,
+        "p95": 0.822477518961534,
+        "max": 0.8318553446520387
+      },
+      "yaw_deg": {
+        "p50": 4.656536644744166,
+        "p95": 4.66345262835074,
+        "max": 4.835147023581803
+      },
+      "velocity_tracking_m_s": {
+        "p50": null,
+        "p95": null,
+        "samples": 0,
+        "window_s": 0.2,
+        "delay_compensated": false
+      }
+    }
+  },
+  {
+    "mode": "encoders_imu_lidar",
+    "counts": {
+      "WheelEncoderSample": 9601,
+      "ImuSample": 9995,
+      "CameraFrame": 5502,
+      "LidarScan": 999
+    },
+    "fixes": {
+      "onboard_proposed": 0,
+      "onboard_accepted": 0,
+      "lidar_proposed": 41,
+      "lidar_accepted": 41,
+      "beacon_proposed": 0,
+      "beacon_accepted": 0
+    },
+    "gyro_bias": 0.0015264788826232403,
+    "pose": {
+      "team": "yellow",
+      "matched_estimates": 1723,
+      "unmatched_estimates": 2,
+      "position_m": {
+        "p50": 0.232431139090441,
+        "p95": 0.3691191841391286,
+        "max": 0.3776567219022403
+      },
+      "yaw_deg": {
+        "p50": 4.656536644744166,
+        "p95": 4.66345262835074,
+        "max": 4.835147023581803
+      },
+      "velocity_tracking_m_s": {
+        "p50": null,
+        "p95": null,
+        "samples": 0,
+        "window_s": 0.2,
+        "delay_compensated": false
+      }
+    }
+  },
+  {
+    "mode": "encoders_imu_lidar_beacon",
+    "counts": {
+      "WheelEncoderSample": 9601,
+      "ImuSample": 9995,
+      "CameraFrame": 5502,
+      "LidarScan": 999
+    },
+    "fixes": {
+      "onboard_proposed": 0,
+      "onboard_accepted": 0,
+      "lidar_proposed": 95,
+      "lidar_accepted": 95,
+      "beacon_proposed": 367,
+      "beacon_accepted": 3
+    },
+    "gyro_bias": 0.0015264788826232403,
+    "pose": {
+      "team": "yellow",
+      "matched_estimates": 1723,
+      "unmatched_estimates": 2,
+      "position_m": {
+        "p50": 0.17863012254762783,
+        "p95": 0.7709079137650054,
+        "max": 0.7799172667594436
+      },
+      "yaw_deg": {
+        "p50": 4.252827969743893,
+        "p95": 4.259743953350469,
+        "max": 4.431438348581532
+      },
+      "velocity_tracking_m_s": {
+        "p50": null,
+        "p95": null,
+        "samples": 0,
+        "window_s": 0.2,
+        "delay_compensated": false
+      }
+    }
+  },
+  {
+    "mode": "encoders_imu_lidar_onboard",
+    "counts": {
+      "WheelEncoderSample": 9601,
+      "ImuSample": 9995,
+      "CameraFrame": 5502,
+      "LidarScan": 999
+    },
+    "fixes": {
+      "onboard_proposed": 0,
+      "onboard_accepted": 0,
+      "lidar_proposed": 41,
+      "lidar_accepted": 41,
+      "beacon_proposed": 0,
+      "beacon_accepted": 0
+    },
+    "gyro_bias": 0.0015264788826232403,
+    "pose": {
+      "team": "yellow",
+      "matched_estimates": 1723,
+      "unmatched_estimates": 2,
+      "position_m": {
+        "p50": 0.232431139090441,
+        "p95": 0.3691191841391286,
+        "max": 0.3776567219022403
+      },
+      "yaw_deg": {
+        "p50": 4.656536644744166,
+        "p95": 4.66345262835074,
+        "max": 4.835147023581803
+      },
+      "velocity_tracking_m_s": {
+        "p50": null,
+        "p95": null,
+        "samples": 0,
+        "window_s": 0.2,
+        "delay_compensated": false
+      }
+    }
+  },
+  {
+    "mode": "encoders_imu_lidar_beacon_onboard",
+    "counts": {
+      "WheelEncoderSample": 9601,
+      "ImuSample": 9995,
+      "CameraFrame": 5502,
+      "LidarScan": 999
+    },
+    "fixes": {
+      "onboard_proposed": 0,
+      "onboard_accepted": 0,
+      "lidar_proposed": 95,
+      "lidar_accepted": 95,
+      "beacon_proposed": 367,
+      "beacon_accepted": 3
+    },
+    "gyro_bias": 0.0015264788826232403,
+    "pose": {
+      "team": "yellow",
+      "matched_estimates": 1723,
+      "unmatched_estimates": 2,
+      "position_m": {
+        "p50": 0.17863012254762783,
+        "p95": 0.7709079137650054,
+        "max": 0.7799172667594436
+      },
+      "yaw_deg": {
+        "p50": 4.252827969743893,
+        "p95": 4.259743953350469,
+        "max": 4.431438348581532
+      },
+      "velocity_tracking_m_s": {
+        "p50": null,
+        "p95": null,
+        "samples": 0,
+        "window_s": 0.2,
+        "delay_compensated": false
+      }
+    }
+  }
+]

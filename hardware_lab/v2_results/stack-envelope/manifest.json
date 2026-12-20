@@ -1,0 +1,6 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "script": "hardware_lab/v2_stack_envelope.py",
+  "script_sha256": "7b99a6e78526fcbe451447866de2a9beb43690ce4df47823250c7014891ae73e",
+  "command": ".venv/bin/python hardware_lab/v2_stack_envelope.py --out hardware_lab/v2_results/stack-envelope"
+}

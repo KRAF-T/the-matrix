@@ -1,0 +1,6 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "script": "hardware_lab/v2_stop_envelope.py",
+  "script_sha256": "c73ffd6a14213a9c28fc87028153a4bd85842d466de574b1e06a0ec4f520f092",
+  "command": ".venv/bin/python hardware_lab/v2_stop_envelope.py --out hardware_lab/v2_results/stopping-envelope"
+}

@@ -1,0 +1,20 @@
+{
+  "revision": "6bf140cb7d4a6f1b1b6d0a1ed4d2a51bc052dd5b",
+  "tracked_patch_sha256": "7498c386634b8586c34add9ac44c61082cc8fdbfb3f47c5ffb6ec1eab3788958",
+  "source_sha256": {
+    "arena.gd": "177b8c4ac4c81872fbc683e831636ef38bdef3d0c0d1e667b9bc653b7dbddd15",
+    "gripper.gd": "1e20d9fcc85f633684705fa9dfdb9193348600f41158f76f853b121ae1e23418",
+    "autonomy/configs/full_match.json": "fe51ff862e758cb78f4e70e5d4aee21de8d2b35f5d0bb2a3fd7fd65d74c9c1f8",
+    "examples/configs/nominal.json": "e8ed55be519daf304325b5c24641ee2351da24fe05a9d84f9d60d2f132fe9192",
+    "hardware_lab/configs/stack_staged_v2_match.json": "1f18bb17a347eb839b927540e863823e8b9aa3a1b52c1c3242a9c8d826dd7b09"
+  },
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "opponent": "dual-idle",
+  "team": "yellow",
+  "strategy": "hardware_lab/configs/stack_staged_v2_match.json",
+  "note": "Scores partial; untracked files are not included in tracked.patch."
+}

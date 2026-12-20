@@ -1,0 +1,14 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "script": "hardware_lab/v2_coverage.gd",
+  "script_sha256": "440845ed0e9c4ac2ddd85490c19e81c25e7699c1ebf15eed0fddf997c7a3e428",
+  "log_sha256": "a6a2437b30cf5bf876f31b2edba82c09d80a792577eb311f35cbcd7756ea707e",
+  "engine": "Godot 4.7.1",
+  "command": "godot --headless --path . --fixed-fps 120 --script res://hardware_lab/v2_coverage.gd",
+  "dependencies": {
+    "hardware_lab/v2_coverage.gd": "440845ed0e9c4ac2ddd85490c19e81c25e7699c1ebf15eed0fddf997c7a3e428",
+    "hardware_lab/directional_sensor.gd": "d1423b30c9388c16a1482e71cd31f91a38406b276750860e07ed046bad63453c",
+    "hardware_lab/multizone_sensor.gd": "945171a35e8a8f4451bd15df44be22cea220671a56191700d11276706d188fd6",
+    "lidar.gd": "20725f5e9697da7b42d611f435bede2ca4d21b95d1f31f0657fac5195aa7cc23"
+  }
+}
