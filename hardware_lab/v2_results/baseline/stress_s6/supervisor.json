@@ -1,0 +1,42 @@
+{
+ "mode": "dual",
+ "yellow": [
+  "/Users/arthur.escriou/workspace/CDR_STL/the-matrix/.venv/bin/python",
+  "-m",
+  "autonomy.program",
+  "--config",
+  "autonomy/configs/stack_fast.json",
+  "--log",
+  "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/baseline/stress_s6/yellow.jsonl",
+  "--metrics",
+  "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/baseline/stress_s6/yellow.metrics.json"
+ ],
+ "blue": [
+  "/Users/arthur.escriou/workspace/CDR_STL/the-matrix/.venv/bin/python",
+  "-m",
+  "autonomy.program",
+  "--config",
+  "autonomy/configs/stack_fast.json",
+  "--log",
+  "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/baseline/stress_s6/blue.jsonl",
+  "--metrics",
+  "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/baseline/stress_s6/blue.metrics.json"
+ ],
+ "command_port": 29766,
+ "camera_port": 29765,
+ "supervisor_port": 29770,
+ "headless": false,
+ "dashboard": true,
+ "engine_args": [
+  "--disable-vsync"
+ ],
+ "godot_args": [
+  "--perf-log=/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/baseline/stress_s6/perf.jsonl",
+  "--evaluation"
+ ],
+ "startup_timeout_wall_s": 90,
+ "match_timeout_wall_s": 400,
+ "sensor_config": "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/baseline/stress_s6/sensors.json",
+ "final_score": true,
+ "hold_after_match": false
+}

@@ -1,0 +1,22 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "script_sha256": "986c273b9d4539522ffab67ce6377dd2647c6795abc408c356ee66f56d9bbf7e",
+  "benchmark_sha256": "46c09278a428860ba3a71dbc2ee76c222e509207208d2d4559c4fab38493dc3e",
+  "profiles": [
+    "legacy",
+    "hawkeye_reference"
+  ],
+  "scenarios": [
+    "central_stationary",
+    "central_degraded",
+    "central_occluded"
+  ],
+  "roi": "fixed central 50% x 50%, no ground truth used to select ROI",
+  "note": "same acquisition image per processing mode; tag detections only, not estimator or pose error; processing times include separately measured preprocessing but exclude decoding and transmission",
+  "pre_port_tracked_patch_sha256": "120f6ee8ece2b4500f9d4141ed623c88a357d77add17a4f59c11f021aab3a807",
+  "arena_sha256": "56cd891890ef7e4540dc0635437dcf73215d49b9a811afd86febcaa6efcacd39",
+  "sensor_config_sha256": "4807d0916fd4bb0fcdaf2ac2b37d91453567402dde8099bb9ee3ba28db2c61f0",
+  "opencv_version": "4.14.0",
+  "godot_version": "4.7.1.stable.official.a13da4feb",
+  "command": ".venv/bin/python hardware_lab/v2_camera_roi.py --out hardware_lab/v2_results/camera-roi --count 5"
+}

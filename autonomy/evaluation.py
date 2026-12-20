@@ -66,7 +66,8 @@ def world_truth(ev):
                        "tilt": [s["rotation_godot_rad"][0], s["rotation_godot_rad"][2]]})
     return {"t": ev["time_s"], "robot": [rx, ry, ev["robot_rotation_godot_rad"][1]],
             "opponent": [ox, oy, ev["opponent_rotation_godot_rad"][1]], "stones": stones,
-            "collision_stalled": ev.get("collision_stalled"), "events": ev.get("events", [])[-5:]}
+            "collision_stalled": ev.get("collision_stalled"), "collision_ticks": ev.get("collision_ticks"),
+            "events": ev.get("events", [])[-5:]}
 
 
 # ---------------------------------------------------------------------------- metrics

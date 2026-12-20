@@ -1,0 +1,13 @@
+diff --git a/tests/run_godot_regressions.py b/tests/run_godot_regressions.py
+index 8b86430..9a8d77d 100644
+--- a/tests/run_godot_regressions.py
++++ b/tests/run_godot_regressions.py
+@@ -5,7 +5,7 @@ import tempfile
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_border', 'gripper_collision',
++LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_stack', 'gripper_border', 'gripper_collision',
+                   'gripper_geometry', 'match_controls', 'match_zone', 'mecanum', 'opponent_collision'}
+ GRAPHICAL = {'camera_effects_render', 'camera_scene_motion', 'lossless_camera_smoke'}
+ FIXTURES = {'lossless_camera_smoke': 'lossless-cameras.json', 'dual_camera_geometry': 'dual-dynamics.json', 'dual_dynamics_config': 'dual-dynamics.json', 'dual_lidar_config': 'dual-lidar.json', 'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',

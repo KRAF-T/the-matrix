@@ -1,0 +1,14 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+OpenGL API 4.1 Metal - 91.7 - Compatibility - Using Device: Apple - Apple M3 Pro
+
+Flux Eurobot : 127.0.0.1:29765 (640x360, 30 Hz simulés)
+Flux Eurobot : 127.0.0.1:29768 (640x360, 30 Hz simulés)
+{"event": "lifecycle", "end_reason": "", "error": "", "lifecycle": "waiting", "observation_error": "", "ok": true, "ready": [false, false], "recording_state": "inactive", "session_id": "1797759488.11611-541175", "time": 0.0}
+{"event": "lifecycle", "end_reason": "", "error": "", "lifecycle": "running", "observation_error": "", "ok": true, "ready": [true, true], "recording_state": "inactive", "session_id": "1797759488.11611-541175", "time": 0.05}
+{"event": "lifecycle", "end_reason": "duration_elapsed", "error": "", "lifecycle": "ended", "observation_error": "", "ok": true, "ready": [true, true], "recording_state": "inactive", "session_id": "1797759488.11611-541175", "time": 100.0}
+{"event": "score", "yellow": 5, "blue": 5, "partial": true, "detail": {"yellow": {"stones_in_zones": 0, "walls": 0, "arrival": 5, "zones": {}, "total": 5, "t": 100.0}, "blue": {"stones_in_zones": 0, "walls": 0, "arrival": 5, "zones": {}, "total": 5, "t": 100.0}}}
+
+--- stderr ---
+2026-12-20 10:38:08,745 INFO team blue marker 1 sensors {'cameras': ('central', 'lateral', 'robot'), 'lidar': True, 'imu': True, 'wheel_encoders': True}
+2026-12-20 10:38:08,747 INFO team yellow marker 6 sensors {'cameras': ('central', 'lateral', 'robot'), 'lidar': True, 'imu': True, 'wheel_encoders': True}
+2026-12-20 10:39:49,270 INFO finished: state SAFE_STOP result {'grasp_success': False, 'release_done': False, 'returned': False, 'failure': {'t': 27.7249999999991, 'state': 'TARGET_SELECTION', 'kind': 'localization', 'detail': 'held 3.0s: sigma_xy=0.111 sigma_yaw=0.006'}, 'first_failure': {'t': 11.3666666666667, 'state': 'ALIGNMENT', 'kind': 'perception', 'detail': 'stone not visible during alignment'}, 'transitions': 7, 'obstacle_holds': 0, 'sensor_holds': 0, 'localization_holds': 2, 'retries': {'alignment_measure': 6, 'observation': 3}, 'alignment': [], 'placement_estimate': None, 'placements': [], 'stones_placed': 0, 'skipped_cycles': 2, 'replans': 0, 'jobs': 5, 'stacks_placed': 0, 'stack_levels_seen': [3]}

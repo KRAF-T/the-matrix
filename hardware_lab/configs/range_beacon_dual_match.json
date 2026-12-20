@@ -1,0 +1,13 @@
+{
+  "extends": "range_beacon_match.json",
+  "description": "Range handoff with central and lateral beacon cameras.",
+  "controller": {
+    "beacon_cameras": [
+      "central",
+      "lateral"
+    ]
+  },
+  "simulator": {
+    "base_sensor_config": "hardware_lab/configs/range_beacon_dual_sensors.json"
+  }
+}

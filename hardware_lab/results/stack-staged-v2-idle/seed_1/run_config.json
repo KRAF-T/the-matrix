@@ -1,0 +1,50 @@
+{
+  "description": "Stack transfer with heading staging and no redundant final turn.",
+  "simulator": {
+    "base_sensor_config": "examples/configs/nominal.json",
+    "overrides": {},
+    "extra_args": [
+      "--experimental-stack-gripper"
+    ]
+  },
+  "strategy": {
+    "return_time_s": 90.0,
+    "final_stop_time_s": 98.0,
+    "align_lateral_tol_m": 0.0025,
+    "max_grasp_attempts": 3,
+    "align_distance_tol_m": 0.02,
+    "backoff_distance_m": 0.4,
+    "observe_window_s": 0.4,
+    "timeouts": {
+      "INIT": 3.0,
+      "DEPARTURE": 12.0,
+      "TARGET_SELECTION": 25.0,
+      "APPROACH": 12.0,
+      "ALIGNMENT": 18.0,
+      "GRASP": 4.0,
+      "LIFT": 5.0,
+      "TRANSPORT": 15.0,
+      "RELEASE": 10.0,
+      "RETURN": 25.0
+    }
+  },
+  "estimator": {},
+  "lidar": {},
+  "controller": {},
+  "faults": null,
+  "record_sensors": null,
+  "strategy_class": "stack_staged_v2_experimental",
+  "plan": {
+    "release_backoff_m": 0.2,
+    "cycles": [
+      {
+        "quarry": "q_-0.465_back",
+        "zone": "wall_diag_back",
+        "stones": 1
+      }
+    ],
+    "carry_speed_m_s": 0.1,
+    "carry_turn_rad_s": 0.4
+  },
+  "seed": 1
+}

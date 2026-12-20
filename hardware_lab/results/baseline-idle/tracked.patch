@@ -1,0 +1,26 @@
+diff --git a/docs/robot-design-exploration-001/01-etat-de-reference.md b/docs/robot-design-exploration-001/01-etat-de-reference.md
+index 0cbed22..3949ed6 100644
+--- a/docs/robot-design-exploration-001/01-etat-de-reference.md
++++ b/docs/robot-design-exploration-001/01-etat-de-reference.md
+@@ -117,7 +117,7 @@ Les pertes de m1 jaune sont probablement corrigées par `363d159`, mais ce n'est
+ | Sélection de cible (trajet + observation) | 5,3 | — | |
+ | Approche | 15,2 | 5,1 | très régulier |
+ | **Alignement** | **24,7** (18,3–37,6) | **8,2** | poste le plus long et le plus variable : tolérance latérale de 2,5 mm |
+-| Prise (dont reprises) | 2,9 (0,3–6,3) | 1,0 | 4 reprises sur 31 prises |
++| Prise (dont reprises) | 2,9 (0,3–6,3) | 1,0 | 4 échecs sur 33 tentatives de prise |
+ | Levage | 3,4 | 1,1 | |
+ | **Transport** | **19,1** | **6,4** | pour 0,19 m de distance : recul de 0,40 m, rotation de 135° en un point dégagé, approche de dépose |
+ | Dépose | 12,4 | 4,1 | dont attente fixe de 1,3 s à l'ouverture et descente |
+diff --git a/match_sdk/__init__.py b/match_sdk/__init__.py
+index c790932..b8e4915 100644
+--- a/match_sdk/__init__.py
++++ b/match_sdk/__init__.py
+@@ -1,6 +1,7 @@
+ """Experimental controller API for the dual-robot simulator."""
+ from .client import MatchRobot, MatchStatus, GripperState, MATCH_DURATION_S
+ from .sensors import SensorCache
++from .lab import LabRobot, RangeSample, DepthFrame, ContactSample
+ from .frames import team_to_world, world_to_team, team_yaw_to_world, world_yaw_to_team
+ 
+-__all__ = ['MatchRobot', 'MatchStatus', 'MATCH_DURATION_S', 'SensorCache', 'GripperState', 'team_to_world', 'world_to_team', 'team_yaw_to_world', 'world_yaw_to_team']
++__all__ = ['LabRobot', 'RangeSample', 'DepthFrame', 'ContactSample', 'MatchRobot', 'MatchStatus', 'MATCH_DURATION_S', 'SensorCache', 'GripperState', 'team_to_world', 'world_to_team', 'team_yaw_to_world', 'world_yaw_to_team']

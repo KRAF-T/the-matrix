@@ -1,0 +1,7 @@
+{
+  "extends": "../../autonomy/configs/stack_fast.json",
+  "description": "Experimental coarse TF-Luna gate outside its blind zone; vision and odometry perform the final approach.",
+  "strategy_class": "v2_tfluna_stack",
+  "strategy": {"range_final_mode": "tf_luna_coarse"},
+  "simulator": {"base_sensor_config": "hardware_lab/configs/v2_tf_luna_tof_ideal.json", "extra_args": ["--experimental-range-sensors"]}
+}

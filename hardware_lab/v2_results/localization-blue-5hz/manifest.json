@@ -1,0 +1,33 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "tracked_patch_sha256": "327d2592d4ebe8a58fda4a48ca16298bb687920dcae601b14f9c1ceb3318df77",
+  "source_sha256": {
+    "hardware_lab/v2_record_series.py": "6c2bff42205157c22da1bf3c89e22a6fed901da1438c8c1b635a18643d2bb782",
+    "hardware_lab/v2_record_program.py": "f78909b46e785d53826fff07b37fff24bc802935474a26622f8600e997958b49",
+    "hardware_lab/v2_replay_localization.py": "29ee65debb296e4775d91d94c24350b4b4951f4d7e5555216ed498bbbf4f6eb8",
+    "hardware_lab/v2_onboard_landmarks.py": "d097e983cc7cf606d56745740fc6841eb7522dd27e16111053287d5658c5dc29",
+    "hardware_lab/v2_pose_metrics.py": "314d79085008d570a496f327f20741f71dc60a2a891e07d0d96fffbe19f8ef2a",
+    "hardware_lab/v2_baseline.py": "55cc9b82a581e2b25332178a96520d2e2e073cfd0e3d2da6d43e02504340d27f",
+    "arena.gd": "ff787d10b2fe3a97b67db462b5a036cafb2bc33285831977374c6a69bab2f65e",
+    "supervisor_bridge.gd": "6c45ae0632fd80fe6e7d94ad6410ccc4d4fdee7ee92ec01942afb9f377231b0a",
+    "match_supervisor.py": "55f4bf32ec2fbbb9a3cd50f1eb63e4242f8fd46270b05ddf1ec8a6b2d6c93aad",
+    "autonomy/controller.py": "72c3440a929b0d830168702dc009ce9de8fdf78a048b2e8ce0264e7e0c768878",
+    "autonomy/stack_match.py": "92be6ee0e72dd1dadaee0cbb21cf05c5295b32424ef843aa7dcb0599a85f3834",
+    "autonomy/estimator.py": "0601359d66c79049d97b2d3397187596f14965ffd91be58f1fc3144b793a39b5",
+    "autonomy/vision.py": "10abf69d3e45c4ff13dc80534897fdc93166703c41105d43635bb6cbde6eb5f2",
+    "autonomy/configs/stack_fast.json": "5e08c93346e4135f511ceb7311b957ce76197bd4a40ec1cbfe829d85042aef09",
+    "examples/configs/stack-fast-mirror-nominal.json": "54b58553df6b8417d6c417fa8032dc163d420bdde87d20c8280227d1f4a005fb",
+    "examples/configs/revd.json": "c2121136bd7e1c191a14be77b1fea65cde471a554b2541c5ae165a13bc76177c",
+    "dynamics_profiles.json": "af2c2258e6f6904f862e573ed22bdd73c4d51b022695eabf19cd4e9adfb1a82d"
+  },
+  "seeds": [
+    6
+  ],
+  "profiles": [
+    "nominal",
+    "stress"
+  ],
+  "camera": "central 4624x3472 at 5 Hz, same for both teams",
+  "recorded_team": "blue",
+  "limits": "non-lossless controller-side recording; validate sessions and sequence gaps, offline fixed-trajectory ablation is not closed-loop performance"
+}

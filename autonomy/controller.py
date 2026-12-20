@@ -74,6 +74,10 @@ class AutonomousController:
         self.gripper = GripperSequencer(robot)
         strategy_config = strategy_config or StrategyConfig()
         self.strategy = strategy_factory(strategy_config, log) if strategy_factory else MatchStrategy(strategy_config, log)
+        self.hardware_descriptors = configuration.get('experimental_hardware_sensors', [])
+        self.range_mode = strategy_config.range_final_mode
+        self.range_enabled = strategy_config.range_final_mode != 'off'
+        self.next_hardware_poll = 0.0
         self.observations: collections.deque = collections.deque()
         self.robot_camera_time = None
         self.camera_obstructed = False
@@ -243,9 +247,22 @@ class AutonomousController:
                 if previous_match_time is not None:
                     self.loop_stats.add("loop_sim_ms", 1000.0 * (self.match_time - previous_match_time))
                 previous_match_time = self.match_time
+                hardware_samples = []
+                polling_phase = (self.range_mode == 'tof' and self.strategy.state == 'ALIGNMENT'
+                                 and self.strategy.substep == 2) or (self.range_mode == 'tf_luna_coarse'
+                                                                     and self.strategy.state == 'APPROACH')
+                if self.range_enabled and polling_phase and self.match_time >= self.next_hardware_poll:
+                    self.next_hardware_poll = self.match_time + 0.09
+                    if self.hardware_descriptors:
+                        try:
+                            hardware_samples = self.robot.experimental_hardware_samples()
+                            for sample in hardware_samples:
+                                self.log('hardware_sample', t=self.match_time, sample=sample)
+                        except (RuntimeError, ValueError, KeyError) as exc:
+                            self.log('hardware_sensor_error', t=self.match_time, error=str(exc))
                 ctx = Context(self.match_time, snap, self.estimator, list(self.observations), self.robot_camera_time,
                               self.estimator.last_encoder_time, self.estimator.last_imu_time, self.lidar, self.gripper,
-                              self.beacon_fix_time, self.camera_obstructed)
+                              self.beacon_fix_time, self.camera_obstructed, hardware_samples, self.hardware_descriptors)
                 previous_state = self.strategy.state
                 command = self._timed("strategy", self.strategy.step, ctx)
                 if previous_state == "INIT" and self.strategy.state != "INIT":

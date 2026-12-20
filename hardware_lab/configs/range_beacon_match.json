@@ -1,0 +1,12 @@
+{
+  "extends": "range_stack_match.json",
+  "description": "Range final approach with central-camera localization fixes.",
+  "controller": {
+    "beacon_cameras": [
+      "central"
+    ]
+  },
+  "simulator": {
+    "base_sensor_config": "hardware_lab/configs/range_beacon_sensors.json"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "tracked_patch_sha256": "120f6ee8ece2b4500f9d4141ed623c88a357d77add17a4f59c11f021aab3a807",
+  "sha256": {
+    "hardware_lab/v2_baseline.py": "55cc9b82a581e2b25332178a96520d2e2e073cfd0e3d2da6d43e02504340d27f",
+    "arena.gd": "56cd891890ef7e4540dc0635437dcf73215d49b9a811afd86febcaa6efcacd39",
+    "gripper.gd": "315da9af09db526952caa74dae3cf5c7324c7c3d5df2b5929d03b72ab827a005",
+    "revd_drivetrain.gd": "55efac6bdd44ce35e9a993362388a8431f7c4977e9a45c3a72c130aaa94a85a1",
+    "dynamics_profiles.json": "af2c2258e6f6904f862e573ed22bdd73c4d51b022695eabf19cd4e9adfb1a82d",
+    "autonomy/stack_match.py": "92be6ee0e72dd1dadaee0cbb21cf05c5295b32424ef843aa7dcb0599a85f3834",
+    "autonomy/configs/stack_fast.json": "5e08c93346e4135f511ceb7311b957ce76197bd4a40ec1cbfe829d85042aef09",
+    "autonomy/control.py": "77fd95348e273848c494669ec995f7c7e75b2a614c9fd6552a72df0208f37153",
+    "autonomy/controller.py": "f68f139cb14aaf959da6f26b7c0e6188de3ca5f4976156a245b7821edbfe9a47",
+    "match_supervisor.py": "ae68a4971c2012b5cc3ffbd0521f88c4dc7a30e2f0c87ff32498fdd477440ca6",
+    "validation/control_loop_matches.py": "1925e1b6005ac565d5986ca061b1a507325052d5ae36f350a38fba0c8347f6fd",
+    "examples/configs/stack-fast-mirror-nominal.json": "54b58553df6b8417d6c417fa8032dc163d420bdde87d20c8280227d1f4a005fb",
+    "examples/configs/revd.json": "c2121136bd7e1c191a14be77b1fea65cde471a554b2541c5ae165a13bc76177c"
+  },
+  "seeds": [
+    6,
+    7,
+    8
+  ],
+  "profiles": [
+    "nominal",
+    "stress",
+    "revd"
+  ],
+  "assignment": "identical stack_fast controllers in yellow and blue, both active",
+  "notes": "scores partial; stress/Revd do not inherit nominal wheel-speed override; all physical parameters provisional"
+}

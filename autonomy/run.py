@@ -51,9 +51,11 @@ def build_sim_config(run_cfg, seed):
     return cfg
 
 
-def wait_port(port, timeout=60.0):
+def wait_port(port, timeout=60.0, process=None):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if process is not None and process.poll() is not None:
+            raise RuntimeError(f"simulator exited before opening port {port} (exit {process.returncode})")
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.5):
                 return True
@@ -63,6 +65,12 @@ def wait_port(port, timeout=60.0):
 
 
 def launch_godot(sim_config_path, command_port, stream_port, log_path, evaluation=True, headless=False, extra=(), engine_args=()):
+    # Do not mistake an unrelated listener for the simulator we are about to launch.
+    try:
+        with socket.create_connection(("127.0.0.1", command_port), timeout=0.3):
+            raise RuntimeError(f"command port {command_port} is already in use")
+    except OSError:
+        pass
     godot = shutil.which("godot") or "godot"
     args = [godot] + (["--headless"] if headless else []) + list(engine_args) + ["--path", str(REPO), "--", "--sensor-foundations", "--clean",
             f"--sensor-config={sim_config_path}", f"--command-port={command_port}", f"--stream-port={stream_port}"]
@@ -72,7 +80,7 @@ def launch_godot(sim_config_path, command_port, stream_port, log_path, evaluatio
     log = open(log_path, "w")
     proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     # Probe the command port (a short connection before the match is harmless).
-    if not wait_port(command_port):
+    if not wait_port(command_port, process=proc):
         proc.kill()
         raise RuntimeError(f"simulator did not open port {command_port}; see {log_path}")
     time.sleep(0.5)

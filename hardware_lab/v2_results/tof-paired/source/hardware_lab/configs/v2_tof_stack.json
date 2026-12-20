@@ -1,0 +1,7 @@
+{
+  "extends": "../../autonomy/configs/stack_fast.json",
+  "description": "Experimental stabilized whole-stack strategy with an opt-in final multizone range handoff.",
+  "strategy_class": "v2_range_stack",
+  "strategy": {"range_final_mode": "tof"},
+  "simulator": {"base_sensor_config": "hardware_lab/configs/v2_tf_luna_tof_ideal.json", "extra_args": ["--experimental-range-sensors"]}
+}

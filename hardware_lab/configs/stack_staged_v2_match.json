@@ -1,0 +1,5 @@
+{
+  "extends": "stack_staged_match.json",
+  "description": "Stack transfer with heading staging and no redundant final turn.",
+  "strategy_class": "stack_staged_v2_experimental"
+}

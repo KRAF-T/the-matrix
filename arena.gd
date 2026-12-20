@@ -160,7 +160,11 @@ var camera_evaluation_enabled := false
 var camera_truth_queue: Array[Dictionary] = []
 var camera_truth_drops := 0
 var evaluation_markers: Array[Dictionary] = []
+var experimental_hardware = null
+var other_experimental_hardware = null
 var evaluation_events: Array[Dictionary] = []
+# Evaluation-only counts of motion-query collision ticks, not distinct contacts.
+var evaluation_collision_ticks := {"yellow": {"stone": 0, "other": 0}, "blue": {"stone": 0, "other": 0}}
 var evaluation_robot_velocity := Vector3.ZERO
 var evaluation_opponent_velocity := Vector3.ZERO
 var evaluation_robot_yaw_rate := 0.0
@@ -623,14 +627,21 @@ func _ready() -> void:
 	build_stones()
 	build_robot()
 	if physics_mode:
-		gripper = Gripper.new()
+		gripper = configured_gripper("yellow")
 		robot.add_child(gripper)
 		gripper.setup(robot as CharacterBody3D, stones, gripper_config)
 	build_other_robot()
+	if sensor_mode and "--experimental-range-sensors" in OS.get_cmdline_user_args():
+		var experimental_config: Dictionary = sensor_configuration.simulation.get("experimental_hardware", {})
+		var yellow_config: Dictionary = experimental_config.get("yellow", {})
+		var blue_config: Dictionary = experimental_config.get("blue", {})
+		experimental_hardware = preload("res://hardware_lab/match_sensors.gd").new("yellow", robot as CharacterBody3D, 1, yellow_config)
+		if dual_robot:
+			other_experimental_hardware = preload("res://hardware_lab/match_sensors.gd").new("blue", other_robot as CharacterBody3D, 100004, blue_config)
 	if dual_robot and match_mode:
 		other_robot.position = Vector3(1.16, 0, 0)
 		other_robot.rotation.y = -PI / 2.0
-		other_gripper = Gripper.new()
+		other_gripper = configured_gripper("blue")
 		other_robot.add_child(other_gripper)
 		other_gripper.setup(other_robot as CharacterBody3D, stones, gripper_config)
 		if sensor_mode:
@@ -1236,7 +1247,8 @@ func evaluation_state() -> Dictionary:
 		"opponent_position_godot_m": [other_robot.global_position.x, other_robot.global_position.y, other_robot.global_position.z],
 		"opponent_rotation_godot_rad": [other_robot.global_rotation.x, other_robot.global_rotation.y, other_robot.global_rotation.z],
 		"opponent_velocity_godot_mps": [evaluation_opponent_velocity.x, evaluation_opponent_velocity.y, evaluation_opponent_velocity.z],
-		"stones": stone_states, "events": evaluation_events.duplicate(true)}
+		"stones": stone_states, "events": evaluation_events.duplicate(true),
+		"collision_ticks": evaluation_collision_ticks.duplicate(true)}
 
 
 func sensor_calibrations(second := false) -> Dictionary:
@@ -2014,6 +2026,10 @@ func physics_step(delta: float) -> void:
 		other_gripper.advance(delta)
 	else:
 		update_other_robot(simulation_time)
+	if experimental_hardware != null:
+		experimental_hardware.advance(get_world_3d().direct_space_state, simulation_time)
+		if other_experimental_hardware != null:
+			other_experimental_hardware.advance(get_world_3d().direct_space_state, simulation_time)
 	if observe_dual and simulation_time >= next_feedback_time:
 		observe_feedback()
 		next_feedback_time = simulation_time + 0.1
@@ -2267,6 +2283,10 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 			actuator.status = "déplacement bloqué"
 	var collision := body.move_and_collide(motion, true)
 	if collision:
+		if evaluation_enabled:
+			var owner := "yellow" if body == robot else "blue"
+			var kind := "stone" if collision.get_collider() is RigidBody3D else "other"
+			evaluation_collision_ticks[owner][kind] += 1
 		var travel := collision.get_travel()
 		travel.y = 0.0
 		body.position += travel.limit_length(motion.length())
@@ -2505,3 +2525,13 @@ func update_vibrations() -> void:
 			0.0,
 			0.45 * amplitude * sin(TAU * 9.0 * elapsed)
 		)
+
+
+# Experimental designs remain opt-in for both team instances.
+func configured_gripper(team: String) -> Gripper:
+	var args := OS.get_cmdline_user_args()
+	if "--experimental-guided-gripper" in args or ("--experimental-guided-gripper=" + team) in args:
+		return preload("res://hardware_lab/guided_gripper.gd").new()
+	if "--experimental-stack-gripper" in args or ("--experimental-stack-gripper=" + team) in args:
+		return preload("res://hardware_lab/stack_gripper.gd").new()
+	return Gripper.new()
