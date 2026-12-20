@@ -359,7 +359,10 @@ func handle_line(line: String) -> void:
 		# Do not disclose the other team's experimental sensor overrides.
 		response.configuration.simulation.erase("experimental_hardware")
 		var hardware_bank = arena.other_experimental_hardware if second_robot else arena.experimental_hardware
-		response.configuration["experimental_hardware_sensors"] = hardware_bank.configuration() if hardware_bank != null else []
+		# Only when the opt-in bank is active: the standard configuration must stay identical to --sensor-config
+		# (recording sessions compare it byte for byte).
+		if hardware_bank != null:
+			response.configuration["experimental_hardware_sensors"] = hardware_bank.configuration()
 		if second_robot:
 			response.configuration.simulation["encoders_enabled"] = arena.other_encoder_enabled
 			response.configuration.simulation["encoder_hz"] = arena.other_encoder_hz
