@@ -63,6 +63,9 @@ var shared_target: Node
 var beacon_targets: Dictionary = {}
 ## Camera ids captured and rendered for the beacons but withheld from this (robot) stream.
 var withheld_camera_ids: Array = []
+## Team station (PAMI integration): fixed-camera frames of each capture are copied to this stream.
+var station_target: Node
+var station_camera_ids: Array = []
 var shared_pending := PackedByteArray()
 var shared_overwrites := 0
 var prefer_shared := false
@@ -511,6 +514,16 @@ func collect_versioned_frame_body() -> void:
 	if observation_camera_callback.is_valid():
 		for i in range(descriptors.size()):
 			observation_camera_callback.call(descriptors[i], payloads[i])
+	# The team station sees every fixed camera of the team, including those withheld from the robot below.
+	if station_target != null:
+		var station_descriptors: Array[Dictionary] = []
+		var station_payloads: Array[PackedByteArray] = []
+		for i in range(descriptors.size()):
+			if descriptors[i].sensor_id in station_camera_ids:
+				station_descriptors.append(descriptors[i])
+				station_payloads.append(payloads[i])
+		if not station_descriptors.is_empty():
+			station_target.accept_station_frame(station_descriptors, station_payloads)
 	if not beacon_targets.is_empty():
 		var kept_descriptors: Array[Dictionary] = []
 		var kept_payloads: Array[PackedByteArray] = []
@@ -585,6 +598,34 @@ func accept_shared_camera(descriptor: Dictionary, jpeg: PackedByteArray) -> void
 		shared_overwrites += 1
 	shared_pending = packet.data_array
 	shared_meta = [{"id": item.sensor_id, "sequence": item.sequence, "time": item.acquisition_time_s}]
+
+
+func accept_station_frame(source_descriptors: Array[Dictionary], jpegs: Array[PackedByteArray]) -> void:
+	# Latest-frame slot, like the shared camera: a slow station loses frames (counted in shared_overwrites).
+	var items := []
+	for descriptor in source_descriptors:
+		var item: Dictionary = descriptor.duplicate(true)
+		item["session_id"] = session_id
+		item.erase("match_session_id")
+		item.erase("owner_id")
+		items.append(item)
+	var first: Dictionary = items[0]
+	var envelope := {"schema_version": 1, "session_id": session_id, "sequence": first.sequence,
+		"acquisition_time_s": first.acquisition_time_s, "acquisition_monotonic_us": first.acquisition_monotonic_us,
+		"cameras": items, "lidar": {"time_s": 0.0, "monotonic_us": 0, "distances": []}}
+	var bytes := JSON.stringify(envelope).to_utf8_buffer()
+	var packet := StreamPeerBuffer.new()
+	packet.put_data("EVT5".to_ascii_buffer())
+	packet.put_u32(bytes.size())
+	packet.put_data(bytes)
+	for jpeg in jpegs:
+		packet.put_data(jpeg)
+	if not shared_pending.is_empty():
+		shared_overwrites += 1
+	shared_pending = packet.data_array
+	shared_meta = []
+	for item in items:
+		shared_meta.append({"id": item.sensor_id, "sequence": item.sequence, "time": item.acquisition_time_s})
 
 
 func send_pending() -> void:

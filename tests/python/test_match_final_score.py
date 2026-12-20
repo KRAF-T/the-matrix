@@ -42,7 +42,9 @@ class OptionsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             match_supervisor.run({**self.base, "headless": False, "dashboard": True, "hold_after_match": "yes"})
         with self.assertRaises(ValueError):
-            match_supervisor.run({**self.base, "mode": "idle", "final_score": True})
+            match_supervisor.run({**self.base, "mode": "scripted", "final_score": True})
+        with self.assertRaises(ValueError):          # PAMI programs need simulation.pami in the sensor config
+            match_supervisor.run({**self.base, "pamis": {"pami_1": ["true"]}})
 
 
 if __name__ == "__main__":

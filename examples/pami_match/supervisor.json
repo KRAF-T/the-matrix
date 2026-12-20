@@ -1,0 +1,15 @@
+{
+  "mode": "idle",
+  "yellow": ["python3", "-m", "examples.pami_match.idle_robot"],
+  "sensor_config": "examples/configs/pami-yellow.json",
+  "pamis": {
+    "pami_1": [".venv/bin/python", "-m", "pami.main", "--log", "runs/pami/pami_1.jsonl"],
+    "pami_2": [".venv/bin/python", "-m", "pami.main", "--log", "runs/pami/pami_2.jsonl"]
+  },
+  "station": [".venv/bin/python", "-m", "team_station.main", "--log", "runs/pami/station.jsonl"],
+  "headless": false,
+  "dashboard": true,
+  "final_score": true,
+  "startup_timeout_wall_s": 60,
+  "match_timeout_wall_s": 300
+}

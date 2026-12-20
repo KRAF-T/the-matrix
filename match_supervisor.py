@@ -70,9 +70,40 @@ def compute_final_score(final_state):
     This runs in the supervisor only: no controller ever receives the final state.
     """
     from autonomy.evaluation import world_truth
-    from autonomy.scoring import score_both
+    from autonomy.scoring import score_both, score_pamis
     detail = score_both(world_truth(final_state))
+    pamis = final_state.get('pamis', [])
+    if pamis:
+        for team in ('yellow', 'blue'):
+            detail[team]['pami'] = score_pamis(pamis, team)
+            detail[team]['total'] += detail[team]['pami']['points']
     return {'yellow': detail['yellow']['total'], 'blue': detail['blue']['total'], 'partial': True}, detail
+
+
+def _pami_programs(config, sensor_config):
+    """PAMI and team-station processes (docs/pami-integration.md).  Ports come from simulation.pami."""
+    pamis, station = config.get('pamis', {}), config.get('station')
+    if not pamis and station is None:
+        return []
+    if not isinstance(pamis, dict) or not sensor_config:
+        raise ValueError('pamis must map PAMI ids to commands and requires sensor_config with simulation.pami')
+    with open(ROOT / sensor_config if not os.path.isabs(sensor_config) else sensor_config, encoding='utf-8') as f:
+        settings = json.load(f)['simulation'].get('pami', {})
+    if not settings.get('enabled'):
+        raise ValueError('pamis/station require simulation.pami.enabled in the sensor configuration')
+    ids = [unit['id'] for unit in settings['units']]
+    base = int(settings.get('base_port', 8780))
+    out = []
+    for pami_id, command in pamis.items():
+        if pami_id not in ids:
+            raise ValueError(f'unknown PAMI id {pami_id}')
+        out.append((pami_id, _command(command), {'MATRIX_PAMI_ID': pami_id,
+                                                 'MATRIX_PAMI_PORT': str(base + ids.index(pami_id))}))
+    if station is not None:
+        out.append(('station', _command(station), {
+            'MATRIX_STATION_PORT': str(int(settings.get('station_command_port', 8790))),
+            'MATRIX_STATION_CAMERA_PORT': str(int(settings.get('station_camera_port', 8791)))}))
+    return out
 
 
 def run(config):
@@ -107,11 +138,12 @@ def run(config):
     if not isinstance(hold_after_match, bool) or (hold_after_match and not (config.get('dashboard', False) and mode == 'dual')):
         raise ValueError('hold_after_match must be a boolean and requires a dual-mode dashboard')
     final_score = config.get('final_score', bool(config.get('dashboard', False)) and mode == 'dual')
-    if not isinstance(final_score, bool) or (final_score and mode != 'dual'):
-        raise ValueError('final_score must be a boolean and requires dual mode')
+    if not isinstance(final_score, bool) or (final_score and mode not in ('dual', 'idle')):
+        raise ValueError('final_score must be a boolean and requires dual or idle mode')
     sensor_config = config.get('sensor_config')
     if sensor_config is not None and (not isinstance(sensor_config, str) or not sensor_config):
         raise ValueError('invalid sensor configuration path')
+    pami_programs = _pami_programs(config, sensor_config)
     nonce = secrets.token_hex(16)
     use_auth = config.get('controller_auth', True)
     if not isinstance(use_auth, bool):
@@ -265,6 +297,13 @@ def run(config):
                        MATRIX_CAMERA_PORT=str(camera_port + (3 if team == 'blue' else 0)))
             controllers[team] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
             processes.append(controllers[team])
+        for name, command, extra_env in pami_programs:
+            env = os.environ.copy()
+            for key in ('MATRIX_YELLOW_TOKEN', 'MATRIX_BLUE_TOKEN', 'MATRIX_ROBOT_TOKEN'):
+                env.pop(key, None)
+            env.update(extra_env)
+            controllers[name] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
+            processes.append(controllers[name])
         started_at = None
         last_state = None
         next_truth_wall = 0.0
