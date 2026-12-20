@@ -82,7 +82,7 @@ def aggregate(rows, keys):
 def table(agg, keys, title):
     lines = [f"### {title}", "", "| " + " | ".join(keys) + " | converged | mean time (s) | reversals/run | max overshoot (mm) |",
              "|" + "---|" * (len(keys) + 4)]
-    for a in sorted(agg, key=lambda a: tuple(str(a[k]) for k in keys)):
+    for a in sorted(agg, key=lambda a: tuple((0, a[k], "") if isinstance(a[k], (int, float)) else (1, 0, str(a[k])) for k in keys)):
         t = "—" if a["mean_time_s"] is None else f"{a['mean_time_s']:.2f}"
         lines.append("| " + " | ".join(str(a[k]) for k in keys) +
                      f" | {100 * a['converged']:.0f} % | {t} | {a['reversals']:.1f} | {a['max_overshoot_mm']:.0f} |")

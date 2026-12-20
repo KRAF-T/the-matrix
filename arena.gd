@@ -219,8 +219,8 @@ const ENCODER_QUEUE_LIMIT := 512
 ##   that leaves out the main window (3D view and dashboard).
 ## * dashboard_hz: the main window is drawn at this rate (0: every frame, the Godot default). Between two window
 ##   frames the main loop runs physics, bridges and camera delivery without waiting for a render.
-var bridge_physics_poll := false
-var isolate_camera_draws := false
+var bridge_physics_poll := true
+var isolate_camera_draws := true
 var dashboard_hz := 0.0
 var physics_tick := 0
 var camera_draw_requested := false
@@ -1942,18 +1942,19 @@ func _physics_process(delta: float) -> void:
 func physics_step(delta: float) -> void:
 	if paused or (stream != null and not match_mode):
 		return
+	physics_tick += 1
+	# Motion commands received since the previous tick take effect now, for both robots before either moves
+	# (discarded while the match is not running).
+	if match_bridge != null:
+		match_bridge.apply_motion()
+	if other_bridge != null:
+		other_bridge.apply_motion()
 	if match_mode:
 		if not match_started or match_ended:
 			return
 		if simulation_time >= 100.0:
 			finish_match("duration_elapsed")
 			return
-	physics_tick += 1
-	# Motion commands received since the previous tick take effect now, for both robots before either moves.
-	if match_bridge != null:
-		match_bridge.apply_motion()
-	if other_bridge != null:
-		other_bridge.apply_motion()
 	var previous_robot_position := robot.global_position
 	var previous_opponent_position := other_robot.global_position
 	var previous_yaw := robot.global_rotation.y

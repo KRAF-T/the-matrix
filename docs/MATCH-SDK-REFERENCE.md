@@ -77,6 +77,15 @@ All actuator calls return the updated `MatchStatus`. They raise `ValueError` for
 | `check()` | re-raises the error that ended the feed (connection lost, session change) |
 | `error` | that exception, if any |
 
+### Diagnostics
+
+| Call | Notes |
+|---|---|
+| `transport_timing() -> dict` | wall-clock statistics of the command link since connection, per request kind: `rtt.<action>` (send → reply) and `lock_wait.<action>` (time spent waiting for the connection shared with the sensor poller), each `{n, mean, p50, p95, p99, max}` in milliseconds. Read-only, for logging; it never changes behaviour |
+
+The command socket sets `TCP_NODELAY` (set `MATRIX_TCP_NODELAY=0` to reproduce the old behaviour when measuring).
+See [control-loop-stability.md](control-loop-stability.md).
+
 ## Measurement contracts (`sensor_foundations.contracts`)
 
 Every sample has `metadata: Metadata(sensor_id, sequence, acquisition_time_s, frame_id, valid, session_id,

@@ -161,3 +161,12 @@ Un match par ligne, sauf mention contraire. Les scores varient beaucoup d'un mat
   * répondre aux commandes du pont indépendamment des images affichées, par exemple en lisant le socket dans
     `_physics_process` (120 Hz) ou depuis un thread dédié ;
   * alléger le rendu du dashboard pendant les matchs.
+
+## Suite
+
+Les pistes côté simulateur ont été mises en œuvre et mesurées dans
+[control-loop-stability.md](control-loop-stability.md) : lecture du pont à chaque pas de physique avec file de
+commandes bornée, rendus caméra sans redessin de la fenêtre, fenêtre plafonnée à 30 Hz. Le contrôleur de pose
+est désormais robuste à la période et au retard. La boucle passe de 10–12 Hz à 44 Hz en miroir, sans réduire
+les vitesses ni couper de caméra. L'adaptation de la stratégie décrite plus haut (`rate_adaptation`) est
+désactivée par défaut.

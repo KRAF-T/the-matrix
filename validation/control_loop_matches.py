@@ -30,8 +30,11 @@ TEAMS = ("yellow", "blue")
 
 def supervisor_config(run_dir: Path, args) -> dict:
     def program(team):
-        return [sys.executable, "-m", "autonomy.program", "--config", args.strategy_config,
-                "--log", str(run_dir / f"{team}.jsonl"), "--metrics", str(run_dir / f"{team}.metrics.json")]
+        cmd = [sys.executable, "-m", "autonomy.program", "--config", args.strategy_config,
+               "--log", str(run_dir / f"{team}.jsonl")]
+        if not args.legacy_program:
+            cmd += ["--metrics", str(run_dir / f"{team}.metrics.json")]
+        return cmd
     return {
         "mode": "dual" if args.mode == "dual" else "idle",
         "yellow": program("yellow"),
@@ -42,7 +45,7 @@ def supervisor_config(run_dir: Path, args) -> dict:
         "godot_args": [f"--perf-log={run_dir / 'perf.jsonl'}", *args.godot_arg],
         "startup_timeout_wall_s": 90, "match_timeout_wall_s": 400,
         "sensor_config": args.sensor_config,
-        "final_score": True,
+        "final_score": args.mode == "dual",
     }
 
 
@@ -97,8 +100,9 @@ def run_once(run_dir: Path, args) -> dict:
     cfg = supervisor_config(run_dir, args)
     (run_dir / "supervisor.json").write_text(json.dumps(cfg, indent=1))
     started = time.monotonic()
-    proc = subprocess.run([sys.executable, str(ROOT / "match_supervisor.py"), str(run_dir / "supervisor.json")],
-                          cwd=ROOT, capture_output=True, text=True, timeout=600)
+    root = Path(args.root)
+    proc = subprocess.run([sys.executable, str(root / "match_supervisor.py"), str(run_dir / "supervisor.json")],
+                          cwd=root, capture_output=True, text=True, timeout=600)
     (run_dir / "supervisor.out").write_text(proc.stdout + "\n--- stderr ---\n" + proc.stderr)
     score = None
     for line in proc.stdout.splitlines():
@@ -119,11 +123,13 @@ def main(argv=None):
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--mode", choices=("dual", "idle"), default="dual")
     ap.add_argument("--out", default=str(ROOT / "runs" / "control-loop"))
-    ap.add_argument("--sensor-config", default="res://examples/configs/stack-fast-mirror-nominal.json")
+    ap.add_argument("--sensor-config", default=str(ROOT / "examples" / "configs" / "stack-fast-mirror-nominal.json"))
     ap.add_argument("--strategy-config", default="autonomy/configs/stack_fast.json")
     ap.add_argument("--engine-arg", action="append", default=[], help="Godot engine option, e.g. --disable-vsync")
     ap.add_argument("--godot-arg", action="append", default=[], help="extra simulator user argument")
     ap.add_argument("--port", type=int, default=9466)
+    ap.add_argument("--root", default=str(ROOT), help="checkout to run (e.g. an untouched worktree of the previous code)")
+    ap.add_argument("--legacy-program", action="store_true", help="the checkout's autonomy.program has no --metrics")
     args = ap.parse_args(argv)
     out = Path(args.out) / args.label
     out.mkdir(parents=True, exist_ok=True)

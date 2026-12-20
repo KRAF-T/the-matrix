@@ -1,7 +1,9 @@
 extends Node
 
 # Optional local lifecycle/diagnostic endpoint for a trusted launcher.
-const MAX_LINE := 1024
+# A request line, including show_result and its per-zone score detail (about 1 kB once a team has built several
+# walls); a longer line disconnects the launcher.
+const MAX_LINE := 16384
 const SEND_TIMEOUT_US := 30000000
 var server := TCPServer.new()
 var client: StreamPeerTCP

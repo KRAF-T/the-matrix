@@ -200,6 +200,22 @@ additional match time. The 1-second latency limit keeps pending acquisitions
 bounded. Larger or invalid latencies are rejected at startup.
 
 
+## Loop timing (`simulation.loop_timing`)
+
+```json
+{"simulation": {"loop_timing": {"bridge_physics_poll": true, "isolate_camera_draws": true, "dashboard_hz": 30}}}
+```
+
+| Key | Default | Effect |
+|---|---|---|
+| `bridge_physics_poll` | `true` | robot bridges also read their sockets in the physics step (not only once per rendered frame); motion commands go to a bounded queue (8, latest wins) applied at the next physics step |
+| `isolate_camera_draws` | `true` | camera captures render the camera viewports only (main window inactive during the forced draw), one shared draw per physics step for both teams |
+| `dashboard_hz` | `0` (= every frame) | caps the main-window (3D view + dashboard) redraw rate; vsync is then disabled so physics is not throttled by the display |
+
+Command-line overrides: `--bridge-physics-poll=0|1`, `--isolate-camera-draws=0|1`, `--dashboard-hz=N`; `--perf-log=<file>`
+writes per-second loop timings (frame, physics, draws, bridge service, command queue age). None of these change
+sensor rates, camera content or robot speeds. Measurements: [control-loop-stability.md](control-loop-stability.md).
+
 ## Sensor configuration keys (dual mode)
 
 The central camera is hidden unless `simulation.central_camera_owner` is `yellow`, `blue`, `both` or `per_team`

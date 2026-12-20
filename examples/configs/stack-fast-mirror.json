@@ -189,6 +189,11 @@
       "drivetrain": {
         "max_wheel_rad_s": 30.0
       }
+    },
+    "loop_timing": {
+      "bridge_physics_poll": true,
+      "isolate_camera_draws": true,
+      "dashboard_hz": 30
     }
   }
 }

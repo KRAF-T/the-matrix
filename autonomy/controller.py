@@ -285,13 +285,17 @@ class AutonomousController:
                 if time.monotonic() - wall0 > max_wall_s:
                     self.log("wall_timeout", t=self.match_time)
                     break
-                time.sleep(max(0.0, self.cfg.tick_s - dt))
+                self._tick_sleep(dt)
         finally:
             try:
                 self.robot.stop()
             except Exception:
                 pass
             self.pump.close()
+
+    def _tick_sleep(self, busy_s):
+        """Pace the loop to ``tick_s`` (benches override this to impose a rate or inject jitter)."""
+        time.sleep(max(0.0, self.cfg.tick_s - busy_s))
 
     def _transport_timing(self):
         try:
