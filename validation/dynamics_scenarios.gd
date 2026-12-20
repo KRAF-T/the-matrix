@@ -65,7 +65,8 @@ func run() -> void:
 					command = [Vector3(0, 0.4, 0), Vector3(0.4, 0, 0), Vector3(0, -0.4, 0), Vector3(-0.4, 0, 0)][phase]
 				"stationary": command = Vector3.ZERO
 				_: command = Vector3(0, 0.65, 0)
-			if scenario == "recovery" and step == 90: cfg.surface_zones = []
+			# drivetrain.configure() deep-copies cfg: restore traction on the active model (AUDIT-MECANUM-001).
+			if scenario == "recovery" and step == 90: arena.drivetrain.config.surface_zones = []
 			arena.remote_drive = command
 			await physics_frame
 			var state: Dictionary = arena.evaluation_state()

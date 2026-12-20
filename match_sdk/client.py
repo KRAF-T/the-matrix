@@ -111,6 +111,12 @@ class MatchRobot:
         instant on your clock (same machine). Use it to measure delivery latency."""
         return self.connection.clock_offset(attempts)
 
+    def transport_timing(self):
+        """Wall-time latency summary of this robot's command connection, in milliseconds:
+        ``rtt.<action>`` (request sent to response received) and ``lock_wait.<action>`` (time a request waited for
+        another one on the same connection, such as the background sensor poll). Count, mean, p50, p95, p99, max."""
+        return self.connection.timing.summary()
+
     def start_sensors(self):
         """Start (once) and return a ``SensorCache``; do not combine with direct ``measurements()`` use."""
         if getattr(self, '_cache', None) is None:

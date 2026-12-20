@@ -74,6 +74,13 @@ class AutonomousController:
         self.timing = collections.defaultdict(lambda: [0, 0.0, 0.0])  # count, total, max
         self.counts = collections.Counter()
         self.stationary_bias = True
+        # Control-loop instrumentation (CONTROL-LOOP-STABILITY-001): wall and simulated loop periods, bridge round
+        # trip, age of the pose given to the strategy, sensor delivery latency and sequence gaps.
+        from sensor_foundations.timing import TimingStats
+        self.loop_stats = TimingStats()
+        self.clock_offset_s = None
+        self._last_seq = {}
+        self.sequence_gaps = collections.Counter()
 
     # -- timing helper ---------------------------------------------------------------
     def _timed(self, key, fn, *args):
@@ -87,6 +94,18 @@ class AutonomousController:
         return out
 
     # -- per-measurement processing --------------------------------------------------------
+    def _track_delivery(self, item, now_mono):
+        meta = item.metadata
+        key = meta.sensor_id
+        last = self._last_seq.get(key)
+        if last is not None and meta.sequence > last + 1:
+            self.sequence_gaps[key] += meta.sequence - last - 1
+        if last is None or meta.sequence > last:
+            self._last_seq[key] = meta.sequence
+        acquired = getattr(meta, "acquisition_monotonic_us", None)
+        if self.clock_offset_s is not None and acquired:
+            self.loop_stats.add("delivery_ms." + key, 1000.0 * (now_mono - (acquired / 1e6 + self.clock_offset_s)))
+
     def _handle(self, item):
         self.counts[type(item).__name__] += 1
         if self.recorder is not None:
@@ -173,18 +192,32 @@ class AutonomousController:
         self.pump.start()
         self.robot.start()
         self.robot.wait_started(timeout=self.cfg.start_timeout_wall_s)
+        try:
+            offset, bound = self.robot.clock_offset()
+            self.clock_offset_s = offset
+            self.log("clock_offset", t=0.0, offset_s=offset, bound_s=bound)
+        except (AttributeError, RuntimeError, OSError, KeyError):
+            self.clock_offset_s = None
         self.log("start", t=0.0)
         wall0 = time.monotonic()
         next_log = 0.0
         command = BodyCommand()
+        previous_tick = None
+        previous_match_time = None
         try:
             while True:
                 tick0 = time.perf_counter()
+                if previous_tick is not None:
+                    self.loop_stats.add("loop_wall_ms", 1000.0 * (tick0 - previous_tick))
+                previous_tick = tick0
                 if self.pump.error is not None:
                     self.log("sensor_source_error", t=self.match_time, error=repr(self.pump.error))
                     raise self.pump.error
                 items = self.pump.drain()
                 items.sort(key=lambda m: m.metadata.acquisition_time_s)
+                now_mono = time.monotonic()
+                for item in items:
+                    self._track_delivery(item, now_mono)
                 for item in items:
                     for out in (self.faults.apply(item, self.match_time) if self.faults else (item,)):
                         self._handle(out)
@@ -199,6 +232,12 @@ class AutonomousController:
                     self.log("match_ended", t=clock.time_s)
                     break
                 snap = self.estimator.snapshot()
+                pose_age = self.match_time - snap.time_s if snap.time_s is not None else None
+                if pose_age is not None:
+                    self.loop_stats.add("pose_age_sim_ms", 1000.0 * pose_age)
+                if previous_match_time is not None:
+                    self.loop_stats.add("loop_sim_ms", 1000.0 * (self.match_time - previous_match_time))
+                previous_match_time = self.match_time
                 ctx = Context(self.match_time, snap, self.estimator, list(self.observations), self.robot_camera_time,
                               self.estimator.last_encoder_time, self.estimator.last_imu_time, self.lidar, self.gripper,
                               self.beacon_fix_time, self.camera_obstructed)
@@ -213,6 +252,7 @@ class AutonomousController:
                     self.log("command", t=self.match_time, stationary=stationary)
                     self._last_stationary = stationary
                 self.estimator.set_commanded_stationary(stationary, self.match_time)
+                bridge0 = time.perf_counter()
                 try:
                     if command.is_zero:
                         self._timed("bridge_command", self.robot.stop)
@@ -220,6 +260,12 @@ class AutonomousController:
                         self._timed("bridge_command", self.robot.drive, f, r, w)
                 except RuntimeError as exc:
                     self.log("bridge_error", t=self.match_time, error=str(exc))
+                bridge_ms = 1000.0 * (time.perf_counter() - bridge0)
+                self.loop_stats.add("bridge_ms", bridge_ms)
+                self.log("loop", t=self.match_time, wall=round(tick0 - wall0, 5), bridge_ms=round(bridge_ms, 3),
+                         pose_t=snap.time_s, x=snap.pose.x, y=snap.pose.y, yaw=snap.pose.yaw,
+                         cmd=[round(command.vx, 4), round(command.vy, 4), round(command.wz, 4)], n=len(items),
+                         state=self.strategy.state)
                 if self.match_time >= next_log:
                     fb = self.robot.gripper_feedback()
                     self.log("estimate", **snap.to_dict(), match_t=self.match_time, state=self.strategy.state,
@@ -239,13 +285,23 @@ class AutonomousController:
                 if time.monotonic() - wall0 > max_wall_s:
                     self.log("wall_timeout", t=self.match_time)
                     break
-                time.sleep(max(0.0, self.cfg.tick_s - dt))
+                self._tick_sleep(dt)
         finally:
             try:
                 self.robot.stop()
             except Exception:
                 pass
             self.pump.close()
+
+    def _tick_sleep(self, busy_s):
+        """Pace the loop to ``tick_s`` (benches override this to impose a rate or inject jitter)."""
+        time.sleep(max(0.0, self.cfg.tick_s - busy_s))
+
+    def _transport_timing(self):
+        try:
+            return self.robot.transport_timing()
+        except AttributeError:
+            return {}
 
     def summary(self):
         return {"strategy": self.strategy.result, "final_state": self.strategy.state,
@@ -261,4 +317,6 @@ class AutonomousController:
                           "landmark_attempts": self.landmarks.attempts, "landmark_matches": self.landmarks.matches},
                 "vision": vars(self.detector.stats), "beacon": {"attempts": self.beacon.attempts, "accepted": self.beacon.accepted},
                 "faults": dict(self.faults.counts) if self.faults else {},
+                "loop": self.loop_stats.summary(), "sequence_gaps": dict(self.sequence_gaps),
+                "transport": self._transport_timing(),
                 "gripper_history": self.gripper.history}

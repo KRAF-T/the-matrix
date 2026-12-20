@@ -120,5 +120,62 @@
       "accel_walk": 0.01,
       "latency_s": 0.04
     }
+  },
+  "revd": {
+    "provenance": "Châssis Mecanum Rev D, docs/Dossier_equipe_RevD_2026-12-09_v1.1.pdf. Roue Ø60, courroie 20/80, η 95 %, GL30 KV290, 4 A de phase et 12 V viennent du dossier ; R de phase en est déduite. Masse, empattement, voie, adhérence des galets, réglages et retards sont estimés. Détail et provenance : ../chassis-revd-sim/revd_sim/params.py.",
+    "drivetrain": {
+      "model": "revd",
+      "kv_rpm_per_v": 290.0,
+      "phase_resistance_ohm": 2.11,
+      "phase_current_limit_a": 4.0,
+      "gear_ratio": 4.0,
+      "belt_efficiency": 0.95,
+      "friction": [
+        0.6,
+        0.6,
+        0.6,
+        0.6
+      ],
+      "slip_velocity_m_s": 0.02,
+      "roller_rolling_resistance": 0.04,
+      "mass_kg": 6.0,
+      "cog_height_m": 0.06,
+      "half_wheelbase_m": 0.11,
+      "half_track_m": 0.125,
+      "battery_voltage_v": 12.0,
+      "max_linear_accel_m_s2": 2.5,
+      "max_angular_accel_rad_s2": 12.0
+    },
+    "encoder": {
+      "calibration_scale": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "noise_ticks": 0.0,
+      "drop_probability": 0.0,
+      "latency_s": 0.002
+    },
+    "imu": {
+      "gyro_bias": [
+        0.0,
+        0.0,
+        0.000524
+      ],
+      "accel_bias": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "gyro_noise": 0.000727,
+      "accel_noise": 0.0075,
+      "gyro_scale": [
+        1.0,
+        1.0,
+        1.002
+      ],
+      "latency_s": 0.002
+    }
   }
 }

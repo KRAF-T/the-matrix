@@ -116,7 +116,11 @@ class SupervisorTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('match exceeded wall-clock deadline', result.stderr)
             self.assertIn('"lifecycle": "running"', result.stdout)
-            self.assertGreaterEqual(result.stderr.count('state=STOP'), 2)
+            # Both starters connected on their assigned ports, saw the match start and ran their first phase
+            # before the wall-clock deadline (the full starter needs ~15 s, longer than this 4 s deadline).
+            self.assertIn('team yellow', result.stderr)
+            self.assertIn('team blue', result.stderr)
+            self.assertGreaterEqual(result.stderr.count('--- read sensors (t=0.0 s'), 2, result.stderr)
             from sensor_foundations.match_recording import MatchReplaySource, validate_match_recording
             recorded = MatchReplaySource(Path(tmp) / 'observations')
             events = list(recorded.events())

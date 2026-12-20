@@ -111,7 +111,10 @@ def run(config):
     fixed_fps = config.get('fixed_fps')
     if fixed_fps is not None:
         _port(fixed_fps, 'fixed_fps', 1000)
-    args = [godot]
+    engine_args = config.get('engine_args', [])
+    if not isinstance(engine_args, list) or any(not isinstance(item, str) or not item.startswith('--') for item in engine_args):
+        raise ValueError('engine_args must be a list of Godot engine options (e.g. ["--disable-vsync"])')
+    args = [godot, *engine_args]
     if fixed_fps is not None:
         args.extend(['--fixed-fps', str(fixed_fps)])
     dashboard = config.get('dashboard', False)
