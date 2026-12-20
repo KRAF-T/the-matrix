@@ -11,3 +11,24 @@ Encoders round cumulative wheel angle to ticks after per-wheel calibration and o
 Examples of optional override keys: `encoder.calibration_scale`, `noise_ticks`, `drop_probability`, `latency_s`; `imu.gyro_bias`, `accel_bias`, `gyro_scale`, `accel_scale`, `gyro_noise`, `accel_noise`, `gyro_walk`, `accel_walk`, `gyro_quantization`, `accel_quantization`, `gyro_saturation`, `accel_saturation`, `gyro_vibration`, `accel_vibration`, `vibration_hz`, and `latency_s`. All quantities use radians, metres and seconds. `drivetrain.blocked` and `stall_when_blocked` are scenario controls.
 
 The model is not a validated hardware model. See [the validation report](dynamics-validation.md) for scenario commands, results, figures, and limits.
+
+## Rev D force model (`revd` profile)
+
+`--dynamics-profile=revd`, or `"dynamics_profile": "revd"` in the configuration, replaces the kinematic approximation with a force model of the Rev D Mecanum chassis described in the team dossier (`docs/Dossier_equipe_RevD_2026-12-09_v1.1.pdf` at the CDR_STL root). Use it with [examples/configs/revd.json](../examples/configs/revd.json), which also sets the Rev D geometry: 60 mm wheels, and an estimated 220 mm wheelbase and 250 mm track.
+
+```sh
+godot --path . -- --sensor-foundations --sensor-config=res://examples/configs/revd.json
+```
+
+[revd_drivetrain.gd](../revd_drivetrain.gd) keeps the `drivetrain.gd` interface. Inside each physics tick it runs 0.25 ms substeps of the chain below:
+
+- the chassis controller: body-velocity ramp (2.5 m/s², 12 rad/s²), desaturation, 1 ms CAN delay;
+- four speed loops at 1 kHz on a quantized 14-bit motor encoder, with the phase current limited to 4 A;
+- GL30 KV290 motors, using a linear electrical model with R = 2.11 Ω deduced from the dossier's 1990 rpm / 0.08 N·m operating point at 12 V, and capped by the battery voltage;
+- the 20/80 belt with 95 % efficiency;
+- rollers at 45° that pass force only along their axis, up to μN, so each wheel can push forward with at most μN/√2;
+- a rigid base with load transfer.
+
+`surface_traction` multiplies μ per wheel. After collision resolution, the arena passes the achieved body velocity back through `observe_body_velocity()`. Against an obstacle, the rollers then slip and the current drops to what friction requires. The model has no stall latch.
+
+Mass (6 kg), centre-of-gravity height, roller friction (0.6), rolling losses, loop tuning and delays are estimates. Their provenance and the Python reference model are in `../chassis-revd-sim`. Commands are still limited by `ROBOT_SPEED` (0.35 m/s) and `ROBOT_TURN_RATE`, although the Rev D base can go faster. Tests: `tests/revd_drivetrain.gd` (model alone) and `tests/revd_integration.gd` (arena with the `revd.json` fixture).
