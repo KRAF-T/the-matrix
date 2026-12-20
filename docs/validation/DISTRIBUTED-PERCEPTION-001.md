@@ -305,8 +305,9 @@ Résultats avec ces garde-fous (20 images par ligne) :
 - Avec les garde-fous, **aucune stratégie ne dépasse 2,6 mm d'erreur** sur l'ensemble des images ; les plaques
   qui produisaient les erreurs de plusieurs centimètres sont désormais signalées invalides au lieu d'être
   mal placées.
-- La plaque la plus éloignée mesure 14,5 px en 1080p, sous le seuil de 18 px : elle n'est jamais utilisée.
-  Elle en fait 23 px en 4 MP et 46 px en 16 MP. **La résolution sert d'abord la portée.**
+- La plaque la plus éloignée mesure 14,5 px en pleine résolution 1080p : elle n'y est trouvée qu'une image sur
+  cinq environ, et, réduite de moitié (≈ 7 px), elle est refusée. Elle mesure 23 px en 4 MP et 46 px en 16 MP.
+  **La résolution sert d'abord la portée.**
 - En 16 MP, la détection pleine image coûte ≈ 190 ms par image sur le Mac : 10 Hz est hors d'atteinte sans
   réduction. Le sous‑échantillonnage ×0,5 confirmé garde toutes les plaques à la précision de la pleine
   résolution pour ≈ 33 ms ; le suivi par ROI descend à 9 ms en régime établi, mais sa moyenne (36 ms) est
