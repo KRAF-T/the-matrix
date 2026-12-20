@@ -46,6 +46,7 @@ def supervisor_config(run_dir: Path, args) -> dict:
         "startup_timeout_wall_s": 90, "match_timeout_wall_s": 400,
         "sensor_config": args.sensor_config,
         "final_score": args.mode == "dual",
+        "hold_after_match": args.hold and args.mode == "dual",
     }
 
 
@@ -129,6 +130,7 @@ def main(argv=None):
     ap.add_argument("--godot-arg", action="append", default=[], help="extra simulator user argument")
     ap.add_argument("--port", type=int, default=9466)
     ap.add_argument("--root", default=str(ROOT), help="checkout to run (e.g. an untouched worktree of the previous code)")
+    ap.add_argument("--hold", action="store_true", help="keep the window and final score shown until it is closed (dual mode)")
     ap.add_argument("--legacy-program", action="store_true", help="the checkout's autonomy.program has no --metrics")
     args = ap.parse_args(argv)
     out = Path(args.out) / args.label
