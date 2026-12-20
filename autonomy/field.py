@@ -150,3 +150,82 @@ def team_landmarks(team: str):
         tx, ty, _ = team_to_world((x, y, 0.0), team)   # the rotation by pi is its own inverse
         out.append((name, tx, ty, hx, hy))              # half extents are unchanged by a pi rotation
     return tuple(out)
+
+
+# ---------------------------------------------------------------------------- PAMI (E.4)
+# Read from docs/official/Eurobot-2027/playmat/table.svg, layer ``PAMI``: écuries are the
+# ``zone_depart_jaune`` / ``zone_depart_bleu`` rectangles (290 x 190 mm drawn with a 10 mm line, so
+# 300 x 200 mm outer, against the table corner); douves are the six navy (#000080) rectangles
+# (390 x 190 mm drawn, 400 x 200 mm outer).  Lines belong to the zones, hence the outer size.
+# Yellow frame = world.  Blue objects are the yellow ones rotated by pi about +Z.
+
+@dataclass(frozen=True)
+class AxisRect:
+    """Axis-aligned world rectangle (x_min, x_max, y_min, y_max), boundary included."""
+    name: str
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+
+    @property
+    def center(self):
+        return ((self.x_min + self.x_max) / 2, (self.y_min + self.y_max) / 2)
+
+    def polygon(self):
+        return ((self.x_min, self.y_min), (self.x_max, self.y_min), (self.x_max, self.y_max), (self.x_min, self.y_max))
+
+    def contains_points(self, points, tolerance=1e-9) -> bool:
+        return all(self.x_min - tolerance <= x <= self.x_max + tolerance and
+                   self.y_min - tolerance <= y <= self.y_max + tolerance for x, y in points)
+
+
+# SVG x 0..200, y 0..300 (far corner) and y 1700..2000 (audience corner), yellow side.
+YELLOW_ECURIES = (
+    AxisRect("ecurie_far", 0.70, 1.00, 1.30, 1.50),
+    AxisRect("ecurie_near", -1.00, -0.70, 1.30, 1.50),
+)
+
+
+def _douve(name, cx, cy, axis_yaw):
+    return Zone(name, "douve", tuple(rect_polygon(cx, cy, 0.400, 0.200, axis_yaw)), (cx, cy))
+
+
+# Douves of the YELLOW castle (world y > 0).  Yellow PAMIs score in the BLUE douves (opponent_douves).
+YELLOW_DOUVES = (
+    _douve("douve_centre", 0.0, 0.4497, 0.0),
+    _douve("douve_back", 0.5707, 0.6793, math.pi / 4),
+    _douve("douve_front", -0.5707, 0.6793, -math.pi / 4),
+)
+
+
+def team_douves(team: str):
+    """Douves of ``team``'s castle, world frame."""
+    if team == "yellow":
+        return YELLOW_DOUVES
+    if team != "blue":
+        raise ValueError("team must be yellow or blue")
+    return tuple(Zone(z.name, z.kind, tuple((-x, -y) for x, y in z.polygon), (-z.center[0], -z.center[1]))
+                 for z in YELLOW_DOUVES)
+
+
+def opponent_douves(team: str):
+    """Douves a PAMI of ``team`` must reach (the opponent castle), world frame."""
+    return team_douves("blue" if team == "yellow" else "yellow")
+
+
+def team_ecuries(team: str):
+    if team == "yellow":
+        return YELLOW_ECURIES
+    if team != "blue":
+        raise ValueError("team must be yellow or blue")
+    return tuple(AxisRect(e.name, -e.x_max, -e.x_min, -e.y_max, -e.y_min) for e in YELLOW_ECURIES)
+
+
+# PAMI douve V1 collision footprint in its own frame (x forward, y left), origin = wheel axle midpoint:
+# 96 x 103 mm rectangle centred 10 mm ahead of the axle (PAMI-DOUVE-V1/simulation_pami_v1.json).
+PAMI_FOOTPRINT_LOCAL = ((0.058, 0.0515), (-0.038, 0.0515), (-0.038, -0.0515), (0.058, -0.0515))
+
+
+def pami_footprint(pose: Pose2D):
+    return [pose.compose(x, y) for x, y in PAMI_FOOTPRINT_LOCAL]

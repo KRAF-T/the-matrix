@@ -169,6 +169,14 @@ Le paquet `autonomy/` contient un programme de match qui n'utilise que les infor
 python -m autonomy.run --config autonomy/configs/stage_b.json --out runs/b0 --launch-godot
 ```
 
+## PAMI douve et station d'équipe (expérimental, jaune seulement)
+
+Deux PAMI dans les écuries jaunes, chacun piloté par son propre programme (`pami/`), et une station d'équipe (`team_station/`) qui voit la table par les caméras fixes et choisit par radio un chemin préparé par PAMI. Géométrie, protocole, choix et limites : [docs/pami-integration.md](docs/pami-integration.md).
+
+```sh
+python3 match_supervisor.py examples/pami_match/supervisor-headless.json
+```
+
 ## Rejouer et exporter une vue
 
 Godot peut exporter les images d'une caméra sans interface, à une cadence fixée. Depuis ce dossier :

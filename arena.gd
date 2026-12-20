@@ -122,6 +122,9 @@ var lidar_enabled := false
 var gripper: Gripper
 var match_mode := false
 var match_bridge: Node
+## PAMI fleet and team-station camera feed (simulation.pami, docs/pami-integration.md).
+var pami_fleet: Node
+var station_stream: CameraStream
 var other_bridge: Node
 var supervisor_bridge: Node
 var observe_dual := false
@@ -657,6 +660,20 @@ func _ready() -> void:
 				robot.rotation.y = float(parts[2])
 	if sensor_mode:
 		imu_model.reset(robot.global_transform)
+		var pami_config: Dictionary = sensor_configuration.simulation.get("pami", {})
+		if bool(pami_config.get("enabled", false)):
+			if not dual_robot:
+				push_error("PAMI fleet requires a two-robot match (--dual-robot or --dual-idle)")
+				get_tree().quit(1)
+				return
+			var pami_profiles: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://pami_profiles.json"))
+			pami_fleet = preload("res://pami_fleet.gd").new()
+			add_child(pami_fleet)
+			var pami_error: String = pami_fleet.setup(self, pami_config, pami_profiles if pami_profiles is Dictionary else {})
+			if not pami_error.is_empty():
+				push_error(pami_error)
+				get_tree().quit(1)
+				return
 	build_cameras()
 	if dual_robot and sensor_mode:
 		add_camera(other_robot, configured_camera_vector(camera_mount_config, "robot", Vector3(0, 0.226, -0.103)), configured_camera_vector(camera_target_config, "robot", Vector3(0, 0.105, -0.95)), 66)
@@ -900,6 +917,19 @@ func _ready() -> void:
 				return
 			if central_camera_owner == "both":
 				stream.shared_target = other_stream
+		if pami_fleet != null:
+			# Team station: fixed cameras of the team, re-served from the team's own captures (no extra render).
+			var station_config: Dictionary = sensor_configuration.simulation.get("pami", {})
+			station_stream = CameraStream.new()
+			add_child(station_stream)
+			var no_sources: Array[Camera3D] = []
+			var station_error := station_stream.start(int(station_config.get("station_camera_port", 8791)), get_world_3d(), no_sources, set_stream_time, false, Callable(), get_match_time, true, [], sensor_session_id + "-station", camera_resolution, camera_settings_by_id, Callable(), "", "", "")
+			if station_error != OK:
+				push_error("Station camera port unavailable: " + error_string(station_error))
+				get_tree().quit(1)
+				return
+			stream.station_target = station_stream
+			stream.station_camera_ids = pami_fleet.station_camera_ids
 			if observe_lossless_cameras:
 				stream.process_mode = Node.PROCESS_MODE_ALWAYS
 				other_stream.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -1204,7 +1234,8 @@ func evaluation_state() -> Dictionary:
 		"opponent_position_godot_m": [other_robot.global_position.x, other_robot.global_position.y, other_robot.global_position.z],
 		"opponent_rotation_godot_rad": [other_robot.global_rotation.x, other_robot.global_rotation.y, other_robot.global_rotation.z],
 		"opponent_velocity_godot_mps": [evaluation_opponent_velocity.x, evaluation_opponent_velocity.y, evaluation_opponent_velocity.z],
-		"stones": stone_states, "events": evaluation_events.duplicate(true)}
+		"stones": stone_states, "events": evaluation_events.duplicate(true),
+		"pamis": pami_fleet.truth() if pami_fleet != null else []}
 
 
 func sensor_calibrations(second := false) -> Dictionary:
@@ -1870,6 +1901,8 @@ func finish_match(reason: String) -> void:
 	other_wheels = PackedFloat32Array()
 	remote_deadline = 0.0
 	other_deadline = 0.0
+	if pami_fleet != null:
+		pami_fleet.stop_all()
 	if evaluation_enabled:
 		evaluation_events.append({"type": "match_ended", "time_s": simulation_time, "reason": reason})
 
@@ -1982,6 +2015,8 @@ func physics_step(delta: float) -> void:
 		other_gripper.advance(delta)
 	else:
 		update_other_robot(simulation_time)
+	if pami_fleet != null:
+		pami_fleet.physics_step(delta, simulation_time)
 	if observe_dual and simulation_time >= next_feedback_time:
 		observe_feedback()
 		next_feedback_time = simulation_time + 0.1

@@ -1,0 +1,23 @@
+{
+  "douve_v1": {
+    "_source": "../PAMI-DOUVE-V1/simulation_pami_v1.json (schema 1.0-draft, concept non mesuré). Values marked _assumed there are unmeasured simulation assumptions.",
+    "geometry": {
+      "collision_box_center_x_m": 0.01, "collision_box_length_m": 0.096, "collision_box_width_m": 0.103,
+      "height_m": 0.168, "wheel_diameter_m": 0.032, "wheel_track_m": 0.096
+    },
+    "drive": {
+      "wheel_target_speed_limit_m_s": 0.60, "wheel_acceleration_limit_m_s2": 0.60, "wheel_braking_limit_m_s2": 1.0,
+      "command_watchdog_s": 0.2,
+      "wheel_radius_error_fraction_std": 0.01,
+      "push_force_n": 2.0
+    },
+    "encoder": {
+      "motor_counts_per_revolution_x4": 12, "gear_ratio": 51.45, "hz": 50, "latency_s": 0.0
+    },
+    "range_sensor": {
+      "model": "TF-Luna", "position_robot_m": [0.05775, 0.0, 0.046], "field_of_view_full_angle_deg": 2.0,
+      "horizontal_rays": 3, "min_range_m": 0.2, "max_range_m": 8.0, "hz": 20, "latency_s": 0.05,
+      "resolution_m": 0.01, "noise_sigma_m": 0.02, "invalid_probability": 0.01
+    }
+  }
+}
