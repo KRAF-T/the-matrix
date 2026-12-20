@@ -223,13 +223,15 @@ def run(config):
         def publish_score():
             # Scoring is informative: a failure is reported but never turns a finished match into an error.
             try:
-                score, detail = compute_final_score(request('final_state')['final_state'])
+                final_state = request('final_state')['final_state']
+                score, detail = compute_final_score(final_state)
                 request('show_result', score=score, detail=detail)
             except (ValueError, KeyError, ImportError, ConnectionError, OSError) as exc:
                 print(f'supervisor: final score unavailable ({type(exc).__name__}: {exc})', file=sys.stderr, flush=True)
                 return None
-            print(json.dumps({'event': 'score', **score, 'detail': detail}), flush=True)
-            return {**score, 'detail': detail}
+            diagnostics = {'collision_ticks': final_state.get('collision_ticks')}
+            print(json.dumps({'event': 'score', **score, 'detail': detail, **diagnostics}), flush=True)
+            return {**score, 'detail': detail, **diagnostics}
 
         controllers = {}
         for team, command in [('yellow', yellow), ('blue', blue)]:

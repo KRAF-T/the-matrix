@@ -1,0 +1,15 @@
+{
+  "extends": "stack_clear_match.json",
+  "description": "Stack transfer with conservative directional final range control.",
+  "strategy_class": "range_stack_experimental",
+  "strategy": {
+    "range_final_mode": "directional"
+  },
+  "simulator": {
+    "extra_args": [
+      "--experimental-stack-gripper",
+      "--experimental-range-sensors"
+    ],
+    "base_sensor_config": "hardware_lab/configs/range_sensors.json"
+  }
+}

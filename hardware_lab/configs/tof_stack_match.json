@@ -1,0 +1,5 @@
+{
+  "extends": "range_stack_match.json",
+  "description": "Stack transfer with central multizone ToF final range control.",
+  "strategy": {"range_final_mode": "tof"}
+}

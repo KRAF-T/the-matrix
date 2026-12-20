@@ -97,3 +97,6 @@ class RobotInterface:
 
     def gripper_feedback(self) -> GripperFeedback | None:
         return self.last_gripper
+
+    def experimental_hardware_samples(self):
+        return self._robot.experimental_hardware_samples()

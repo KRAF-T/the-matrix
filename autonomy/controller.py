@@ -65,10 +65,14 @@ class AutonomousController:
         self.gripper = GripperSequencer(robot)
         strategy_config = strategy_config or StrategyConfig()
         self.strategy = strategy_factory(strategy_config, log) if strategy_factory else MatchStrategy(strategy_config, log)
+        self.hardware_descriptors = configuration.get('experimental_hardware_sensors', [])
+        self.range_enabled = strategy_config.range_final_mode != 'off'
+        self.next_hardware_poll = 0.0
         self.observations: collections.deque = collections.deque()
         self.robot_camera_time = None
         self.camera_obstructed = False
         self.last_beacon = {}
+        self.last_beacon_diagnostic = {}
         self.beacon_fix_time = None
         self.match_time = 0.0
         self.timing = collections.defaultdict(lambda: [0, 0.0, 0.0])  # count, total, max
@@ -158,6 +162,10 @@ class AutonomousController:
             self.last_beacon[frame.camera_id] = t
             gray = self._timed("jpeg_decode", self.detector.decode, frame)
             dets = self._timed("aruco_beacon", self.detector.detect, gray, cal, {self.cfg.robot_tag_id: ROBOT_TAG_SIZE_M})
+            if t - self.last_beacon_diagnostic.get(frame.camera_id, -1e9) >= 1.0:
+                self.last_beacon_diagnostic[frame.camera_id] = t
+                self.log("beacon_observation", t=t, camera=frame.camera_id, detections=len(dets),
+                         parent_frame=cal.parent_frame, width=gray.shape[1], height=gray.shape[0])
             for d in dets:
                 fix = self.beacon.estimate(d, cal)
                 if fix is None:
@@ -167,6 +175,9 @@ class AutonomousController:
                 if accepted:
                     self.beacon_fix_time = t
                 self.log("beacon", t=t, camera=frame.camera_id, accepted=accepted, **fix)
+            if dets:
+                self.log("beacon_diagnostic", t=t, camera=frame.camera_id,
+                         attempts=self.beacon.attempts, pose_candidates=self.beacon.accepted, rejected=dict(self.beacon.rejected))
 
     # -- main loop ------------------------------------------------------------------------------
     def run(self, max_wall_s=200.0):
@@ -199,9 +210,20 @@ class AutonomousController:
                     self.log("match_ended", t=clock.time_s)
                     break
                 snap = self.estimator.snapshot()
+                hardware_samples = []
+                if self.range_enabled and self.match_time >= self.next_hardware_poll:
+                    self.next_hardware_poll = self.match_time + 0.09
+                    if self.hardware_descriptors:
+                        try:
+                            hardware_samples = self.robot.experimental_hardware_samples()
+                            if self.strategy.state == 'ALIGNMENT' and self.strategy.substep == 2:
+                                for sample in hardware_samples:
+                                    self.log('hardware_sample', t=self.match_time, sample=sample)
+                        except (RuntimeError, ValueError, KeyError) as exc:
+                            self.log('hardware_sensor_error', t=self.match_time, error=str(exc))
                 ctx = Context(self.match_time, snap, self.estimator, list(self.observations), self.robot_camera_time,
                               self.estimator.last_encoder_time, self.estimator.last_imu_time, self.lidar, self.gripper,
-                              self.beacon_fix_time, self.camera_obstructed)
+                              self.beacon_fix_time, self.camera_obstructed, hardware_samples, self.hardware_descriptors)
                 previous_state = self.strategy.state
                 command = self._timed("strategy", self.strategy.step, ctx)
                 if previous_state == "INIT" and self.strategy.state != "INIT":
