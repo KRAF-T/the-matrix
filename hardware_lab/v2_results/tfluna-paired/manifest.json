@@ -1,0 +1,41 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "patch_sha256": "327d2592d4ebe8a58fda4a48ca16298bb687920dcae601b14f9c1ceb3318df77",
+  "source_sha256": {
+    "hardware_lab/v2_tfluna_series.py": "7dc4cb27c79f6c745e9ef3c4386d9f725a69c640d7419da24510815aecb4eaa3",
+    "hardware_lab/v2_baseline.py": "55cc9b82a581e2b25332178a96520d2e2e073cfd0e3d2da6d43e02504340d27f",
+    "hardware_lab/v2_tfluna_stack.py": "69d748f556d08e0e1f9df47146dd3ba645124608ccc6f4c58fc7c3dcacbc140f",
+    "hardware_lab/range_stack_strategy.py": "2d0d7e66060d8e053d4701efbea494200167cecdcc37e401c1732a70a61aa341",
+    "hardware_lab/match_sensors.gd": "41db30c40a49bbf28673f08ac511a975d1c8982f5c6dd4ccbe5496c7575ac112",
+    "hardware_lab/directional_sensor.gd": "d1423b30c9388c16a1482e71cd31f91a38406b276750860e07ed046bad63453c",
+    "hardware_lab/multizone_sensor.gd": "945171a35e8a8f4451bd15df44be22cea220671a56191700d11276706d188fd6",
+    "hardware_lab/contact_sensor.gd": "05cd773f63466deb75cfdb83845a59bd7c476a34901cc1a6bc477dc1aab8742c",
+    "hardware_lab/configs/v2_tfluna_stack.json": "7d3cd1aaccfd6fb44610e31e4be68b4ea415885069ab96c690dcdec563f2dda0",
+    "hardware_lab/configs/v2_tf_luna_tof_ideal.json": "063a5460947d29685eb5b6094d6375db99b601724b0413f433e8a54484cf693a",
+    "autonomy/configs/stack_fast.json": "5e08c93346e4135f511ceb7311b957ce76197bd4a40ec1cbfe829d85042aef09",
+    "autonomy/stack_match.py": "92be6ee0e72dd1dadaee0cbb21cf05c5295b32424ef843aa7dcb0599a85f3834",
+    "autonomy/controller.py": "72c3440a929b0d830168702dc009ce9de8fdf78a048b2e8ce0264e7e0c768878",
+    "autonomy/control.py": "77fd95348e273848c494669ec995f7c7e75b2a614c9fd6552a72df0208f37153",
+    "arena.gd": "ff787d10b2fe3a97b67db462b5a036cafb2bc33285831977374c6a69bab2f65e",
+    "match_bridge.gd": "4617b5ee56d6de8a5a74cfba1543098d2cc9b71abfcc13b03dab44d1b8171c97",
+    "supervisor_bridge.gd": "6c45ae0632fd80fe6e7d94ad6410ccc4d4fdee7ee92ec01942afb9f377231b0a",
+    "match_supervisor.py": "55f4bf32ec2fbbb9a3cd50f1eb63e4242f8fd46270b05ddf1ec8a6b2d6c93aad",
+    "dynamics_profiles.json": "af2c2258e6f6904f862e573ed22bdd73c4d51b022695eabf19cd4e9adfb1a82d",
+    "examples/configs/stack-fast-mirror-nominal.json": "54b58553df6b8417d6c417fa8032dc163d420bdde87d20c8280227d1f4a005fb",
+    "examples/configs/revd.json": "c2121136bd7e1c191a14be77b1fea65cde471a554b2541c5ae165a13bc76177c"
+  },
+  "seeds": [
+    6,
+    7,
+    8
+  ],
+  "profiles": [
+    "nominal"
+  ],
+  "assignments": [
+    "yellow",
+    "blue"
+  ],
+  "comparison": "stack_fast camera/odometry versus v2_tfluna_stack camera + idealised TF-Luna coarse gate; both teams receive identical sensors",
+  "limits": "TF-Luna model 0.2 m minimum; ToF point-rays not optical histogram; partial scoring; supervisor-only ground truth"
+}

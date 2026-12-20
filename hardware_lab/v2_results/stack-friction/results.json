@@ -1,0 +1,122 @@
+[
+  {
+    "accel_m_s2": 0.5,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.2,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 1.8,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.2,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 3.0,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.2,
+    "riders_final": 0,
+    "riders_initial": 2,
+    "status_final": "levage bloqu\u00e9",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 5.0,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.2,
+    "riders_final": 0,
+    "riders_initial": 2,
+    "status_final": "levage bloqu\u00e9",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 0.5,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.4,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 1.8,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.4,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 3.0,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.4,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 5.0,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.4,
+    "riders_final": 0,
+    "riders_initial": 2,
+    "status_final": "levage bloqu\u00e9",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 0.5,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.7,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 1.8,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.7,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 3.0,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.7,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  },
+  {
+    "accel_m_s2": 5.0,
+    "bottom_held": true,
+    "grasped": true,
+    "mu": 0.7,
+    "riders_final": 2,
+    "riders_initial": 2,
+    "status_final": "levage",
+    "status_lift": "levage"
+  }
+]

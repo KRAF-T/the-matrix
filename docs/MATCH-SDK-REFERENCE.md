@@ -86,6 +86,23 @@ All actuator calls return the updated `MatchStatus`. They raise `ValueError` for
 The command socket sets `TCP_NODELAY` (set `MATRIX_TCP_NODELAY=0` to reproduce the old behaviour when measuring).
 See [control-loop-stability.md](control-loop-stability.md).
 
+### Experimental hardware laboratory (opt-in)
+
+These entry points belong to the hardware laboratory (`hardware_lab/`, see `hardware_lab/INTEGRATION.md`). They are
+**off by default**, have no effect on a standard match and are not part of score or session recording. A
+standard configuration refuses them:
+
+| Call | Enabled by | Without the option |
+|---|---|---|
+| `experimental_hardware_samples()` | `--experimental-range-sensors` + `simulation.experimental_hardware.<team>` | `RuntimeError('experimental hardware sensors disabled')` |
+| `gripper('lift_stack')` | `--experimental-stack-gripper[=yellow\|blue]` | `RuntimeError('levage de pile non configuré')` |
+| `configuration['experimental_hardware_sensors']` | same as samples; only the requesting team's sensors | key absent |
+| `LabRobot`, `RangeSample`, `DepthFrame`, `ContactSample` | the standalone laboratory scene, not a match | not used in a match |
+
+Per-team options (`=yellow`, `=blue`) change only that team's robot. A controller never receives the other team's
+experimental configuration or samples (`tests/python/test_hardware_lab_isolation_integration.py`,
+`hardware_lab/check_match_sensors.py`).
+
 ## Measurement contracts (`sensor_foundations.contracts`)
 
 Every sample has `metadata: Metadata(sensor_id, sequence, acquisition_time_s, frame_id, valid, session_id,

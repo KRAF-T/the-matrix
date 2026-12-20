@@ -1,0 +1,5 @@
+# Essai exploratoire 16 MP, 30 Hz effectifs par équipe (5 Hz demandés) — interrompu
+
+L’essai nominal demandait 5 Hz, mais une valeur `hz: 30` héritée de la caméra surchargeait le profil : la fréquence configurée effective était 30 Hz. L’essai a été arrêté avant la fin après constat d’une charge excessive : à un instant du diagnostic, le journal de performance indiquait environ 3 images/s de fenêtre et 0,2 seconde de simulation par seconde réelle. Une lecture intermédiaire de la session indiquait 94 images centrales reçues pour des numéros de séquence allant de 0 à 186 ; cela signale des images manquantes, sans identifier à lui seul l’endroit de perte. Ce n’est ni un match terminé ni un enregistrement complet, et aucune métrique de localisation n’en est déduite.
+
+La configuration exacte et les sources sont conservées dans `manifest.json`, `tracked.patch`, `source/` et `nominal_s6/`. La tentative `localization-recorded-1hz` souffrait du même problème de priorité et a également été interrompue ; une nouvelle série doit écraser explicitement `cameras.central.hz`. Aucune ne doit être présentée comme une comparaison contrôlée à 1 ou 5 Hz.

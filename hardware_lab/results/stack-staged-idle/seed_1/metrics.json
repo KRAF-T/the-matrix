@@ -1,0 +1,249 @@
+{
+  "run": "seed_1",
+  "ground_truth_samples": 1488,
+  "position_error_m": {
+    "mean": 0.005495533112137522,
+    "max": 0.0291072728417799,
+    "final": 0.0007577330427818062,
+    "max_at": {
+      "t": 39.0916666666651,
+      "state": "RETURN"
+    }
+  },
+  "heading_error_rad": {
+    "mean": 0.01470851343347869,
+    "max": 0.04003256925842358,
+    "final": 0.02768079416886973
+  },
+  "uncertainty_consistency": {
+    "fraction_error_within_2sigma": 1.0,
+    "final_sigma_xy": 0.008096607377045392
+  },
+  "stone_estimate_error_m": 0.005577924236096858,
+  "stone_estimate_error_xy_m": 0.004329424857734759,
+  "alignment_before_grasp": {
+    "forward_m": 0.2455443770403104,
+    "lateral_m": -0.0037308631791560304,
+    "forward_error_m": -0.004455622959689598,
+    "yaw_error_rad": -0.004237448913045105,
+    "stone_z_m": 0.27065646648407
+  },
+  "moved_stones": [
+    {
+      "index": 6,
+      "ours": false,
+      "x": 0.363958060741425,
+      "y": 1.02966690063477,
+      "z": 0.0542023405432701,
+      "long_axis_yaw": 0.1905448873850934,
+      "tilt": [
+        0.00179762428160757,
+        0.000565065944101661
+      ],
+      "zones": [
+        "wall_back",
+        "wall_diag_back",
+        "tower_back_outer"
+      ],
+      "fully_in": []
+    },
+    {
+      "index": 7,
+      "ours": false,
+      "x": 0.382903873920441,
+      "y": 1.01669204235077,
+      "z": 0.162922769784927,
+      "long_axis_yaw": 0.1836308678004434,
+      "tilt": [
+        0.000547325995285064,
+        0.000101399215054698
+      ],
+      "zones": [
+        "wall_back",
+        "wall_diag_back",
+        "tower_back_outer"
+      ],
+      "fully_in": []
+    },
+    {
+      "index": 8,
+      "ours": true,
+      "x": 0.391936957836151,
+      "y": 1.01983737945557,
+      "z": 0.271580159664154,
+      "long_axis_yaw": 0.18462316592666345,
+      "tilt": [
+        -0.00134151650127023,
+        0.000386789499316365
+      ],
+      "zones": [
+        "wall_back",
+        "wall_diag_back",
+        "tower_back_outer"
+      ],
+      "fully_in": []
+    }
+  ],
+  "our_stone": {
+    "index": 8,
+    "ours": true,
+    "x": 0.391936957836151,
+    "y": 1.01983737945557,
+    "z": 0.271580159664154,
+    "long_axis_yaw": 0.18462316592666345,
+    "tilt": [
+      -0.00134151650127023,
+      0.000386789499316365
+    ],
+    "zones": [
+      "wall_back",
+      "wall_diag_back",
+      "tower_back_outer"
+    ],
+    "fully_in": []
+  },
+  "placement_success": false,
+  "placement_fully_inside": false,
+  "placement_estimate_error_m": 0.20601702741247344,
+  "arrival": {
+    "fully_inside": false,
+    "partially_inside": true,
+    "final_pose": [
+      -0.0145343039184809,
+      1.02571392059326,
+      3.12067532539368
+    ],
+    "time_s": 100.0
+  },
+  "collision_stall_events": 0,
+  "opponent_min_distance_m": 1.6424529025475338,
+  "grasp_success": true,
+  "grasp_attempts": 1,
+  "states": [
+    [
+      0.500000000000001,
+      "DEPARTURE",
+      "sensors fresh, gyro bias estimated"
+    ],
+    [
+      1.3,
+      "TARGET_SELECTION",
+      "backed out of the throne room"
+    ],
+    [
+      6.37500000000011,
+      "APPROACH",
+      "top stone level 3 at (0.921,0.469)"
+    ],
+    [
+      7.76666666666684,
+      "ALIGNMENT",
+      "reached alignment standoff"
+    ],
+    [
+      14.9999999999998,
+      "GRASP",
+      "final approach complete"
+    ],
+    [
+      17.633333333333,
+      "LIFT",
+      "grasp confirmed by actuator feedback"
+    ],
+    [
+      17.7999999999996,
+      "TRANSPORT",
+      "bottom stone lifted 10 mm"
+    ],
+    [
+      29.8166666666656,
+      "RELEASE",
+      "at drop pose for wall_diag_back level 1"
+    ],
+    [
+      32.7999999999988,
+      "RETURN",
+      "plan complete"
+    ],
+    [
+      57.8333333333307,
+      "SAFE_STOP",
+      "timeout: RETURN exceeded 25.0s"
+    ]
+  ],
+  "completion_time_s": 57.8333333333307,
+  "first_failure": {
+    "t": 57.8333333333307,
+    "state": "RETURN",
+    "kind": "timeout",
+    "detail": "RETURN exceeded 25.0s"
+  },
+  "timing": {
+    "strategy": {
+      "count": 4403,
+      "mean_ms": 0.0796341271956783,
+      "max_ms": 55.99237501155585
+    },
+    "bridge_command": {
+      "count": 4403,
+      "mean_ms": 13.997812404124057,
+      "max_ms": 57.72654095198959
+    },
+    "tick": {
+      "count": 4403,
+      "mean_ms": 15.206463541211562,
+      "max_ms": 81.74691698513925
+    },
+    "encoders": {
+      "count": 9986,
+      "mean_ms": 0.005525866857359226,
+      "max_ms": 0.10587496217340231
+    },
+    "imu": {
+      "count": 9996,
+      "mean_ms": 0.010392651937454015,
+      "max_ms": 0.10129099246114492
+    },
+    "jpeg_decode": {
+      "count": 2999,
+      "mean_ms": 0.2946682839842886,
+      "max_ms": 0.8122500730678439
+    },
+    "aruco_robot": {
+      "count": 2999,
+      "mean_ms": 0.8920676784283069,
+      "max_ms": 5.466041970066726
+    },
+    "lidar": {
+      "count": 999,
+      "mean_ms": 0.23927071863119756,
+      "max_ms": 4.095125012099743
+    }
+  },
+  "obstacle_holds": 0,
+  "success": false,
+  "classification": "timeout_failure_in_RETURN",
+  "score": {
+    "stones_in_zones": 3,
+    "walls": 1,
+    "arrival": 5,
+    "zones": {
+      "wall_diag_back": {
+        "stones": 3,
+        "levels": [
+          0,
+          1,
+          2
+        ],
+        "wall": true,
+        "z": [
+          0.054,
+          0.163,
+          0.272
+        ]
+      }
+    },
+    "total": 13,
+    "t": 100.0
+  }
+}

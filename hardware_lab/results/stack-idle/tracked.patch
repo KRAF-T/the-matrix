@@ -1,0 +1,102 @@
+diff --git a/arena.gd b/arena.gd
+index 39ad54d..ead9fee 100644
+--- a/arena.gd
++++ b/arena.gd
+@@ -556,7 +556,7 @@ func _ready() -> void:
+ 	build_stones()
+ 	build_robot()
+ 	if physics_mode:
+-		gripper = Gripper.new()
++		gripper = preload("res://hardware_lab/stack_gripper.gd").new() if "--experimental-stack-gripper" in OS.get_cmdline_user_args() else Gripper.new()
+ 		robot.add_child(gripper)
+ 		gripper.setup(robot as CharacterBody3D, stones, gripper_config)
+ 	build_other_robot()
+diff --git a/autonomy/config.py b/autonomy/config.py
+index 39a0363..23b9e10 100644
+--- a/autonomy/config.py
++++ b/autonomy/config.py
+@@ -31,8 +31,14 @@ def load_run_config(path):
+ 
+ def strategy_factory_from(run_cfg):
+     """Strategy factory selected by the run configuration (``"strategy_class": "full"`` + optional ``"plan"``)."""
+-    if run_cfg.get("strategy_class") != "full":
++    strategy_class = run_cfg.get("strategy_class")
++    if strategy_class not in ("full", "stack_experimental"):
+         return None
+     from .full_match import FullMatchStrategy, PlanConfig
++    if strategy_class == "stack_experimental":
++        from hardware_lab.stack_strategy import StackStrategy
++        selected = StackStrategy
++    else:
++        selected = FullMatchStrategy
+     plan = _dataclass_from(PlanConfig, run_cfg.get("plan"))
+-    return lambda strategy_config, log: FullMatchStrategy(strategy_config, log, plan)
++    return lambda strategy_config, log: selected(strategy_config, log, plan)
+diff --git a/autonomy/manipulation.py b/autonomy/manipulation.py
+index 2b4fc5a..165f5f6 100644
+--- a/autonomy/manipulation.py
++++ b/autonomy/manipulation.py
+@@ -14,7 +14,7 @@ from __future__ import annotations
+ 
+ from dataclasses import dataclass
+ 
+-LEVEL_HEIGHTS = {"level1": 0.055, "level2": 0.165, "level3": 0.275, "lift": 0.2825}
++LEVEL_HEIGHTS = {"level1": 0.055, "level2": 0.165, "level3": 0.275, "lift": 0.2825, "lift_stack": 0.065}
+ GRASPED = "pierre saisie"
+ NO_STONE = "aucune pierre alignée"
+ JAWS_BLOCKED = "mors bloqués"
+diff --git a/docs/robot-design-exploration-001/01-etat-de-reference.md b/docs/robot-design-exploration-001/01-etat-de-reference.md
+index 0cbed22..3949ed6 100644
+--- a/docs/robot-design-exploration-001/01-etat-de-reference.md
++++ b/docs/robot-design-exploration-001/01-etat-de-reference.md
+@@ -117,7 +117,7 @@ Les pertes de m1 jaune sont probablement corrigées par `363d159`, mais ce n'est
+ | Sélection de cible (trajet + observation) | 5,3 | — | |
+ | Approche | 15,2 | 5,1 | très régulier |
+ | **Alignement** | **24,7** (18,3–37,6) | **8,2** | poste le plus long et le plus variable : tolérance latérale de 2,5 mm |
+-| Prise (dont reprises) | 2,9 (0,3–6,3) | 1,0 | 4 reprises sur 31 prises |
++| Prise (dont reprises) | 2,9 (0,3–6,3) | 1,0 | 4 échecs sur 33 tentatives de prise |
+ | Levage | 3,4 | 1,1 | |
+ | **Transport** | **19,1** | **6,4** | pour 0,19 m de distance : recul de 0,40 m, rotation de 135° en un point dégagé, approche de dépose |
+ | Dépose | 12,4 | 4,1 | dont attente fixe de 1,3 s à l'ouverture et descente |
+diff --git a/match_bridge.gd b/match_bridge.gd
+index d9a0fe4..1ee20bb 100644
+--- a/match_bridge.gd
++++ b/match_bridge.gd
+@@ -173,6 +173,11 @@ func handle(line: String) -> void:
+ 						"open": actuator.open()
+ 						"close": actuator.close()
+ 						"lift": actuator.lift_clearance()
++						"lift_stack":
++							if actuator.has_method("lift_stack"):
++								actuator.lift_stack()
++							else:
++								error = "levage de pile non configuré"
+ 						"level1": actuator.set_level(0)
+ 						"level2": actuator.set_level(1)
+ 						"level3": actuator.set_level(2)
+diff --git a/match_sdk/__init__.py b/match_sdk/__init__.py
+index c790932..b8e4915 100644
+--- a/match_sdk/__init__.py
++++ b/match_sdk/__init__.py
+@@ -1,6 +1,7 @@
+ """Experimental controller API for the dual-robot simulator."""
+ from .client import MatchRobot, MatchStatus, GripperState, MATCH_DURATION_S
+ from .sensors import SensorCache
++from .lab import LabRobot, RangeSample, DepthFrame, ContactSample
+ from .frames import team_to_world, world_to_team, team_yaw_to_world, world_yaw_to_team
+ 
+-__all__ = ['MatchRobot', 'MatchStatus', 'MATCH_DURATION_S', 'SensorCache', 'GripperState', 'team_to_world', 'world_to_team', 'team_yaw_to_world', 'world_yaw_to_team']
++__all__ = ['LabRobot', 'RangeSample', 'DepthFrame', 'ContactSample', 'MatchRobot', 'MatchStatus', 'MATCH_DURATION_S', 'SensorCache', 'GripperState', 'team_to_world', 'world_to_team', 'team_yaw_to_world', 'world_yaw_to_team']
+diff --git a/match_sdk/client.py b/match_sdk/client.py
+index c4d1dcc..e747a58 100644
+--- a/match_sdk/client.py
++++ b/match_sdk/client.py
+@@ -192,7 +192,7 @@ class MatchRobot:
+         return self._track(self.connection.request('stop'))
+ 
+     def gripper(self, command):
+-        if command not in ('open', 'close', 'lift', 'level1', 'level2', 'level3'):
++        if command not in ('open', 'close', 'lift', 'lift_stack', 'level1', 'level2', 'level3'):
+             raise ValueError('unknown gripper command')
+         return self._track(self.connection.request('gripper', command=command))
+ 

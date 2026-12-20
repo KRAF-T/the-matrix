@@ -1,0 +1,431 @@
+diff --git a/arena.gd b/arena.gd
+index b2e5112..e47584c 100644
+--- a/arena.gd
++++ b/arena.gd
+@@ -160,7 +160,11 @@ var camera_evaluation_enabled := false
+ var camera_truth_queue: Array[Dictionary] = []
+ var camera_truth_drops := 0
+ var evaluation_markers: Array[Dictionary] = []
++var experimental_hardware = null
++var other_experimental_hardware = null
+ var evaluation_events: Array[Dictionary] = []
++# Evaluation-only counts of motion-query collision ticks, not distinct contacts.
++var evaluation_collision_ticks := {"yellow": {"stone": 0, "other": 0}, "blue": {"stone": 0, "other": 0}}
+ var evaluation_robot_velocity := Vector3.ZERO
+ var evaluation_opponent_velocity := Vector3.ZERO
+ var evaluation_robot_yaw_rate := 0.0
+@@ -623,14 +627,21 @@ func _ready() -> void:
+ 	build_stones()
+ 	build_robot()
+ 	if physics_mode:
+-		gripper = Gripper.new()
++		gripper = configured_gripper("yellow")
+ 		robot.add_child(gripper)
+ 		gripper.setup(robot as CharacterBody3D, stones, gripper_config)
+ 	build_other_robot()
++	if sensor_mode and "--experimental-range-sensors" in OS.get_cmdline_user_args():
++		var experimental_config: Dictionary = sensor_configuration.simulation.get("experimental_hardware", {})
++		var yellow_config: Dictionary = experimental_config.get("yellow", {})
++		var blue_config: Dictionary = experimental_config.get("blue", {})
++		experimental_hardware = preload("res://hardware_lab/match_sensors.gd").new("yellow", robot as CharacterBody3D, 1, yellow_config)
++		if dual_robot:
++			other_experimental_hardware = preload("res://hardware_lab/match_sensors.gd").new("blue", other_robot as CharacterBody3D, 100004, blue_config)
+ 	if dual_robot and match_mode:
+ 		other_robot.position = Vector3(1.16, 0, 0)
+ 		other_robot.rotation.y = -PI / 2.0
+-		other_gripper = Gripper.new()
++		other_gripper = configured_gripper("blue")
+ 		other_robot.add_child(other_gripper)
+ 		other_gripper.setup(other_robot as CharacterBody3D, stones, gripper_config)
+ 		if sensor_mode:
+@@ -1204,7 +1215,8 @@ func evaluation_state() -> Dictionary:
+ 		"opponent_position_godot_m": [other_robot.global_position.x, other_robot.global_position.y, other_robot.global_position.z],
+ 		"opponent_rotation_godot_rad": [other_robot.global_rotation.x, other_robot.global_rotation.y, other_robot.global_rotation.z],
+ 		"opponent_velocity_godot_mps": [evaluation_opponent_velocity.x, evaluation_opponent_velocity.y, evaluation_opponent_velocity.z],
+-		"stones": stone_states, "events": evaluation_events.duplicate(true)}
++		"stones": stone_states, "events": evaluation_events.duplicate(true),
++		"collision_ticks": evaluation_collision_ticks.duplicate(true)}
+ 
+ 
+ func sensor_calibrations(second := false) -> Dictionary:
+@@ -1982,6 +1994,10 @@ func physics_step(delta: float) -> void:
+ 		other_gripper.advance(delta)
+ 	else:
+ 		update_other_robot(simulation_time)
++	if experimental_hardware != null:
++		experimental_hardware.advance(get_world_3d().direct_space_state, simulation_time)
++		if other_experimental_hardware != null:
++			other_experimental_hardware.advance(get_world_3d().direct_space_state, simulation_time)
+ 	if observe_dual and simulation_time >= next_feedback_time:
+ 		observe_feedback()
+ 		next_feedback_time = simulation_time + 0.1
+@@ -2232,6 +2248,10 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
+ 			actuator.status = "déplacement bloqué"
+ 	var collision := body.move_and_collide(motion, true)
+ 	if collision:
++		if evaluation_enabled:
++			var owner := "yellow" if body == robot else "blue"
++			var kind := "stone" if collision.get_collider() is RigidBody3D else "other"
++			evaluation_collision_ticks[owner][kind] += 1
+ 		var travel := collision.get_travel()
+ 		travel.y = 0.0
+ 		body.position += travel.limit_length(motion.length())
+@@ -2470,3 +2490,13 @@ func update_vibrations() -> void:
+ 			0.0,
+ 			0.45 * amplitude * sin(TAU * 9.0 * elapsed)
+ 		)
++
++
++# Experimental designs remain opt-in for both team instances.
++func configured_gripper(team: String) -> Gripper:
++	var args := OS.get_cmdline_user_args()
++	if "--experimental-guided-gripper" in args or ("--experimental-guided-gripper=" + team) in args:
++		return preload("res://hardware_lab/guided_gripper.gd").new()
++	if "--experimental-stack-gripper" in args or ("--experimental-stack-gripper=" + team) in args:
++		return preload("res://hardware_lab/stack_gripper.gd").new()
++	return Gripper.new()
+diff --git a/autonomy/config.py b/autonomy/config.py
+index 28d39ff..87a76c3 100644
+--- a/autonomy/config.py
++++ b/autonomy/config.py
+@@ -44,8 +44,14 @@ def strategy_factory_from(run_cfg):
+     """Strategy factory selected by the run configuration (``"strategy_class": "full"`` or ``"stack"``, plus an
+     optional ``"plan"``)."""
+     kind = run_cfg.get("strategy_class")
+-    if kind == "stack":
++    if kind in ("stack", "v2_range_stack", "v2_tfluna_stack"):
+         from .stack_match import StackMatchStrategy, StackPlanConfig
++        if kind == "v2_range_stack":
++            from hardware_lab.v2_range_stack import V2RangeStackStrategy
++            StackMatchStrategy = V2RangeStackStrategy
++        elif kind == "v2_tfluna_stack":
++            from hardware_lab.v2_tfluna_stack import V2TFLunaStackStrategy
++            StackMatchStrategy = V2TFLunaStackStrategy
+         plan = _dataclass_from(StackPlanConfig, run_cfg.get("plan"))
+         return lambda strategy_config, log: StackMatchStrategy(strategy_config, log, plan)
+     if kind != "full":
+diff --git a/autonomy/controller.py b/autonomy/controller.py
+index f0108bc..afd0f24 100644
+--- a/autonomy/controller.py
++++ b/autonomy/controller.py
+@@ -65,6 +65,10 @@ class AutonomousController:
+         self.gripper = GripperSequencer(robot)
+         strategy_config = strategy_config or StrategyConfig()
+         self.strategy = strategy_factory(strategy_config, log) if strategy_factory else MatchStrategy(strategy_config, log)
++        self.hardware_descriptors = configuration.get('experimental_hardware_sensors', [])
++        self.range_mode = strategy_config.range_final_mode
++        self.range_enabled = strategy_config.range_final_mode != 'off'
++        self.next_hardware_poll = 0.0
+         self.observations: collections.deque = collections.deque()
+         self.robot_camera_time = None
+         self.camera_obstructed = False
+@@ -238,9 +242,22 @@ class AutonomousController:
+                 if previous_match_time is not None:
+                     self.loop_stats.add("loop_sim_ms", 1000.0 * (self.match_time - previous_match_time))
+                 previous_match_time = self.match_time
++                hardware_samples = []
++                polling_phase = (self.range_mode == 'tof' and self.strategy.state == 'ALIGNMENT'
++                                 and self.strategy.substep == 2) or (self.range_mode == 'tf_luna_coarse'
++                                                                     and self.strategy.state == 'APPROACH')
++                if self.range_enabled and polling_phase and self.match_time >= self.next_hardware_poll:
++                    self.next_hardware_poll = self.match_time + 0.09
++                    if self.hardware_descriptors:
++                        try:
++                            hardware_samples = self.robot.experimental_hardware_samples()
++                            for sample in hardware_samples:
++                                self.log('hardware_sample', t=self.match_time, sample=sample)
++                        except (RuntimeError, ValueError, KeyError) as exc:
++                            self.log('hardware_sensor_error', t=self.match_time, error=str(exc))
+                 ctx = Context(self.match_time, snap, self.estimator, list(self.observations), self.robot_camera_time,
+                               self.estimator.last_encoder_time, self.estimator.last_imu_time, self.lidar, self.gripper,
+-                              self.beacon_fix_time, self.camera_obstructed)
++                              self.beacon_fix_time, self.camera_obstructed, hardware_samples, self.hardware_descriptors)
+                 previous_state = self.strategy.state
+                 command = self._timed("strategy", self.strategy.step, ctx)
+                 if previous_state == "INIT" and self.strategy.state != "INIT":
+diff --git a/autonomy/interface.py b/autonomy/interface.py
+index 5e803a3..dc01bd2 100644
+--- a/autonomy/interface.py
++++ b/autonomy/interface.py
+@@ -104,3 +104,6 @@ class RobotInterface:
+ 
+     def gripper_feedback(self) -> GripperFeedback | None:
+         return self.last_gripper
++
++    def experimental_hardware_samples(self):
++        return self._robot.experimental_hardware_samples()
+diff --git a/autonomy/strategy.py b/autonomy/strategy.py
+index cb9b5f8..b0eea38 100644
+--- a/autonomy/strategy.py
++++ b/autonomy/strategy.py
+@@ -59,6 +59,7 @@ class StrategyConfig:
+     stale_abort_s: float = 2.0
+     obstacle_abort_s: float = 8.0
+     localization_wait_s: float = 3.0
++    range_final_mode: str = "off"
+     timeouts: dict = field(default_factory=lambda: {
+         "INIT": 3.0, "DEPARTURE": 12.0, "TARGET_SELECTION": 12.0, "APPROACH": 12.0, "ALIGNMENT": 18.0,
+         "GRASP": 4.0, "LIFT": 5.0, "TRANSPORT": 15.0, "RELEASE": 8.0, "RETURN": 20.0})
+@@ -78,6 +79,8 @@ class Context:
+     gripper: GripperSequencer
+     beacon_fix_time: float | None = None
+     camera_obstructed: bool = False      # onboard camera view blocked (low-texture centre)
++    hardware_samples: list = field(default_factory=list)
++    hardware_descriptors: list = field(default_factory=list)
+ 
+ 
+ class MatchStrategy:
+diff --git a/match_bridge.gd b/match_bridge.gd
+index 2b94548..390dfd0 100644
+--- a/match_bridge.gd
++++ b/match_bridge.gd
+@@ -204,7 +204,7 @@ func handle_line(line: String) -> void:
+ 		var idle_evaluation: bool = action == "evaluation" and not second_robot
+ 		if arena.dual_robot and not idle_evaluation and action in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
+ 			action = "unsupported_second_sensor"
+-		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "wheels", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples"]:
++		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "wheels", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples", "hardware_samples"]:
+ 			action = "unsupported_second_sensor"
+ 		match action:
+ 			"idle_opponent_read_only":
+@@ -257,6 +257,13 @@ func handle_line(line: String) -> void:
+ 						"open": actuator.open()
+ 						"close": actuator.close()
+ 						"lift": actuator.lift_clearance()
++						"lift_stack":
++							if not actuator.has_method("lift_stack"):
++								error = "levage de pile non configuré"
++							elif not is_instance_valid(actuator.held) or absf(actuator.height - 0.055) > 0.008:
++								error = "levage de pile exige une pierre tenue au niveau 1"
++							else:
++								actuator.lift_stack()
+ 						"level1": actuator.set_level(0)
+ 						"level2": actuator.set_level(1)
+ 						"level3": actuator.set_level(2)
+@@ -285,6 +292,10 @@ func handle_line(line: String) -> void:
+ 			"sensor_samples", "encoder_samples":
+ 				if not arena.sensor_mode:
+ 					error = "sensor mode disabled"
++			"hardware_samples":
++				var bank = arena.other_experimental_hardware if second_robot else arena.experimental_hardware
++				if bank == null:
++					error = "experimental hardware sensors disabled"
+ 			_: error = "action inconnue"
+ 	if error.is_empty() and parsed is Dictionary:
+ 		var recorded_action := str(parsed.get("action", ""))
+@@ -345,6 +356,10 @@ func handle_line(line: String) -> void:
+ 		arena.camera_truth_queue.clear()
+ 	if parsed is Dictionary and parsed.get("action", "") == "calibrations" and error.is_empty():
+ 		response["configuration"] = arena.sensor_configuration.duplicate(true)
++		# Do not disclose the other team's experimental sensor overrides.
++		response.configuration.simulation.erase("experimental_hardware")
++		var hardware_bank = arena.other_experimental_hardware if second_robot else arena.experimental_hardware
++		response.configuration["experimental_hardware_sensors"] = hardware_bank.configuration() if hardware_bank != null else []
+ 		if second_robot:
+ 			response.configuration.simulation["encoders_enabled"] = arena.other_encoder_enabled
+ 			response.configuration.simulation["encoder_hz"] = arena.other_encoder_hz
+@@ -389,6 +404,12 @@ func handle_line(line: String) -> void:
+ 			arena.imu_samples.clear()
+ 			response["encoder_samples"] = arena.encoder_samples.duplicate(true)
+ 			arena.encoder_samples.clear()
++	if parsed is Dictionary and parsed.get("action", "") == "hardware_samples" and error.is_empty():
++		var hardware_bank = arena.other_experimental_hardware if second_robot else arena.experimental_hardware
++		response["hardware_samples"] = hardware_bank.consume()
++		response["hardware_owner_id"] = "blue" if second_robot else "yellow"
++		response["hardware_session_id"] = arena.sensor_session_id + "-blue" if second_robot else arena.sensor_session_id
++		response["hardware_match_session_id"] = arena.sensor_session_id if arena.dual_robot else ""
+ 	if parsed is Dictionary and parsed.get("action", "") == "encoder_samples" and error.is_empty():
+ 		# Snapshot and consume: bounded queue drops oldest samples when the client lags.
+ 		if second_robot:
+diff --git a/match_sdk/__init__.py b/match_sdk/__init__.py
+index c790932..b8e4915 100644
+--- a/match_sdk/__init__.py
++++ b/match_sdk/__init__.py
+@@ -1,6 +1,7 @@
+ """Experimental controller API for the dual-robot simulator."""
+ from .client import MatchRobot, MatchStatus, GripperState, MATCH_DURATION_S
+ from .sensors import SensorCache
++from .lab import LabRobot, RangeSample, DepthFrame, ContactSample
+ from .frames import team_to_world, world_to_team, team_yaw_to_world, world_yaw_to_team
+ 
+-__all__ = ['MatchRobot', 'MatchStatus', 'MATCH_DURATION_S', 'SensorCache', 'GripperState', 'team_to_world', 'world_to_team', 'team_yaw_to_world', 'world_yaw_to_team']
++__all__ = ['LabRobot', 'RangeSample', 'DepthFrame', 'ContactSample', 'MatchRobot', 'MatchStatus', 'MATCH_DURATION_S', 'SensorCache', 'GripperState', 'team_to_world', 'world_to_team', 'team_yaw_to_world', 'world_yaw_to_team']
+diff --git a/match_sdk/client.py b/match_sdk/client.py
+index ab93e2a..aabde19 100644
+--- a/match_sdk/client.py
++++ b/match_sdk/client.py
+@@ -152,6 +152,25 @@ class MatchRobot:
+                 'imu': bool(settings.get('imu_enabled', True)),
+                 'wheel_encoders': bool(settings.get('encoders_enabled', True))}
+ 
++    def experimental_hardware_samples(self):
++        """Consume opt-in physical range, depth-map and binary-contact samples.
++
++        This independent polling channel has bounded buffering and is not part of
++        ``measurements()`` or session recording. Distances are metres, times are
++        simulation seconds; see configuration for sensor frames and geometry.
++        """
++        response = self.connection.request('hardware_samples')
++        if response.get('hardware_owner_id') != self.team:
++            raise ValueError('hardware sensor owner does not match robot')
++        if response.get('hardware_session_id') != self.session_id:
++            raise ValueError('hardware sensor session does not match robot')
++        if response.get('hardware_match_session_id', '') != self.match_session_id:
++            raise ValueError('hardware sensor match session does not match robot')
++        samples = response['hardware_samples']
++        if any(sample.get('team') != self.team for sample in samples):
++            raise ValueError('hardware sample team does not match robot')
++        return samples
++
+     def ready(self):
+         """Signal readiness; both controllers must signal before the clock runs."""
+         return self._track(self.connection.request('start'))
+@@ -198,7 +217,7 @@ class MatchRobot:
+         return self._track(self.connection.request('stop'))
+ 
+     def gripper(self, command):
+-        if command not in ('open', 'close', 'lift', 'level1', 'level2', 'level3'):
++        if command not in ('open', 'close', 'lift', 'lift_stack', 'level1', 'level2', 'level3'):
+             raise ValueError('unknown gripper command')
+         return self._track(self.connection.request('gripper', command=command))
+ 
+diff --git a/match_supervisor.py b/match_supervisor.py
+index 23c3b01..dbf6580 100644
+--- a/match_supervisor.py
++++ b/match_supervisor.py
+@@ -45,6 +45,15 @@ def _stop(process):
+     try:
+         os.killpg(process.pid, signal.SIGTERM)
+         process.wait(timeout=3)
++    except PermissionError:
++        # Some managed macOS environments reject process-group signals while
++        # permitting a signal to the child itself. Do not silently leave it alive.
++        process.terminate()
++        try:
++            process.wait(timeout=3)
++        except subprocess.TimeoutExpired:
++            process.kill()
++            process.wait(timeout=3)
+     except (ProcessLookupError, subprocess.TimeoutExpired):
+         try:
+             os.killpg(process.pid, signal.SIGKILL)
+@@ -128,6 +137,9 @@ def run(config):
+     extra_args = config.get('godot_args', [])
+     if not isinstance(extra_args, list) or any(not isinstance(item, str) for item in extra_args):
+         raise ValueError('godot_args must be a list of strings')
++    evaluation_trace = config.get('evaluation_trace')
++    if evaluation_trace is not None and (not isinstance(evaluation_trace, str) or not evaluation_trace or mode != 'dual' or '--evaluation' not in extra_args):
++        raise ValueError('evaluation_trace requires dual mode and --evaluation')
+     args.extend(extra_args)
+     if dashboard:
+         args.append('--dashboard')
+@@ -147,8 +159,11 @@ def run(config):
+     sock = None
+     stream = None
+     observer = None
++    truth_stream = None
+     observer_drops = 0
+     try:
++        if evaluation_trace:
++            truth_stream = open(evaluation_trace, 'x', encoding='utf-8')
+         simulator_env = os.environ.copy()
+         simulator_env.pop('MATRIX_ROBOT_TOKEN', None)
+         simulator_env.pop('MATRIX_YELLOW_TOKEN', None)
+@@ -226,12 +241,14 @@ def run(config):
+         def publish_score():
+             # Scoring is informative: a failure is reported but never turns a finished match into an error.
+             try:
+-                score, detail = compute_final_score(request('final_state')['final_state'])
++                final = request('final_state')['final_state']
++                score, detail = compute_final_score(final)
+                 request('show_result', score=score, detail=detail)
+             except (ValueError, KeyError, ImportError, ConnectionError, OSError) as exc:
+                 print(f'supervisor: final score unavailable ({type(exc).__name__}: {exc})', file=sys.stderr, flush=True)
+                 return None
+-            print(json.dumps({'event': 'score', **score, 'detail': detail}), flush=True)
++            print(json.dumps({'event': 'score', **score, 'detail': detail,
++                              'collision_ticks': final.get('collision_ticks')}), flush=True)
+             return {**score, 'detail': detail}
+ 
+         controllers = {}
+@@ -250,6 +267,7 @@ def run(config):
+             processes.append(controllers[team])
+         started_at = None
+         last_state = None
++        next_truth_wall = 0.0
+         while True:
+             if simulator.poll() is not None:
+                 raise RuntimeError(f'simulator exited unexpectedly ({simulator.returncode})')
+@@ -263,6 +281,11 @@ def run(config):
+                 print(json.dumps({'event': 'lifecycle', **state}), flush=True)
+                 last_state = state['lifecycle']
+             now = time.monotonic()
++            if truth_stream is not None and state['lifecycle'] == 'running' and now >= next_truth_wall:
++                truth = request('evaluation_pose')
++                truth_stream.write(json.dumps(truth, separators=(',', ':')) + '\n')
++                truth_stream.flush()
++                next_truth_wall = now + 0.1
+             if state['lifecycle'] == 'ended':
+                 if state['end_reason'] != 'duration_elapsed':
+                     raise RuntimeError('match ended: ' + state['end_reason'])
+@@ -292,6 +315,8 @@ def run(config):
+             time.sleep(.05)
+     finally:
+         try:
++            if truth_stream is not None:
++                truth_stream.close()
+             if observer is not None:
+                 # No camera data or completion barrier: never mark complete.
+                 observer.close(source_dropped=observer_drops)
+diff --git a/supervisor_bridge.gd b/supervisor_bridge.gd
+index 9037ea7..b93cdf9 100644
+--- a/supervisor_bridge.gd
++++ b/supervisor_bridge.gd
+@@ -99,11 +99,20 @@ func _process(_delta: float) -> void:
+ 	var command: Variant = JSON.parse_string(buffer.slice(0, end).get_string_from_utf8())
+ 	buffer = buffer.slice(end + 1)
+ 	arena.check_ready_timeout()
+-	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier", "final_state", "show_result"] and command.get("nonce", "") == nonce
++	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier", "final_state", "show_result", "evaluation_pose"] and command.get("nonce", "") == nonce
+ 	if not valid:
+ 		queue_reply({"ok": false, "error": "invalid status request"})
+ 		return
+ 	var action := str(command.get("action"))
++	if action == "evaluation_pose":
++		# Evaluation only, supervisor nonce protected; never available to a robot endpoint.
++		if not arena.evaluation_enabled or not arena.dual_robot:
++			queue_reply({"ok": false, "error": "dual evaluation disabled"})
++		else:
++			queue_reply({"ok": true, "time_s": arena.simulation_time,
++				"yellow_godot": [arena.robot.global_position.x, arena.robot.global_position.z, arena.robot.global_rotation.y],
++				"blue_godot": [arena.other_robot.global_position.x, arena.other_robot.global_position.z, arena.other_robot.global_rotation.y]})
++		return
+ 	if action == "final_state":
+ 		# Supervisor-only (nonce): the final table state, so the supervisor can score the match. It is never
+ 		# reachable from a controller endpoint and does not need --evaluation.
+diff --git a/tests/python/test_match_sdk_public_surface.py b/tests/python/test_match_sdk_public_surface.py
+index e9d6be1..6e41213 100644
+--- a/tests/python/test_match_sdk_public_surface.py
++++ b/tests/python/test_match_sdk_public_surface.py
+@@ -30,7 +30,7 @@ class PublicSurfaceTest(unittest.TestCase):
+         import match_sdk
+         names = {n for n in dir(match_sdk.MatchRobot) if not n.startswith('_')}
+         self.assertEqual(names, {'camera_calibrations', 'clock_offset', 'close', 'configuration', 'drive', 'gravity_m_s2',
+-                                 'gripper', 'imu_mount', 'inventory', 'marker_id', 'match_session_id', 'measurements', 'owner_id',
++                                 'experimental_hardware_samples', 'gripper', 'imu_mount', 'inventory', 'marker_id', 'match_session_id', 'measurements', 'owner_id',
+                                  'ready', 'sensor_stream', 'session_id', 'set_wheels', 'start_sensors', 'status', 'stop', 'transport_timing',
+                              'wait_started'})
+         self.assertFalse({'odometry', 'pose', 'truth', 'evaluation'} & {n.lower() for n in names})
+diff --git a/tests/run_godot_regressions.py b/tests/run_godot_regressions.py
+index 8b86430..9a8d77d 100644
+--- a/tests/run_godot_regressions.py
++++ b/tests/run_godot_regressions.py
+@@ -5,7 +5,7 @@ import tempfile
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_border', 'gripper_collision',
++LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_stack', 'gripper_border', 'gripper_collision',
+                   'gripper_geometry', 'match_controls', 'match_zone', 'mecanum', 'opponent_collision'}
+ GRAPHICAL = {'camera_effects_render', 'camera_scene_motion', 'lossless_camera_smoke'}
+ FIXTURES = {'lossless_camera_smoke': 'lossless-cameras.json', 'dual_camera_geometry': 'dual-dynamics.json', 'dual_dynamics_config': 'dual-dynamics.json', 'dual_lidar_config': 'dual-lidar.json', 'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',

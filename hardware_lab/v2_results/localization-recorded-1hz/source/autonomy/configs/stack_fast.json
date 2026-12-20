@@ -1,0 +1,31 @@
+{
+  "extends": "stage_b.json",
+  "description": "Fast whole-stack match, yellow side: grip the bottom stone of each quarry stack and carry the three stones at once (one wall per trip), 1.2 m/s travel, time-guarded, return to the throne room. Simulation assumptions: robot limits raised to 1.2 m/s and 3 rad/s (wheels capped at 30 rad/s), stones on the gripped one ride by friction (mu 0.4).",
+  "simulator": {
+    "base_sensor_config": "examples/configs/nominal.json",
+    "overrides": {
+      "simulation": {
+        "robot_max_speed_m_s": 1.2,
+        "robot_max_turn_rad_s": 3.0,
+        "central_camera_owner": "per_team",
+        "dynamics_overrides": {"drivetrain": {"max_wheel_rad_s": 30.0}}
+      },
+      "physical_provisional": {
+        "gripper": {"carry_stack": true, "stack_lift_m": 0.012, "stack_friction_mu": 0.4}
+      }
+    }
+  },
+  "strategy_class": "stack",
+  "plan": {},
+  "strategy": {
+    "return_time_s": 90.0,
+    "final_stop_time_s": 98.0,
+    "align_lateral_tol_m": 0.0025,
+    "max_grasp_attempts": 3,
+    "align_distance_tol_m": 0.02,
+    "backoff_distance_m": 0.40,
+    "observe_window_s": 0.4,
+    "timeouts": {"INIT": 3.0, "DEPARTURE": 12.0, "TARGET_SELECTION": 25.0, "APPROACH": 12.0, "ALIGNMENT": 18.0,
+                 "GRASP": 4.0, "LIFT": 5.0, "TRANSPORT": 15.0, "RELEASE": 10.0, "RETURN": 25.0}
+  }
+}

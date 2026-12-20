@@ -1,0 +1,3 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+
+EXISTING_STACK_GRIPPER {"actual_gripper_height_m":0.055,"lower_height_m":0.0540029592812061,"selected_lower":true,"status":"levage bloqué","target_height_m":0.065,"upper_free":true,"upper_height_m":0.162553355097771}

@@ -1,0 +1,11 @@
+{
+  "extends": "../../autonomy/configs/full_match.json",
+  "description": "Experimental single-stack transfer; assumes vertical stack and uses simulated holding feedback.",
+  "strategy_class": "stack_experimental",
+  "simulator": {"extra_args": ["--experimental-stack-gripper"]},
+  "plan": {
+    "cycles": [{"quarry": "q_-0.465_back", "zone": "wall_diag_back", "stones": 1}],
+    "carry_speed_m_s": 0.10,
+    "carry_turn_rad_s": 0.4
+  }
+}

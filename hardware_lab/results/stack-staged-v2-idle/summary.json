@@ -1,0 +1,49 @@
+[
+  {
+    "seed": 1,
+    "exit": 0,
+    "classification": "placement_miss",
+    "score": {
+      "stones_in_zones": 3,
+      "walls": 0,
+      "arrival": 10,
+      "zones": {
+        "wall_back": {
+          "stones": 1,
+          "levels": [
+            0
+          ],
+          "wall": false,
+          "z": [
+            0.054
+          ]
+        },
+        "tower_back_outer": {
+          "stones": 2,
+          "levels": [
+            1,
+            2
+          ],
+          "wall": false,
+          "z": [
+            0.163,
+            0.272
+          ]
+        }
+      },
+      "total": 13,
+      "t": 100.0
+    },
+    "arrival": {
+      "fully_inside": true,
+      "partially_inside": true,
+      "final_pose": [
+        0.000546969997230917,
+        1.30411398410797,
+        -1.62728941440582
+      ],
+      "time_s": 100.0
+    },
+    "first_failure": null
+  }
+]
