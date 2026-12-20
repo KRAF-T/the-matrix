@@ -274,28 +274,45 @@ dans les coins éloignés, à 1280×720, 1920×1080, 2328×1748 (mode binné 4 M
 `hawkeye_reference`). Tableau complet : [distributed-perception-resolution.md](distributed-perception-resolution.md).
 Mesures sur le Mac de développement (arm64), **pas sur un Raspberry Pi**.
 
-| Résolution | Stratégie | Détection (médiane / moyenne) | Plaques trouvées | Erreur p50 / max |
-|---|---|---|---|---|
-| 1920×1080 | pleine résolution | 27,8 / 28,2 ms | 3,2 / 4 | 0,6 / 2,3 mm |
-| 1920×1080 | ROI | 6,7 / 9,3 ms | 3,1 / 4 | 0,6 / 2,2 mm |
-| 2328×1748 | pleine résolution | 52,7 / 63,0 ms | 4 / 4 | 0,4 / 2,6 mm |
-| 2328×1748 | ROI | 7,5 / 14,2 ms | 4 / 4 | 0,4 / 2,6 mm |
-| 4624×3472 | pleine résolution | 196 / 212 ms | 4 / 4 | 0,1 / 0,6 mm |
-| 4624×3472 | sous‑échantillonnage ×0,5 + raffinement | 27,5 / 27,9 ms | 4 / 4 | 0,2 / 1,4 mm |
-| 4624×3472 | ROI (balayage complet toutes les 10 images) | 9,2 / 35,9 ms | 4 / 4 | 0,1 / 0,6 mm |
+Première passe, sans garde-fou : un sous‑échantillonnage fort faisait perdre des plaques et, surtout, produisait
+sur les plaques d'environ 14 px ou moins dans l'image réduite des positions **fausses de 2,5 à 20 cm**. Les
+contrôles existants (taille projetée de 70 mm ± 15 %, reprojection, normale vers le haut) ne les rejetaient
+pas : ArUco trouvait dans l'image réduite un quadrilatère faux mais géométriquement cohérent (32,8 px au lieu
+de 55 px, par exemple). Deux garde-fous ont été ajoutés (`BeaconPipeline`, options `detection`) :
 
+1. **Taille minimale dans l'image réduite** (`min_side_px`, 16 px par défaut) : un marqueur plus petit là où il
+   a été trouvé devient une observation invalide `too_small` (sans position, avec `quality.detect_side_px`).
+2. **Confirmation en pleine résolution** (`scale` < 1) : chaque marqueur trouvé dans l'image réduite est
+   redétecté dans une petite fenêtre de l'image complète, dont les coins sont alors utilisés ; un marqueur non
+   retrouvé devient une observation invalide `rejected`. Le décodage réduit (`decode_reduced`) n'a pas d'image
+   complète : seul le seuil le protège.
+
+Résultats avec ces garde-fous (20 images par ligne) :
+
+| Résolution | Stratégie | Détection (médiane / moyenne) | Plaques localisées | Refusées (trop petites) | Erreur p50 / max |
+|---|---|---|---|---|---|
+| 1920×1080 | pleine résolution | 27,9 / 28,2 ms | 3,2 / 4 | 0 | 0,6 / 2,3 mm |
+| 1920×1080 | ROI | 6,7 / 9,2 ms | 3,1 / 4 | 0 | 0,6 / 2,2 mm |
+| 1920×1080 | ×0,5 + confirmation | 5,6 ms | 1,0 / 4 | 22 | 0,5 / 1,0 mm |
+| 2328×1748 | pleine résolution | 52,4 / 52,7 ms | 4 / 4 | 0 | 0,4 / 2,6 mm |
+| 2328×1748 | ×0,5 + confirmation | 12,8 ms | 2,85 / 4 | 15 | 0,3 / 1,4 mm |
+| 2328×1748 | ROI | 7,4 / 14,1 ms | 4 / 4 | 0 | 0,4 / 2,6 mm |
+| 4624×3472 | pleine résolution | 186 / 188 ms | 4 / 4 | 0 | 0,1 / 0,6 mm |
+| 4624×3472 | ×0,5 + confirmation | 33,1 ms | 4 / 4 | 0 | 0,1 / 0,6 mm |
+| 4624×3472 | ×0,25 + confirmation | 7,4 ms | 2,8 / 4 | 20 | 0,1 / 0,6 mm |
+| 4624×3472 | ROI (balayage complet toutes les 10 images) | 9,2 / 35,6 ms | 4 / 4 | 0 | 0,1 / 0,6 mm |
+
+- Avec les garde-fous, **aucune stratégie ne dépasse 2,6 mm d'erreur** sur l'ensemble des images ; les plaques
+  qui produisaient les erreurs de plusieurs centimètres sont désormais signalées invalides au lieu d'être
+  mal placées.
 - La plaque la plus éloignée mesure 14,5 px en 1080p, sous le seuil de 18 px : elle n'est jamais utilisée.
   Elle en fait 23 px en 4 MP et 46 px en 16 MP. **La résolution sert d'abord la portée.**
-- En 16 MP, la détection pleine image coûte ≈ 200 ms par image sur le Mac : 10 Hz est hors d'atteinte
-  sans réduction. Le sous‑échantillonnage ×0,5 avec raffinement des coins en pleine résolution garde toutes
-  les plaques et une erreur ≤ 1,4 mm pour ≈ 7× moins de calcul. Le suivi par ROI descend à 9 ms en régime
-  établi ; sa moyenne (36 ms) est dominée par le balayage complet périodique, qu'il faudrait étaler sur
-  plusieurs images.
-- Un sous‑échantillonnage trop fort fait perdre des plaques (×0,25 et décodage /4). Surtout, sur des plaques
-  d'environ 12 px ou moins dans l'image réduite, il produit des positions **fausses de 2,5 à 20 cm** (erreurs
-  maximales du tableau complet) que les contrôles actuels (taille projetée, reprojection, normale vers le
-  haut) ne rejettent pas. Il faut fixer un plancher de taille dans l'image réduite avant de l'utiliser en match.
-- Le décodage JPEG (52 ms en 16 MP) est un artefact de la simulation : un Pi qui lit sa caméra par libcamera
+- En 16 MP, la détection pleine image coûte ≈ 190 ms par image sur le Mac : 10 Hz est hors d'atteinte sans
+  réduction. Le sous‑échantillonnage ×0,5 confirmé garde toutes les plaques à la précision de la pleine
+  résolution pour ≈ 33 ms ; le suivi par ROI descend à 9 ms en régime établi, mais sa moyenne (36 ms) est
+  dominée par le balayage complet périodique, qu'il faudrait étaler sur plusieurs images. Combiner les deux
+  (balayage complet réduit, puis ROI) est la piste à mesurer sur le Pi.
+- Le décodage JPEG (≈ 50 ms en 16 MP) est un artefact de la simulation : un Pi qui lit sa caméra par libcamera
   reçoit du YUV, dont le plan Y est l'image en niveaux de gris. Le décodage réduit (`IMREAD_REDUCED_*`) n'a
   donc d'intérêt qu'en simulation.
 
@@ -306,7 +323,8 @@ mêmes stratégies.
 
 - Mesures sur Raspberry Pi (traitement, capture YUV, température) et mesure du réseau réel du lieu.
 - Coordination robot / PAMI (§ 6.3).
-- Plancher de taille de plaque pour la détection sous‑échantillonnée (§ 6.4).
+- Seuil de 16 px et confirmation en pleine résolution réglés sur des images synthétiques (§ 6.4) : à revoir
+  avec des images réelles (flou, éclairage, compression de la caméra retenue).
 - L'occultation est modélisée pour les robots détectés et les masques d'image ; un obstacle non détecté
   (pierres hautes, PAMI) n'occulte rien dans la carte.
 - Le chiffrement des lots (le HMAC authentifie sans chiffrer).

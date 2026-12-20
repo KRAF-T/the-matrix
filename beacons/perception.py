@@ -33,11 +33,19 @@ class BeaconPipeline:
     """One fixed camera: image -> observations (world frame) + coverage grid.
 
     ``detection`` (resolution study, see ``beacons/resolution_study.py``):
-      * ``scale`` < 1: detect on a downsampled image (``INTER_AREA``), then refine the corners at full resolution;
+      * ``scale`` < 1: detect on a downsampled image (``INTER_AREA``), then **confirm** each marker at full
+        resolution: it is detected again in a small full-resolution window around it, and those corners are
+        used; a marker not found again (a wrong quadrilateral of the reduced image) is reported invalid
+        (``rejected``);
       * ``decode_reduced``: 2, 4 or 8 to let the JPEG decoder produce the reduced image directly (simulation input
         only: a camera module delivers raw frames);
       * ``roi``: ``{"enabled", "margin_px", "full_scan_every"}``: between full scans, detect only in windows around
-        the markers found in the previous frame.
+        the markers found in the previous frame;
+      * ``min_side_px`` (default 16): when the searched image is reduced (``scale`` < 1 or ``decode_reduced`` > 1),
+        a marker whose side **in that reduced image** is smaller is reported invalid (``too_small``) instead of
+        localised.  The resolution study found positions wrong by 2.5 to 20 cm for markers of about 14 px or less
+        in the reduced image, which the other checks (projected size, reprojection, upward normal) let through.
+        ``decode_reduced`` has no full-resolution image to confirm with: only this threshold protects it.
     """
 
     def __init__(self, team, calibration, *, robot_markers=None, detect_stones=False, min_side_px=18.0,
@@ -61,8 +69,13 @@ class BeaconPipeline:
             raise ValueError("robot_method must be 'pnp' or 'plane'")
         self.robot_method = robot_method
         self.plane = PlaneTagLocalizer(calibration, **(plane_model or {})) if robot_method == "plane" else None
-        self.detection = {"scale": 1.0, "decode_reduced": 1, "roi": {"enabled": False, "margin_px": 120,
-                                                                     "full_scan_every": 10}, **(detection or {})}
+        self.detection = {"scale": 1.0, "decode_reduced": 1, "min_side_px": 16.0,
+                          "roi": {"enabled": False, "margin_px": 120, "full_scan_every": 10}, **(detection or {})}
+        unknown = set(self.detection) - {"scale", "decode_reduced", "min_side_px", "roi"}
+        if unknown:
+            raise ValueError(f"unknown detection options: {sorted(unknown)}")
+        self.rejected_reduced = 0
+        self.rejected_unconfirmed = 0
         self.coverage_model = CoverageModel(calibration, min_side_px=min_side_px, **(coverage or {}))
         self.K, self.dist, _ = calibration_arrays(calibration)
         self.frames = 0
@@ -96,28 +109,44 @@ class BeaconPipeline:
         return out
 
     # ------------------------------------------------------------------ detection
+    @staticmethod
+    def _side(pts):
+        return float(np.mean([np.linalg.norm(pts[k] - pts[(k + 1) % 4]) for k in range(4)]))
+
     def _detect_in(self, image, scale, offset=(0.0, 0.0)):
-        """Raw ArUco detection on ``image`` (possibly reduced by ``scale``); corners in full-resolution pixels."""
+        """Raw ArUco detection on ``image`` (possibly reduced by ``scale``).
+
+        Returns ``(marker_id, corners in the input image's pixels, side in the searched image)``."""
         corners, ids, _ = self.detector.detector.detectMarkers(image)
         out = []
         if ids is None:
             return out
         for c, i in zip(corners, ids.ravel()):
             if int(i) in self.sizes:
-                out.append((int(i), c.reshape(4, 2).astype(np.float64) / scale + np.asarray(offset)))
+                raw = c.reshape(4, 2).astype(np.float64)
+                out.append((int(i), raw / scale + np.asarray(offset), self._side(raw)))
         return out
 
-    def _refine(self, gray, pts, scale):
-        if scale >= 1.0:
-            return pts
-        win = max(2, int(round(1.5 / scale)))
-        refined = pts.astype(np.float32).reshape(-1, 1, 2).copy()
-        cv2.cornerSubPix(gray, refined, (win, win), (-1, -1),
-                         (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.01))
-        return refined.reshape(4, 2).astype(np.float64)
+    def _confirm(self, gray, marker, pts):
+        """Detect ``marker`` again at full resolution around ``pts``; its full-resolution corners, or None."""
+        h, w = gray.shape[:2]
+        side = self._side(pts)
+        margin = max(8.0, 0.6 * side)
+        xa, ya = max(0, int(pts[:, 0].min() - margin)), max(0, int(pts[:, 1].min() - margin))
+        xb, yb = min(w, int(pts[:, 0].max() + margin) + 1), min(h, int(pts[:, 1].max() + margin) + 1)
+        if xb - xa < 8 or yb - ya < 8:
+            return None
+        centre = pts.mean(axis=0)
+        best = None
+        for i, full, _ in self._detect_in(gray[ya:yb, xa:xb], 1.0, (xa, ya)):
+            d = float(np.linalg.norm(full.mean(axis=0) - centre))
+            if i == marker and d < 0.5 * side and (best is None or d < best[0]):
+                best = (d, full)
+        return None if best is None else best[1]
 
     def detect(self, gray):
-        """[(marker_id, corners full-res)] with the configured downsampling / ROI strategy."""
+        """[(marker_id, corners at calibration resolution, side in the searched image)] with the configured
+        downsampling / ROI strategy."""
         cfg = self.detection
         reduced = int(cfg.get("decode_reduced", 1))
         scale = float(cfg.get("scale", 1.0))
@@ -129,7 +158,11 @@ class BeaconPipeline:
         if full:
             self.full_scans += 1
             image = gray if scale >= 1.0 else cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-            found = [(i, self._refine(gray, pts, scale)) for i, pts in self._detect_in(image, scale)]
+            found = self._detect_in(image, scale)
+            if scale < 1.0:
+                # Corners of the reduced image are only a hint: confirmed (or not) at full resolution.
+                found = [(i, full if full is not None else pts, side if full is not None else -1.0)
+                         for i, pts, side in found for full in [self._confirm(gray, i, pts)]]
         else:
             margin = int(roi.get("margin_px", 120)) / reduced
             for x0, y0, x1, y1 in self.roi_boxes:
@@ -139,12 +172,17 @@ class BeaconPipeline:
                     continue
                 found += self._detect_in(gray[ya:yb, xa:xb], 1.0, (xa, ya))
             seen = {}
-            for i, pts in found:                      # overlapping windows may find a marker twice
-                seen.setdefault((i, int(pts[:, 0].mean() // 4), int(pts[:, 1].mean() // 4)), (i, pts))
+            for i, pts, side in found:                # overlapping windows may find a marker twice
+                seen.setdefault((i, int(pts[:, 0].mean() // 4), int(pts[:, 1].mean() // 4)), (i, pts, side))
             found = list(seen.values())
-        self.roi_boxes = [(pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()) for _, pts in found]
+        self.roi_boxes = [(pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()) for _, pts, _ in found]
         # Back to the calibration's pixel grid when the decoder reduced the image.
-        return [(i, pts * reduced + (reduced - 1) / 2.0) for i, pts in found] if reduced > 1 else found
+        return [(i, pts * reduced + (reduced - 1) / 2.0, side) for i, pts, side in found] if reduced > 1 else found
+
+    def reduced_search(self):
+        """True when markers are searched in an image smaller than the calibration's."""
+        cfg = self.detection
+        return int(cfg.get("decode_reduced", 1)) > 1 or float(cfg.get("scale", 1.0)) < 1.0
 
     def process_gray(self, gray, time_s, frame_sequence, mask_region=None):
         self.frames += 1
@@ -154,8 +192,23 @@ class BeaconPipeline:
         detections = self.detect(gray)
         t1 = time.perf_counter()
         observations = []
-        for k, (marker, pts) in enumerate(detections):
+        min_side = float(self.detection.get("min_side_px", 14.0))
+        reduced = self.reduced_search()
+        for k, (marker, pts, searched_side) in enumerate(detections):
             obs_id = f"{self.team}-{self.camera_id}:{frame_sequence}:{k}"
+            if searched_side < 0:
+                # Found in the reduced image, not confirmed at full resolution: not localised.
+                self.rejected_unconfirmed += 1
+                if marker in self.localizers:
+                    observations.append(self._too_small_reduced(marker, pts, searched_side, time_s, source, obs_id,
+                                                                "rejected"))
+                continue
+            if reduced and searched_side < min_side:
+                # Too small where it was found: its corners are not reliable enough to localise it.
+                self.rejected_reduced += 1
+                if marker in self.localizers:
+                    observations.append(self._too_small_reduced(marker, pts, searched_side, time_s, source, obs_id))
+                continue
             det = MarkerDetection(marker, pts, square_pose_candidates(pts, self.sizes[marker], self.K, self.dist))
             if marker in self.localizers:
                 observations.append(self._robot(det, time_s, source, obs_id))
@@ -171,6 +224,13 @@ class BeaconPipeline:
         self.timing["pose_s"] += t2 - t1
         self.timing["coverage_s"] += t3 - t2
         return observations
+
+    def _too_small_reduced(self, marker, pts, searched_side, time_s, source, obs_id, validity="too_small"):
+        center = pts.mean(axis=0)
+        return Observation("robot", time_s, None, isotropic_covariance(0.0), None, 2 * math.pi,
+                           robot_identity(self.robot_markers[marker], marker), False, validity,
+                           {"side_px": self._side(pts), "detect_side_px": round(max(searched_side, 0.0), 2),
+                            "image_xy": [float(center[0]), float(center[1])]}, source, obs_id)
 
     def _robot(self, det, time_s, source, obs_id):
         loc = self.localizers[det.marker_id]

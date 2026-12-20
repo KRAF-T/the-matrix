@@ -13,8 +13,8 @@ Strategies (``BeaconPipeline`` ``detection`` options):
 
 * ``full``: decode and detect at full resolution;
 * ``decode/2``, ``decode/4``: the JPEG decoder produces the reduced image (``IMREAD_REDUCED_GRAYSCALE_n``);
-* ``scale 0.5``, ``scale 0.25``: full decode, detection on an ``INTER_AREA`` downsampled copy, corners refined
-  at full resolution (``cornerSubPix``);
+* ``scale 0.5``, ``scale 0.25``: full decode, detection on an ``INTER_AREA`` downsampled copy, each marker
+  confirmed by a detection in a full-resolution window around it (corners from that detection);
 * ``roi``: windows (margin 120 px) around the markers of the previous frame, full scan every 10 frames.
 
 Reported per resolution x strategy: median decode, detection, pose and coverage time per frame, markers found per
@@ -163,7 +163,8 @@ def run(base_cal, frames=12, resolutions=RESOLUTIONS, strategies=STRATEGIES):
                          "error_mm_max": round(max(errors), 1) if errors else None,
                          "min_side_px": round(min(s[3] for _, shown in sequence for s in shown), 1) if any(shown for _, shown in sequence) else None,
                          "jpeg_kb": round(statistics.median(len(j) for j, _ in sequence) / 1024, 1),
-                         "full_scans": pipeline.full_scans})
+                         "full_scans": pipeline.full_scans, "rejected_too_small": pipeline.rejected_reduced,
+                         "rejected_unconfirmed": pipeline.rejected_unconfirmed})
             print(json.dumps(rows[-1]), flush=True)
     return rows
 
@@ -171,11 +172,12 @@ def run(base_cal, frames=12, resolutions=RESOLUTIONS, strategies=STRATEGIES):
 def markdown(rows, machine):
     lines = [f"Measured on: {machine} (OpenCV {cv2.__version__}). **Not a Raspberry Pi measurement.**", "",
              "Times: medians per frame, except 'Detect mean' (includes the ROI strategy's periodic full scans).", "",
-             "| Resolution | Strategy | Decode ms | Detect ms | Detect mean | Pose ms | Coverage ms | Total ms | Found / in view | Error p50 / max (mm) | Min side px |",
-             "|---|---|---|---|---|---|---|---|---|---|---|"]
+             "| Resolution | Strategy | Decode ms | Detect ms | Detect mean | Pose ms | Coverage ms | Total ms | Found / in view | Rejected small / unconfirmed | Error p50 / max (mm) | Min side px |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         lines.append(f'| {r["resolution"]} ({r["megapixels"]} MP) | {r["strategy"]} | {r["decode_ms"]} | {r["detect_ms"]} | '
                      f'{r["detect_ms_mean"]} | {r["pose_ms"]} | {r["coverage_ms"]} | {r["total_ms"]} | {r["found_per_frame"]} / {r["in_view_per_frame"]} | '
+                     f'{r["rejected_too_small"]} / {r["rejected_unconfirmed"]} | '
                      f'{r["error_mm_p50"]} / {r["error_mm_max"]} | {r["min_side_px"]} |')
     return "\n".join(lines) + "\n"
 

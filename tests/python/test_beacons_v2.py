@@ -186,6 +186,55 @@ class CoverageModelTests(unittest.TestCase):
         self.assertEqual(coverage_cell(masked, 0.0, 0.0), CELL_OCCLUDED)
 
 
+@unittest.skipUnless(HAVE_CV, "OpenCV not available")
+class ReducedDetectionTests(unittest.TestCase):
+    """Downsampled detection: small markers are refused, the others confirmed at full resolution."""
+
+    def frame(self, w, h):
+        import cv2
+        from beacons.resolution_study import DEFAULT_CALIBRATION, PLATES, Renderer, calibration_at
+        from sensor_foundations.contracts import CameraCalibration, from_json
+        cal = calibration_at(from_json(CameraCalibration, __import__("json").dumps(DEFAULT_CALIBRATION)), w, h)
+        img, shown = Renderer(cal).render(PLATES)
+        return cal, cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes(), shown
+
+    def errors(self, out, shown):
+        errs = []
+        for o in out:
+            if o.valid:
+                truth = min((s for s in shown if s[0] == o.identity["marker"]["id"]),
+                            key=lambda s: math.hypot(s[1] - o.position_m[0], s[2] - o.position_m[1]))
+                errs.append(1000 * math.hypot(truth[1] - o.position_m[0], truth[2] - o.position_m[1]))
+        return errs
+
+    def test_small_markers_refused_not_mislocated(self):
+        from beacons.perception import BeaconPipeline
+        for (w, h), detection in (((1920, 1080), {"scale": 0.5}), ((2328, 1748), {"decode_reduced": 2}),
+                                  ((2328, 1748), {"scale": 0.25})):
+            cal, jpeg, shown = self.frame(w, h)
+            pipeline = BeaconPipeline("yellow", cal, camera_id="central", detection=detection)
+            out = pipeline.process_jpeg(jpeg, 1.0, 0)
+            self.assertTrue(all(e < 5.0 for e in self.errors(out, shown)), (w, detection, self.errors(out, shown)))
+            refused = [o for o in out if not o.valid and o.validity == "too_small" and "detect_side_px" in o.quality]
+            self.assertGreater(len(refused), 0, (w, detection))
+            self.assertTrue(all(o.position_m is None and o.quality["detect_side_px"] < 16 for o in refused))
+            self.assertEqual(pipeline.rejected_reduced, len(refused))
+
+    def test_full_resolution_confirmation_keeps_accuracy(self):
+        from beacons.perception import BeaconPipeline
+        cal, jpeg, shown = self.frame(4624, 3472)
+        out = BeaconPipeline("yellow", cal, camera_id="central", detection={"scale": 0.5}).process_jpeg(jpeg, 1.0, 0)
+        errs = self.errors(out, shown)
+        self.assertEqual(len(errs), len(shown))
+        self.assertLess(max(errs), 2.0)
+
+    def test_unknown_detection_option_refused(self):
+        from beacons.perception import BeaconPipeline
+        cal, _, _ = self.frame(640, 360)
+        with self.assertRaises(ValueError):
+            BeaconPipeline("yellow", cal, detection={"scal": 0.5})
+
+
 class SupervisedIsolationTests(unittest.TestCase):
     def test_each_team_gets_only_its_own_link(self):
         import json

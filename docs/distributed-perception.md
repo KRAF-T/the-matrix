@@ -456,13 +456,15 @@ Options de détection d'une balise (`node.detection`, `BeaconPipeline(detection=
 
 | Option | Effet |
 |---|---|
-| `scale` (< 1) | détection sur une copie réduite (`INTER_AREA`), coins raffinés en pleine résolution (`cornerSubPix`) |
+| `scale` (< 1) | détection sur une copie réduite (`INTER_AREA`), puis **confirmation** de chaque marqueur par une détection dans une fenêtre de l'image complète (coins de pleine résolution) ; non retrouvé → observation invalide `rejected` |
+| `min_side_px` | 16 par défaut : quand l'image cherchée est réduite, un marqueur plus petit **dans l'image réduite** devient une observation invalide `too_small` (`quality.detect_side_px`) |
 | `decode_reduced` (2, 4, 8) | le décodeur JPEG produit directement l'image réduite ; utile seulement en simulation (un Pi reçoit du YUV) |
 | `roi` | `{"enabled", "margin_px", "full_scan_every"}` : entre deux balayages complets, détection seulement autour des marqueurs de l'image précédente |
 
 Synthèse de l'étude (`python -m beacons.resolution_study`, rapport § 6.4, mesures sur le Mac) : la résolution
 sert d'abord la portée (plaque la plus lointaine : 14,5 px en 1080p, sous le seuil de 18 px ; 46 px en 16 MP).
-En 16 MP, la détection pleine image coûte ≈ 200 ms ; le sous‑échantillonnage ×0,5 avec raffinement garde toutes
-les plaques à ≤ 1,4 mm pour ≈ 28 ms, et le suivi par ROI descend à ≈ 9 ms entre deux balayages complets. Un
-sous‑échantillonnage plus fort crée des positions fausses sur les petites plaques : ne pas descendre sous
-≈ 12 px de côté dans l'image réduite. Les temps sur Raspberry Pi restent à mesurer.
+En 16 MP, la détection pleine image coûte ≈ 190 ms ; le sous‑échantillonnage ×0,5 confirmé garde toutes les
+plaques à la précision de la pleine résolution (≤ 0,6 mm) pour ≈ 33 ms, et le suivi par ROI descend à ≈ 9 ms
+entre deux balayages complets. Sans garde-fou, les petites plaques de l'image réduite donnaient des positions
+fausses de plusieurs centimètres ; le seuil et la confirmation les transforment en observations invalides
+(erreur maximale 2,6 mm sur toute l'étude). Les temps sur Raspberry Pi restent à mesurer.

@@ -437,6 +437,8 @@ class BeaconNode:
                 "camera_error": self.camera.error, "processing_ms": {"mean": round(sum(p) / len(p), 2) if p else None,
                                                                      "p50": q(0.5), "p95": q(0.95), "max": q(1.0)},
                 "pipeline_ms_per_frame": timing, "full_scans": self.pipeline.full_scans,
+                "rejected_too_small_reduced": self.pipeline.rejected_reduced,
+                "rejected_unconfirmed": self.pipeline.rejected_unconfirmed,
                 "adaptive": {"final_hz": round(self.adaptive.hz, 2), "history": self.adaptive.history[-200:]}
                 if self.adaptive.enabled else None,
                 "config": self.cfg.__dict__}
