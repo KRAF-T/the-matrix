@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_PHYSICS = {'dual_gripper_contention', 'collisions', 'gripper', 'gripper_border', 'gripper_collision',
-                  'gripper_geometry', 'match_controls', 'match_zone', 'mecanum', 'opponent_collision'}
+                  'gripper_geometry', 'gripper_stack', 'match_controls', 'match_zone', 'mecanum', 'opponent_collision'}
 GRAPHICAL = {'camera_effects_render', 'camera_scene_motion', 'lossless_camera_smoke'}
 FIXTURES = {'lossless_camera_smoke': 'lossless-cameras.json', 'dual_camera_geometry': 'dual-dynamics.json', 'dual_dynamics_config': 'dual-dynamics.json', 'dual_lidar_config': 'dual-lidar.json', 'configuration': 'configuration.json', 'camera_crop': 'camera-crop.json',
             'camera_degradation': 'camera-degradation.json', 'camera_effects_config': 'camera-effects.json',
