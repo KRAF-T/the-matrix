@@ -173,6 +173,13 @@ func handle(line: String) -> void:
 						"open": actuator.open()
 						"close": actuator.close()
 						"lift": actuator.lift_clearance()
+						"lift_stack":
+							if not actuator.has_method("lift_stack"):
+								error = "levage de pile non configuré"
+							elif not is_instance_valid(actuator.held) or absf(actuator.height - 0.055) > 0.008:
+								error = "levage de pile exige une pierre tenue au niveau 1"
+							else:
+								actuator.lift_stack()
 						"level1": actuator.set_level(0)
 						"level2": actuator.set_level(1)
 						"level3": actuator.set_level(2)
