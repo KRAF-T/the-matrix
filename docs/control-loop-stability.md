@@ -138,6 +138,12 @@ principale (vue 3D + dashboard) : 57 rendus forcés/s de ~11 ms, soit ~60 % du t
 * les demandes des deux équipes dans un même pas partagent un seul rendu (30/s au lieu de 57) ;
 * le contenu des images, leurs instants d'acquisition et leurs fréquences restent identiques.
 
+> **Correction (SIMULATOR-CONSOLIDATION-001).** Désactiver le viewport racine empêchait aussi le rendu des
+> viewports caméra : l'image lue était celle de la capture précédente (première image vide, puis un rendu de
+> fenêtre de retard). Le rendu forcé coupe désormais les mises à jour de la fenêtre au lieu de la désactiver ; les
+> images correspondent de nouveau à l'instant d'acquisition, avec la même cadence (30 rendus forcés/s). Voir
+> [validation/SIMULATOR-CONSOLIDATION-001.md](validation/SIMULATOR-CONSOLIDATION-001.md).
+
 **E3, fenêtre plafonnée (`dashboard_hz`).** La fenêtre (vue 3D + dashboard) n'est redessinée qu'à la fréquence
 demandée (30 Hz dans les configurations de match), et la vsync est coupée. La physique n'attend donc plus
 l'écran. Les caméras ne sont pas touchées.
