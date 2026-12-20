@@ -1,0 +1,14 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "script": "hardware_lab/v2_stack_friction.gd",
+  "script_sha256": "89147c247f78c6583c8745107830f42f1abc2225c39973ff2c2ac01d781f1f5f",
+  "log_sha256": "a31bc0d59ee6d00a2cfdefc358cd71632dd24f4b8aeca6f7b254c334e87450e6",
+  "engine": "Godot 4.7.1",
+  "command": "godot --headless --path . --fixed-fps 120 --script res://hardware_lab/v2_stack_friction.gd -- --physics",
+  "dependencies": {
+    "hardware_lab/v2_stack_friction.gd": "89147c247f78c6583c8745107830f42f1abc2225c39973ff2c2ac01d781f1f5f",
+    "gripper.gd": "315da9af09db526952caa74dae3cf5c7324c7c3d5df2b5929d03b72ab827a005",
+    "arena.gd": "56cd891890ef7e4540dc0635437dcf73215d49b9a811afd86febcaa6efcacd39",
+    "main.tscn": "0166dd4741327a08b4ceefa3354dd17d8302a1c96336d300e6a4821ece771709"
+  }
+}

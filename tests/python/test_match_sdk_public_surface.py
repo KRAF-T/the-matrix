@@ -30,7 +30,7 @@ class PublicSurfaceTest(unittest.TestCase):
         import match_sdk
         names = {n for n in dir(match_sdk.MatchRobot) if not n.startswith('_')}
         self.assertEqual(names, {'camera_calibrations', 'clock_offset', 'close', 'configuration', 'drive', 'gravity_m_s2',
-                                 'gripper', 'imu_mount', 'inventory', 'marker_id', 'match_session_id', 'measurements', 'owner_id',
+                                 'experimental_hardware_samples', 'gripper', 'imu_mount', 'inventory', 'marker_id', 'match_session_id', 'measurements', 'owner_id',
                                  'ready', 'sensor_stream', 'session_id', 'set_wheels', 'start_sensors', 'status', 'stop', 'transport_timing',
                              'wait_started'})
         self.assertFalse({'odometry', 'pose', 'truth', 'evaluation'} & {n.lower() for n in names})

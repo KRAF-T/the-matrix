@@ -152,6 +152,25 @@ class MatchRobot:
                 'imu': bool(settings.get('imu_enabled', True)),
                 'wheel_encoders': bool(settings.get('encoders_enabled', True))}
 
+    def experimental_hardware_samples(self):
+        """Consume opt-in physical range, depth-map and binary-contact samples.
+
+        This independent polling channel has bounded buffering and is not part of
+        ``measurements()`` or session recording. Distances are metres, times are
+        simulation seconds; see configuration for sensor frames and geometry.
+        """
+        response = self.connection.request('hardware_samples')
+        if response.get('hardware_owner_id') != self.team:
+            raise ValueError('hardware sensor owner does not match robot')
+        if response.get('hardware_session_id') != self.session_id:
+            raise ValueError('hardware sensor session does not match robot')
+        if response.get('hardware_match_session_id', '') != self.match_session_id:
+            raise ValueError('hardware sensor match session does not match robot')
+        samples = response['hardware_samples']
+        if any(sample.get('team') != self.team for sample in samples):
+            raise ValueError('hardware sample team does not match robot')
+        return samples
+
     def ready(self):
         """Signal readiness; both controllers must signal before the clock runs."""
         return self._track(self.connection.request('start'))
@@ -198,7 +217,7 @@ class MatchRobot:
         return self._track(self.connection.request('stop'))
 
     def gripper(self, command):
-        if command not in ('open', 'close', 'lift', 'level1', 'level2', 'level3'):
+        if command not in ('open', 'close', 'lift', 'lift_stack', 'level1', 'level2', 'level3'):
             raise ValueError('unknown gripper command')
         return self._track(self.connection.request('gripper', command=command))
 

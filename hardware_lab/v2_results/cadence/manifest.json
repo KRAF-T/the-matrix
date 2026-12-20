@@ -1,0 +1,7 @@
+{
+  "revision": "549ce454bf95dc077d6c603414b78f29d0db67e6",
+  "script_sha256": "e930dce4766c16da2be3b89e5f9180b8d20087a488ec9b04b32ab2e59e878a62",
+  "directional_sha256": "d1423b30c9388c16a1482e71cd31f91a38406b276750860e07ed046bad63453c",
+  "contact_sha256": "05cd773f63466deb75cfdb83845a59bd7c476a34901cc1a6bc477dc1aab8742c",
+  "command": "godot --headless --path . --script res://hardware_lab/v2_sensor_cadence_test.gd"
+}

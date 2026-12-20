@@ -1,0 +1,47 @@
+{
+  "truth_samples": 750,
+  "variant": {
+    "team": "blue",
+    "matched_estimates": 1666,
+    "unmatched_estimates": 2,
+    "position_m": {
+      "p50": 0.019893465507797185,
+      "p95": 0.05463808624650539,
+      "max": 0.05711314735088969
+    },
+    "yaw_deg": {
+      "p50": 0.2617858204555256,
+      "p95": 0.3653920187684283,
+      "max": 1.1174232900436882
+    },
+    "velocity_tracking_m_s": {
+      "p50": 0.0016440204315858891,
+      "p95": 0.2030389065894291,
+      "samples": 1663,
+      "window_s": 0.2,
+      "delay_compensated": false
+    }
+  },
+  "reference": {
+    "team": "yellow",
+    "matched_estimates": 1676,
+    "unmatched_estimates": 2,
+    "position_m": {
+      "p50": 0.015940207277584908,
+      "p95": 0.044949098312048325,
+      "max": 0.04819346997381002
+    },
+    "yaw_deg": {
+      "p50": 0.2079627472389771,
+      "p95": 0.5157260944622084,
+      "max": 1.4542239101840804
+    },
+    "velocity_tracking_m_s": {
+      "p50": 0.0024571746465228777,
+      "p95": 0.20772978397728759,
+      "samples": 1673,
+      "window_s": 0.2,
+      "delay_compensated": false
+    }
+  }
+}

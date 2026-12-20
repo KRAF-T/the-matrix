@@ -1,0 +1,57 @@
+{
+ "classification": "success",
+ "success": true,
+ "grasp_success": true,
+ "placement_success": true,
+ "arrival": {
+  "fully_inside": true,
+  "partially_inside": true,
+  "final_pose": [
+   -0.00967360660433769,
+   1.30455195903778,
+   -1.58047294616699
+  ],
+  "time_s": 100.0
+ },
+ "position_error_m": {
+  "mean": 0.005333513555905041,
+  "max": 0.01613264589345689,
+  "final": 0.006365222483978939,
+  "max_at": {
+   "t": 2.69999999999999,
+   "state": "TARGET_SELECTION"
+  }
+ },
+ "alignment_before_grasp": {
+  "forward_m": 0.2510202111041389,
+  "lateral_m": -0.0021035248608586524,
+  "forward_error_m": 0.0010202111041389128,
+  "yaw_error_rad": -0.005495561956195038,
+  "stone_z_m": 0.271406680345535
+ },
+ "completion_time_s": 92.85000000002,
+ "first_failure": null,
+ "score": {
+  "stones_in_zones": 3,
+  "walls": 1,
+  "arrival": 10,
+  "zones": {
+   "wall_diag_back": {
+    "stones": 3,
+    "levels": [
+     0,
+     1,
+     2
+    ],
+    "wall": true,
+    "z": [
+     0.271,
+     0.163,
+     0.054
+    ]
+   }
+  },
+  "total": 18,
+  "t": 100.0
+ }
+}

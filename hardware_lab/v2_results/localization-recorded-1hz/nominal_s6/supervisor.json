@@ -1,0 +1,43 @@
+{
+  "mode": "dual",
+  "yellow": [
+    "/Users/arthur.escriou/workspace/CDR_STL/the-matrix/.venv/bin/python",
+    "hardware_lab/v2_record_program.py",
+    "--config",
+    "autonomy/configs/stack_fast.json",
+    "--log",
+    "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/localization-recorded-1hz/nominal_s6/yellow.jsonl",
+    "--metrics",
+    "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/localization-recorded-1hz/nominal_s6/yellow.metrics.json",
+    "--record",
+    "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/localization-recorded-1hz/nominal_s6/yellow.session"
+  ],
+  "blue": [
+    "/Users/arthur.escriou/workspace/CDR_STL/the-matrix/.venv/bin/python",
+    "-m",
+    "autonomy.program",
+    "--config",
+    "autonomy/configs/stack_fast.json",
+    "--log",
+    "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/localization-recorded-1hz/nominal_s6/blue.jsonl",
+    "--metrics",
+    "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/localization-recorded-1hz/nominal_s6/blue.metrics.json"
+  ],
+  "command_port": 29766,
+  "camera_port": 29765,
+  "supervisor_port": 29770,
+  "headless": false,
+  "dashboard": true,
+  "engine_args": [
+    "--disable-vsync"
+  ],
+  "godot_args": [
+    "--evaluation",
+    "--perf-log=/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/localization-recorded-1hz/nominal_s6/perf.jsonl"
+  ],
+  "sensor_config": "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/localization-recorded-1hz/nominal_s6/sensors.json",
+  "final_score": true,
+  "startup_timeout_wall_s": 90,
+  "match_timeout_wall_s": 600,
+  "evaluation_trace": "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/hardware_lab/v2_results/localization-recorded-1hz/nominal_s6/truth.jsonl"
+}

@@ -1,0 +1,25 @@
+Godot Engine v4.7.1.stable.official.a13da4feb - https://godotengine.org
+OpenGL API 4.1 Metal - 91.7 - Compatibility - Using Device: Apple - Apple M3 Pro
+
+Flux Eurobot : 127.0.0.1:29765 (640x360, 30 Hz simulés)
+Flux Eurobot : 127.0.0.1:29768 (640x360, 30 Hz simulés)
+{"event": "lifecycle", "end_reason": "", "error": "", "lifecycle": "waiting", "observation_error": "", "ok": true, "ready": [false, false], "recording_state": "inactive", "session_id": "1797762324.91114-550724", "time": 0.0}
+2026-12-20 11:25:25,549 INFO team blue marker 1 sensors {'cameras': ('central', 'lateral', 'robot'), 'lidar': True, 'imu': True, 'wheel_encoders': True}
+{"event": "lifecycle", "end_reason": "", "error": "", "lifecycle": "running", "observation_error": "", "ok": true, "ready": [true, true], "recording_state": "inactive", "session_id": "1797762324.91114-550724", "time": 0.0333333333333333}
+Traceback (most recent call last):
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 345, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 337, in main
+    run(json.loads(args.config.read_text()))
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 278, in run
+    state = read_status()
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 200, in read_status
+    state = request('status')
+  File "/Users/arthur.escriou/workspace/CDR_STL/hardware-lab-v2/match_supervisor.py", line 191, in request
+    line = stream.readline(16_000_001)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/socket.py", line 729, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+KeyboardInterrupt

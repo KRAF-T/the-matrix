@@ -44,12 +44,32 @@ def strategy_factory_from(run_cfg):
     """Strategy factory selected by the run configuration (``"strategy_class": "full"`` or ``"stack"``, plus an
     optional ``"plan"``)."""
     kind = run_cfg.get("strategy_class")
-    if kind == "stack":
+    if kind in ("stack", "v2_range_stack", "v2_tfluna_stack"):
         from .stack_match import StackMatchStrategy, StackPlanConfig
+        if kind == "v2_range_stack":
+            from hardware_lab.v2_range_stack import V2RangeStackStrategy
+            StackMatchStrategy = V2RangeStackStrategy
+        elif kind == "v2_tfluna_stack":
+            from hardware_lab.v2_tfluna_stack import V2TFLunaStackStrategy
+            StackMatchStrategy = V2TFLunaStackStrategy
         plan = _dataclass_from(StackPlanConfig, run_cfg.get("plan"))
         return lambda strategy_config, log: StackMatchStrategy(strategy_config, log, plan)
-    if kind != "full":
+    # First hardware-lab generation (FullMatchStrategy subclasses in hardware_lab/), kept selectable for the
+    # configs in hardware_lab/configs/. Experimental and opt-in by name only.
+    legacy_lab = {
+        "stack_experimental": ("hardware_lab.stack_strategy", "StackStrategy"),
+        "stack_staged_experimental": ("hardware_lab.stack_staged_strategy", "StagedStackStrategy"),
+        "stack_staged_v2_experimental": ("hardware_lab.stack_staged_v2_strategy", "StagedStackV2Strategy"),
+        "stack_clear_experimental": ("hardware_lab.stack_clear_strategy", "ClearStackStrategy"),
+        "range_stack_experimental": ("hardware_lab.range_stack_strategy", "RangeStackStrategy"),
+    }
+    if kind != "full" and kind not in legacy_lab:
         return None
     from .full_match import FullMatchStrategy, PlanConfig
+    selected = FullMatchStrategy
+    if kind in legacy_lab:
+        import importlib
+        module, name = legacy_lab[kind]
+        selected = getattr(importlib.import_module(module), name)
     plan = _dataclass_from(PlanConfig, run_cfg.get("plan"))
-    return lambda strategy_config, log: FullMatchStrategy(strategy_config, log, plan)
+    return lambda strategy_config, log: selected(strategy_config, log, plan)

@@ -1,0 +1,3 @@
+5c91987e1fcfd424755ab0664a9a66f236ff056892e267f6e06751f61ad19916  hardware_lab/results/stack-idle/source/stack_gripper.gd
+7b20025cd2dc97f7d28e532fdc587ab25d9345efed99286bcaafb42672d4149b  hardware_lab/results/stack-idle/source/stack_match.json
+dec0115817eb61d14a0e54ee0b3fe47f2131da98302d769278baacfb564abd5a  hardware_lab/results/stack-idle/source/stack_strategy.py
