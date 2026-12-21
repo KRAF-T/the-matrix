@@ -492,3 +492,46 @@ class SlipAxisAndScaleTest(unittest.TestCase):
         self.assertAlmostEqual(m.scale, 1.0)
         m.observe(10.0, 15.0)
         self.assertAlmostEqual(m.scale, 1.5)
+
+
+class ArrivalCheckTest(unittest.TestCase):
+    """The return is only over once the settled estimate says the robot is inside the throne room, near the arrival pose."""
+
+    def setup_strategy(self):
+        s = CoordinatedStackStrategy(StrategyConfig(), quiet, StackPlanConfig(), CoordinationConfig(pami_team=False))
+        s.state = "RETURN"
+        return s
+
+    def ctx(self, t, x, y):
+        from types import SimpleNamespace as NS
+        from autonomy.geometry import Pose2D
+        return NS(t=t, estimate=NS(pose=Pose2D(x, y, -1.5708), sigma_xy=0.01))
+
+    def test_the_first_arrival_does_not_stop_the_robot(self):
+        s = self.setup_strategy()
+        s.transition("SAFE_STOP", 60.0, "arrived (estimated fully inside: True)")
+        self.assertEqual(s.state, "RETURN")
+        self.assertIsNotNone(s._verify)
+
+    def test_it_stops_once_the_settled_estimate_is_inside_and_near_the_pose(self):
+        s = self.setup_strategy()
+        s.transition("SAFE_STOP", 60.0, "arrived (estimated fully inside: True)")
+        s.state_return(self.ctx(60.5, 0.0, 1.32))                    # still settling: nothing happens
+        self.assertEqual(s.state, "RETURN")
+        s.state_return(self.ctx(61.5, 0.0, 1.32))
+        self.assertEqual(s.state, "SAFE_STOP")
+
+    def test_a_pose_pulled_back_by_a_late_fix_means_another_approach(self):
+        s = self.setup_strategy()
+        s.transition("SAFE_STOP", 60.0, "arrived (estimated fully inside: True)")
+        s.state_return(self.ctx(61.5, 0.0, 1.164))                   # the late fix: 16 cm short of the pose, front outside
+        self.assertEqual(s.state, "RETURN")
+        self.assertEqual(s._verify["n"], 1)
+        self.assertIsNone(s._verify["t0"])
+
+    def test_the_check_gives_up_when_attempts_or_time_run_out(self):
+        s = self.setup_strategy()
+        s.transition("SAFE_STOP", 60.0, "arrived (estimated fully inside: True)")
+        s._verify["n"] = s.coord.verify_max
+        s.state_return(self.ctx(61.5, 0.0, 1.164))
+        self.assertEqual(s.state, "SAFE_STOP")

@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from ..field import quarry
+from ..field import YELLOW_THRONE_ROOM, quarry, robot_footprint
 from ..full_match import FullMatchStrategy, Job, _zone
 from ..geometry import Pose2D
 from ..stack_match import StackMatchStrategy
@@ -64,6 +64,10 @@ class CoordinationConfig:
     stuck_max: int = 2
     unstick_s: float = 1.0
     unstick_speed_m_s: float = 0.25
+    verify_arrival: bool = True         # after reaching the arrival pose, let the estimate settle and re-approach if it is not inside
+    verify_settle_s: float = 1.2
+    verify_tolerance_m: float = 0.03
+    verify_max: int = 3
     slip_recovery: bool = True          # breakaway boost on stalled low-speed motion, accept a stalled near-goal (control.MotionLimits)
     boost_max: float = 4.0
     relax_after_s: float = 2.0
@@ -120,12 +124,14 @@ class CoordinationMixin:
         self._stuck_ref = None
         self._stuck_count = 0
         self._last_stuck_t = -1e9
+        self._verify = None
+        self._verify_done = False
         self._unstick_until = None
         self._unstick_cmd = None
         self._decision_cache = None
         self._aborted = set()
         self._stats = {"decisions": [], "aborts": [], "learning": [], "replans": 0, "intents_sent": 0,
-                       "corridor_exit_t": None, "deadline_clear_by_s": self.corridors.clear_by_s, "stuck": []}
+                       "corridor_exit_t": None, "arrival_checks": 0, "deadline_clear_by_s": self.corridors.clear_by_s, "stuck": []}
         self.result["coordination"] = self._stats
         self.log("coordination", features={"time_management": coord.time_management, "pami_coordination": coord.pami_coordination,
                                            "pami_team": self.pami_team, "slip_recovery": coord.slip_recovery,
@@ -416,6 +422,46 @@ class CoordinationMixin:
         out = super().supervise(ctx, proposed)
         self._maybe_publish(ctx)
         return out
+
+    # -- arrival check -----------------------------------------------------------------------------------------------
+    def transition(self, new, t, reason=""):
+        """Reaching the arrival pose is not the end while the estimate may still move: on slippery ground the wheels
+        over-measure the last metres (measured: estimate 1.36 m, truth 1.17 m, then a LiDAR landmark fix pulls the estimate
+        back to the truth a second later, after the robot had already stopped 16 cm short of the throne room)."""
+        if (new == "SAFE_STOP" and self.state == "RETURN" and reason.startswith("arrived") and self.coord.verify_arrival
+                and not self._verify_done):
+            n = 0 if self._verify is None else self._verify["n"]
+            self._verify = {"t0": t, "n": n}
+            self.log("arrival_check", t=t, attempt=n, phase="settling")
+            return
+        super().transition(new, t, reason)
+
+    def state_return(self, ctx):
+        v = self._verify
+        if v is None:
+            return super().state_return(ctx)
+        from ..control import BodyCommand
+        if v["t0"] is None:
+            return super().state_return(ctx)               # approaching again: the base return drives to the arrival pose
+        if ctx.t - v["t0"] < self.coord.verify_settle_s:
+            return BodyCommand()
+        p, g = ctx.estimate.pose, Pose2D(*self.cfg.arrival_pose)
+        off = math.hypot(p.x - g.x, p.y - g.y)
+        inside = YELLOW_THRONE_ROOM.contains(robot_footprint(p))
+        time_left = self.cfg.final_stop_time_s - ctx.t
+        good = inside and off <= self.coord.verify_tolerance_m
+        self.log("arrival_check", t=ctx.t, attempt=v["n"], inside=inside, offset_m=round(off, 3), good=good,
+                 sigma_xy=ctx.estimate.sigma_xy)
+        if good or v["n"] >= self.coord.verify_max or time_left < 4.0:
+            self._verify_done = True
+            self._stats["arrival_checks"] = v["n"] + 1
+            self.result["arrival_estimate"] = {"inside": inside, "pose": p.as_list()}
+            super().transition("SAFE_STOP", ctx.t, f"arrived (estimated fully inside: {inside}, checked {v['n'] + 1}x)")
+            return BodyCommand()
+        self._verify = {"t0": None, "n": v["n"] + 1}        # not there: approach again, check again when done
+        self.ctrl.reset()
+        self.ctrl.goal = None
+        return BodyCommand()
 
     # -- stuck detection ---------------------------------------------------------------------------------------------
     def _stuck_guard(self, ctx, proposed):
