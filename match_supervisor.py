@@ -351,7 +351,7 @@ def run(config):
             return {**score, 'detail': detail}
 
         if beacons is not None:
-            beacons.start(tokens, station_team=beacons.pami_team)
+            beacons.start(tokens, station_team=beacons.pami_team, env_hook=child_env)
             print(json.dumps({'event': 'beacons', 'teams': beacons.teams, 'out': str(beacons.out)}), flush=True)
         controllers = {}
         for team, command in [('yellow', yellow), ('blue', blue)]:
@@ -388,8 +388,10 @@ def run(config):
                                  max_step_s=vclock_config.get('max_step_s', 0.1),
                                  step_timeout_wall_s=vclock_config.get('step_timeout_wall_s', 20.0),
                                  trace_path=vclock_config.get('trace'),
-                                 ordered=bool(vclock_config.get('ordered', False)))
-            clock.wait_for(list(controllers), startup_timeout)
+                                 # Several beacons feed one emulated radio: its seeded draws need a fixed arrival order.
+                                 ordered=bool(vclock_config.get('ordered', beacons is not None)))
+            clock.wait_for(list(controllers) + (beacons.process_names() if beacons is not None else []),
+                           startup_timeout)
             driver.initial_barrier()
         started_at = None
         last_state = None

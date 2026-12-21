@@ -1,9 +1,12 @@
 """Virtual clock shim and clock server, without the simulator (SIMULATION-BATCH-SCALE-001)."""
 import json
 import os
+import socket
+import struct
 import subprocess
 import sys
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -60,8 +63,77 @@ ORDER_PROGRAM = textwrap.dedent('''
 ''')
 
 
-def run_program(server, name, program=PROGRAM):
+# A camera-like reader and a UDP exchange between two programs: both must complete at exact virtual instants.
+CAMERA_PROGRAM = textwrap.dedent('''
+    import json, os, threading, time
+    from camera_stream import frames
+    port = int(os.environ['TEST_PORT'])
+    seen, t0 = [], time.monotonic()
+    def read():
+        for frame in frames(port, timeout=30.0):
+            seen.append([frame.time_s, round(time.monotonic() - t0, 3)])
+    threading.Thread(target=read, daemon=True).start()
+    for _ in range(5):
+        time.sleep(0.05)
+        print(json.dumps([frame for frame, _ in seen]), flush=True)
+''')
+
+UDP_RECEIVER = textwrap.dedent('''
+    import json, os, socket, threading, time
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(('127.0.0.1', int(os.environ['TEST_PORT'])))
+    got = []
+    def read():
+        while True:
+            got.append(s.recvfrom(100)[0].decode())
+    threading.Thread(target=read, daemon=True).start()
+    for _ in range(12):
+        time.sleep(0.05)
+        print(json.dumps(got), flush=True)
+''')
+
+UDP_SENDER = textwrap.dedent('''
+    import os, socket, time
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    time.sleep(0.12)
+    for i in range(8):
+        time.sleep(0.05)
+        s.sendto(str(i).encode(), ('127.0.0.1', int(os.environ['TEST_PORT'])))
+''')
+
+
+class FrameServer:
+    """Stands in for the simulator: writes one EVT5 packet per grant, only after ``delay`` wall seconds."""
+
+    def __init__(self, delay=0.03):
+        self.listener = socket.socket()
+        self.listener.bind(('127.0.0.1', 0))
+        self.listener.listen(1)
+        self.port, self.delay, self.sent, self.peer = self.listener.getsockname()[1], delay, 0, None
+
+    def request(self, action, **kw):
+        state = {'lifecycle': 'running', 'time': 0.0, 'physics_tick': 0}
+        if action == 'grant' and self.port in kw['camera_ports']:
+            if self.peer is None:
+                self.peer, _ = self.listener.accept()
+            time.sleep(self.delay)                  # a slow renderer: the program must still see it at this instant
+            raw = json.dumps({'schema_version': 1, 'session_id': 's', 'sequence': self.sent,
+                              'acquisition_time_s': self.sent, 'acquisition_monotonic_us': 0, 'cameras': [],
+                              'lidar': {'time_s': 0, 'monotonic_us': 0, 'distances': []}}).encode()
+            self.peer.sendall(b'EVT5' + struct.pack('<I', len(raw)) + raw)
+            self.sent += 1
+        state['camera_sent'] = {str(self.port): self.sent}
+        return state
+
+    def close(self):
+        for sock in (self.peer, self.listener):
+            if sock is not None:
+                sock.close()
+
+
+def run_program(server, name, program=PROGRAM, extra=None):
     env = os.environ.copy()
+    env.update(extra or {})
     env.update(MATRIX_VCLOCK_ADDR=server.address, MATRIX_VCLOCK_NAME=name,
                PYTHONPATH=SITE_DIR + os.pathsep + env.get('PYTHONPATH', ''))
     return subprocess.Popen([sys.executable, '-c', program], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
@@ -83,6 +155,44 @@ class VirtualClockTests(unittest.TestCase):
     def setUp(self):
         self.server = ClockServer()
         self.addCleanup(self.server.close)
+
+    def run_lockstep(self, children, request):
+        driver = ClockDriver(self.server, request, 100, step_timeout_wall_s=5)
+        self.server.wait_for([name for name, _ in children], 15)
+        driver.initial_barrier()
+        for _ in range(2000):
+            if all(child.poll() is not None for name, child in children):
+                break
+            driver.step()
+        return driver
+
+    def test_a_frame_is_seen_at_the_instant_it_was_written_for_however_slow(self):
+        frames_server = FrameServer()
+        self.addCleanup(frames_server.close)
+        child = run_program(self.server, 'camera', CAMERA_PROGRAM, {'TEST_PORT': str(frames_server.port)})
+        driver = self.run_lockstep([('camera', child)], frames_server.request)
+        out, _ = child.communicate(timeout=20)
+        counts = [len(json.loads(line)) for line in out.splitlines()]
+        self.assertEqual(driver.forced, 0)
+        self.assertEqual(counts, sorted(counts))
+        # One packet per grant and a grant per sleep: every wake-up sees all packets written before its instant.
+        self.assertEqual(counts, [counts[0] + i * (counts[1] - counts[0]) for i in range(len(counts))])
+        self.assertGreater(counts[-1], 0)
+
+    def test_datagrams_are_received_before_time_moves_on(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = str(probe.getsockname()[1])
+        children = [(name, run_program(self.server, name, program, {'TEST_PORT': port}))
+                    for name, program in (('receiver', UDP_RECEIVER), ('sender', UDP_SENDER))]
+        driver = self.run_lockstep(children, lambda action, **kw: {'lifecycle': 'running'})
+        out = children[0][1].communicate(timeout=20)[0]
+        children[1][1].communicate(timeout=20)
+        counts = [len(json.loads(line)) for line in out.splitlines()]
+        self.assertEqual(driver.forced, 0)
+        self.assertEqual(counts[:3], [0, 0, 0])
+        self.assertEqual(counts[-1], 8)
+        self.assertEqual(counts[3:11], list(range(counts[3], counts[3] + 8)))
 
     def test_timeline_follows_virtual_time_not_wall_time(self):
         child = run_program(self.server, 'only')

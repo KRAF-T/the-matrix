@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PORT_STRIDE = 32          # ports reserved per worker slot: command(2), camera(2+3), supervisor, PAMI and station ports
+PORT_STRIDE = 64          # ports reserved per worker slot: command(2), camera(2+3), supervisor, PAMI, station, beacons
 
 PROFILE_KEYS = {'clock', 'headless', 'render_main', 'cameras', 'display', 'engine_args', 'godot_args', 'godot_env', 'env',
                 'sensor_overlay', 'virtual_clock', 'supervisor', 'fidelity', 'description', 'evaluation', 'trace_every', 'perf_log', 'controller_threads', 'hashseed'}
@@ -131,8 +131,10 @@ def ports_for_slot(base, slot, used_blocks=()):
         if first + PORT_STRIDE > 65000:
             raise RuntimeError('no free port block')
         ports = {'command': first, 'camera': first + 8, 'supervisor': first + 16, 'pami_base': first + 20,
-                 'station_command': first + 24, 'station_camera': first + 25}
-        wanted = [first, first + 1, first + 8, first + 11, first + 16, first + 20, first + 21, first + 24, first + 25]
+                 'station_command': first + 24, 'station_camera': first + 25,
+                 'beacon_cameras': first + 32, 'beacon_udp': first + 46}       # TCP +32..+45, UDP +46..+63
+        wanted = [first, first + 1, first + 8, first + 11, first + 16, first + 20, first + 21, first + 24, first + 25,
+                  *(first + 32 + i for i in (0, 1, 2, 3, 10, 11, 12, 13))]
         if block not in used_blocks and all(port_is_free(p) for p in wanted):
             return block, ports
         block += 1
@@ -150,6 +152,23 @@ def _fill(value, fields):
 
 THREAD_VARIABLES = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS',
                     'NUMEXPR_NUM_THREADS', 'OPENCV_FOR_THREADS_NUM')
+
+
+def scenario_beacons(campaign, strategy, scenario):
+    """The ``beacons`` section of a match: the strategy's (or the campaign's), overlaid by the scenario's."""
+    base = strategy.get('beacons', campaign.get('beacons'))
+    return None if not base else deep_merge(base, scenario.get('beacons', {}))
+
+
+def _seeded_radio(beacons, seed):
+    """Each task seed draws its own radio losses and jitter; the configured ``seed`` stays the base of the stream."""
+    out = copy.deepcopy(beacons)
+    sections = [out, *out.get('teams_override', {}).values()]
+    for section in sections:
+        for key in ('network', 'network_reverse'):
+            if key in section:
+                section[key]['seed'] = int(section[key].get('seed', 0)) + 1000 * seed
+    return out
 
 
 def controller_env(profile, clock, fields, task):
@@ -191,7 +210,7 @@ def build(task, campaign, run_dir: Path, ports):
         sim['pami']['random_seed'] = task.seed
         sim['pami'].update(base_port=ports['pami_base'], station_command_port=ports['station_command'],
                            station_camera_port=ports['station_camera'])
-    sensors = deep_merge(sensors, {k: v for k, v in scenario.items() if k != 'sensor_config'})
+    sensors = deep_merge(sensors, {k: v for k, v in scenario.items() if k not in ('sensor_config', 'beacons')})
     cameras = profile.get('cameras')
     if cameras == 'off':
         sensors = deep_merge(sensors, {'simulation': {
@@ -234,6 +253,16 @@ def build(task, campaign, run_dir: Path, ports):
         config['pamis'] = _fill(strategy['pamis'], fields)
     if 'station' in strategy:
         config['station'] = _fill(strategy['station'], fields)
+    beacons = scenario_beacons(campaign, strategy, scenario)
+    if beacons:
+        if headless:
+            raise ValueError(f'profile {task.profile}: beacons need headless=false (they read camera images)')
+        if cameras == 'off':
+            raise ValueError(f'profile {task.profile}: beacons need cameras')
+        beacons = _seeded_radio(beacons, task.seed)
+        beacons.update(base_port=ports['beacon_cameras'], udp_base_port=ports['beacon_udp'],
+                       out_dir=str(run_dir / 'beacons'))
+        config['beacons'] = beacons
     if not headless:
         config['engine_args'] = profile.get('engine_args', ['--disable-vsync'])
     elif profile.get('engine_args'):

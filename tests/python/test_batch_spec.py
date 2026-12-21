@@ -84,6 +84,33 @@ class IsolationTests(unittest.TestCase):
             self.assertNotEqual(ports['command'], busy)
 
 
+class BeaconIsolationTests(unittest.TestCase):
+    def test_parallel_distributed_matches_get_their_own_beacon_ports_directory_and_radio_seed(self):
+        campaign = json.loads((spec.ROOT / 'batch/campaigns/distributed.json').read_text())
+        configs = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for slot, seed in ((0, 1), (1, 2)):
+                _, ports = spec.ports_for_slot(20000, slot)
+                task = spec.Task('nominal', 'distributed', 'virtual', seed, 0)
+                configs.append(spec.build(task, campaign, Path(tmp) / str(seed), ports))
+        a, b = (c['beacons'] for c in configs)
+        def tcp(x):
+            return {x['base_port'] + team + camera for team in (0, 10) for camera in range(4)}
+        def udp(x):
+            return set(range(x['udp_base_port'], x['udp_base_port'] + 18))
+        self.assertFalse(tcp(a) & tcp(b))
+        self.assertFalse(udp(a) & udp(b))
+        self.assertNotEqual(a['out_dir'], b['out_dir'])
+        self.assertNotEqual(a['network']['seed'], b['network']['seed'])
+
+    def test_beacons_are_refused_without_rendering(self):
+        campaign = json.loads((spec.ROOT / 'batch/campaigns/distributed.json').read_text())
+        campaign['profiles']['virtual']['headless'] = True
+        _, ports = spec.ports_for_slot(20000, 0)
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            spec.build(spec.Task('nominal', 'distributed', 'virtual', 1, 0), campaign, Path(tmp), ports)
+
+
 class AnalysisTests(unittest.TestCase):
     def test_mann_whitney_detects_a_shift_and_accepts_equal_samples(self):
         a = [40, 41, 42, 43, 44, 45, 46, 47]

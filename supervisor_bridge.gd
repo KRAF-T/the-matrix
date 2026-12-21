@@ -133,6 +133,11 @@ func _process(_delta: float) -> void:
 		queue_reply({"ok": false, "error": "invalid status request"})
 		return
 	var action := str(command.get("action"))
+	if arena.vclock_enabled and command.has("now_s"):
+		# Sensor timestamps follow the programs' clock: virtual instant = start instant + simulated time.
+		arena.vclock_now_s = float(command.now_s)
+		if command.has("until_s"):
+			arena.vclock_t0_s = float(command.now_s) - float(command.until_s)
 	if action == "evaluation_pose":
 		# Evaluation only, supervisor nonce protected; never available to a robot endpoint.
 		if not arena.evaluation_enabled or not arena.dual_robot:

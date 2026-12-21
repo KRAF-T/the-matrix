@@ -1,0 +1,112 @@
+{
+  "name": "distributed",
+  "description": "Two teams with distributed beacons, two PAMIs and the team station on beacon observations.",
+  "godot": "godot",
+  "sensor_config": "batch/campaigns/sensors-distributed.json",
+  "beacons": {
+    "cameras": {
+      "central": {
+        "hz": 10,
+        "resolution_px": [
+          1920,
+          1080
+        ]
+      },
+      "lateral": {
+        "hz": 10,
+        "resolution_px": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "robot_method": "plane",
+    "node": {
+      "publish_hz": 10
+    },
+    "network": {
+      "latency_ms": 4.0,
+      "jitter_ms": 2.0,
+      "loss": 0.005,
+      "bandwidth_kbps": 2000,
+      "queue_limit_bytes": 65536,
+      "seed": 1
+    }
+  },
+  "strategies": {
+    "distributed": {
+      "yellow": [
+        ".venv/bin/python",
+        "-m",
+        "autonomy.program",
+        "--config",
+        "autonomy/configs/dp_base.json",
+        "--log",
+        "{log_dir}/yellow.jsonl",
+        "--metrics",
+        "{log_dir}/yellow_metrics.json"
+      ],
+      "blue": [
+        ".venv/bin/python",
+        "-m",
+        "autonomy.program",
+        "--config",
+        "autonomy/configs/dp_base.json",
+        "--log",
+        "{log_dir}/blue.jsonl",
+        "--metrics",
+        "{log_dir}/blue_metrics.json"
+      ],
+      "pamis": {
+        "pami_1": [
+          ".venv/bin/python",
+          "-m",
+          "pami.main",
+          "--log",
+          "{log_dir}/pami_1.jsonl"
+        ],
+        "pami_2": [
+          ".venv/bin/python",
+          "-m",
+          "pami.main",
+          "--log",
+          "{log_dir}/pami_2.jsonl"
+        ]
+      },
+      "station": [
+        ".venv/bin/python",
+        "-m",
+        "team_station.main",
+        "--perception",
+        "beacons",
+        "--log",
+        "{log_dir}/station.jsonl"
+      ]
+    }
+  },
+  "scenarios": {
+    "nominal": {}
+  },
+  "profiles": {
+    "virtual": {
+      "clock": "virtual",
+      "headless": false,
+      "render_main": false,
+      "controller_threads": 1
+    },
+    "realtime": {
+      "clock": "realtime",
+      "headless": false,
+      "render_main": false,
+      "controller_threads": 1
+    }
+  },
+  "seeds": [
+    1
+  ],
+  "repeats": 2,
+  "limits": {
+    "match_timeout_wall_s": 900,
+    "startup_timeout_wall_s": 120
+  }
+}

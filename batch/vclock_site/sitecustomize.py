@@ -66,7 +66,7 @@ def _install(addr, name):
             'thread_start': threading.Thread.start, 'thread_join': threading.Thread.join}
     wall_offset = None
     reg = threading.RLock()
-    st = {'T': 0.0, 'epoch': 0, 'reported': None, 'sock': None, 'due': False}
+    st = {'T': 0.0, 'epoch': 0, 'reported': None, 'sock': None, 'due': False, 'dead': False}
     expected = {}                   # camera port -> packets the simulator has written for this instant
     early_io = collections.deque()  # wake-ups caused by frames of an instant that is not announced yet
     udp_tx = collections.Counter()  # loopback UDP port -> datagrams sent by this process
@@ -265,6 +265,10 @@ def _install(addr, name):
     def v_sleep(seconds):
         if seconds is None or seconds < 0:
             raise ValueError('sleep length must be non-negative')
+        if st['dead']:                  # clock server gone (end of match): sleep for real so the program can stop
+            real['sleep'](seconds)
+            st['T'] += seconds
+            return
         if seconds == 0:
             real['sleep'](0)
             return
@@ -273,6 +277,11 @@ def _install(addr, name):
     def v_wait(self, timeout=None):
         if not self._is_owned():
             raise RuntimeError('cannot wait on un-acquired lock')
+        if st['dead']:
+            notified = real['cond_wait'](self, timeout)
+            if not notified and timeout:
+                st['T'] += timeout
+            return notified
         rec = record_for_current()
         waiter = Waiter(rec)
         # Same structure as threading.Condition.wait, with a virtual deadline instead of lock.acquire(timeout).
@@ -355,6 +364,7 @@ def _install(addr, name):
                     chunk = b''
                 if not chunk:
                     with reg:           # server gone: never block the program on a dead clock
+                        st['dead'] = True
                         for rec in list(records.values()):
                             if rec.waiter is not None and not rec.waiter.done:
                                 rec.waiter.done = True

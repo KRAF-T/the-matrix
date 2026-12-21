@@ -377,7 +377,7 @@ func handle_line(line: String) -> void:
 		}
 	}
 	if parsed is Dictionary and parsed.get("action", "") == "clock_sync":
-		response["monotonic_us"] = Time.get_ticks_usec()
+		response["monotonic_us"] = arena.sensor_ticks_usec()
 	if second_robot or arena.sensor_mode or (parsed is Dictionary and parsed.get("sensor_only", false) == true):
 		response.erase("odometry")
 	if parsed is Dictionary and parsed.get("action", "") == "evaluation" and error.is_empty():

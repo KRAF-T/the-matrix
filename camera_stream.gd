@@ -370,7 +370,9 @@ func acquire_physics(time: float, sequences: Dictionary) -> void:
 	capture_sequences = sequences.duplicate()
 	frame_id += 1
 	capture_time = time
-	capture_monotonic_us = Time.get_ticks_usec()
+	# Every camera stream is a child of the arena, whose sensor clock it follows (virtual under --virtual-clock).
+	var host := get_parent()
+	capture_monotonic_us = host.sensor_ticks_usec() if host != null and host.has_method("sensor_ticks_usec") else Time.get_ticks_usec()
 	if get_lidar.is_valid():
 		captured_lidar = get_lidar.call().duplicate(true)
 	for camera_index in range(sources.size()):

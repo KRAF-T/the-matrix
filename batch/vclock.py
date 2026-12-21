@@ -57,6 +57,7 @@ class ClockServer:
         self.version = 0
         self.closed = False
         self.late: list[dict] = []
+        self.unreceived: dict[str, int] = {}    # UDP port -> datagrams that will never arrive (sent before bind, lost)
         threading.Thread(target=self._accept, daemon=True, name='vclock-accept').start()
 
     @property
@@ -95,10 +96,11 @@ class ClockServer:
                 message = json.loads(line)
                 with self.cv:
                     if message.get('op') == 'q':
+                        # Datagram counts are facts whatever the epoch; only quiescence is per epoch.
+                        client.channels = message.get('channels', [])
+                        client.tx, client.rx = message.get('tx', {}), message.get('rx', {})
                         if message['epoch'] == self.epoch:
                             client.quiescent, client.epoch, client.wake = True, self.epoch, message.get('wake')
-                            client.channels = message.get('channels', [])
-                            client.tx, client.rx = message.get('tx', {}), message.get('rx', {})
                     elif message.get('op') == 'a':
                         client.quiescent = False
                     self._touch(client)
@@ -140,13 +142,21 @@ class ClockServer:
         with self.cv:
             return sorted({port for c in self.live() for port in c.channels})
 
-    def _datagrams_delivered(self):
-        """True when every receiving program has caught up with what the programs sent to its UDP port."""
+    def _missing_datagrams(self):
+        """UDP port -> datagrams sent by the programs and not yet read by its receiver."""
         sent = {}
         for c in self.clients.values():
             for port, n in c.tx.items():
                 sent[port] = sent.get(port, 0) + n
-        return all(n >= sent.get(port, 0) for c in self.live() for port, n in c.rx.items())
+        missing = {}
+        for c in self.live():
+            for port, n in c.rx.items():
+                if port not in self.unreceived:       # first sight of this receiver: it was not bound before
+                    self.unreceived[port] = max(0, sent.get(port, 0) - n)
+                left = sent.get(port, 0) - n - self.unreceived[port]
+                if left > 0:
+                    missing[port] = left
+        return missing
 
     def broadcast(self, t, expect=None):
         """Move virtual time to ``t``; every live process becomes 'active' until it reports quiescence."""
@@ -171,7 +181,8 @@ class ClockServer:
         with self.cv:
             self.T = t
             self.epoch += 1
-            order = sorted(self.live(), key=lambda c: c.name)
+            # The emulated radio first, so that what it forwards at this instant is received before the programs run.
+            order = sorted(self.live(), key=lambda c: ('netem' not in c.name, c.name))
             for client in order:
                 client.quiescent = False
             self._touch()
@@ -198,15 +209,17 @@ class ClockServer:
         with self.cv:
             while True:
                 live = [c for c in self.live() if only is None or c in only]
-                if (all(c.quiescent and c.epoch == self.epoch for c in live)
-                        and (only is not None or self._datagrams_delivered())):
+                if all(c.quiescent and c.epoch == self.epoch for c in live) and not self._missing_datagrams():
                     wakes = [c.wake for c in live if c.wake is not None]
                     return True, (min(wakes) if wakes else None)
                 left = deadline - time.monotonic()
                 if left <= 0:
+                    missing = self._missing_datagrams()
+                    for port, n in missing.items():      # reported once; do not stall every following step
+                        self.unreceived[port] += n
                     self.late.append({'t': self.T, 'epoch': self.epoch,
                                       'busy': [c.name for c in live if not (c.quiescent and c.epoch == self.epoch)],
-                                      'datagrams_delivered': self._datagrams_delivered()})
+                                      'missing_datagrams': missing})
                     wakes = [c.wake for c in live if c.wake is not None and c.quiescent]
                     return False, (min(wakes) if wakes else None)
                 self.cv.wait(max(0.0002, min(0.05, left)))
@@ -215,6 +228,10 @@ class ClockServer:
         self.closed = True
         with self.cv:
             for client in self.clients.values():
+                try:
+                    client.sock.shutdown(socket.SHUT_RDWR)     # the shim must see the end even with a reader open
+                except OSError:
+                    pass
                 try:
                     client.sock.close()
                 except OSError:
@@ -265,15 +282,16 @@ class ClockDriver:
         target = self._grid(target)
         mark = time.monotonic()
         if self.t0 is None:
-            state = self.request('status')
+            state = self.request('status', now_s=round(server.T, 9))
             if state['lifecycle'] == 'running':
                 self.t0 = server.T          # simulated time 0 == the virtual instant both controllers were ready
         if self.t0 is not None:
-            state = self.request('grant', until_s=round(target - self.t0, 9), camera_ports=server.camera_ports())
+            state = self.request('grant', until_s=round(target - self.t0, 9), now_s=round(target, 9),
+                                 camera_ports=server.camera_ports())
             if state.get('camera_flush_timeout'):
                 self.forced += 1
         else:
-            state = self.request('status')
+            state = self.request('status', now_s=round(target, 9))
         if state['lifecycle'] == 'ended':
             return state
         now = time.monotonic()

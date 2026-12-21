@@ -87,12 +87,14 @@ class BeaconDeployment:
     """
 
     def __init__(self, dp, team, calibrations, token, stream_port, out_dir: Path, *, key=None, consumers=(),
-                 own_receiver=True, camera_base_port=None):
+                 own_receiver=True, camera_base_port=None, env_hook=None, port=None):
         self.dp, self.team, self.out = dp, team, out_dir
+        self.env_hook, self.port = env_hook, port or _free_port
         self.out.mkdir(parents=True, exist_ok=True)
         self.key = key or secrets.token_bytes(32)
         self.processes = []
-        self.reports_address = ("127.0.0.1", _free_port())
+        self.names = []
+        self.reports_address = ("127.0.0.1", self.port())
         self.receiver = (ObservationReceiver(team, self.key, report_to=self.reports_address).start()
                          if own_receiver else None)
         self.consumers = ([self.receiver.address] if self.receiver else []) + [tuple(c) for c in consumers]
@@ -110,14 +112,14 @@ class BeaconDeployment:
             raise
 
     def _start(self, dp, team, calibrations, camera_base, env):
-        relay = ("127.0.0.1", _free_port())
+        relay = ("127.0.0.1", self.port())
         net_cfg = self.out / "network.json"
         net_cfg.write_text(json.dumps(dp.get("network", {}), indent=1))
         self._spawn("netem", [sys.executable, "-m", "beacons.netem", "--listen", f"{relay[0]}:{relay[1]}",
                               "--forward", ",".join(f"{h}:{p}" for h, p in self.consumers),
                               "--config", str(net_cfg), "--stats", str(self.out / "netem_stats.json")], env)
         cameras = list(dp.get("cameras", {}))
-        report_ports = [("127.0.0.1", _free_port()) for _ in cameras]
+        report_ports = [("127.0.0.1", self.port()) for _ in cameras]
         reverse_cfg = self.out / "network_reverse.json"
         reverse_cfg.write_text(json.dumps(dp.get("network_reverse", dp.get("network", {})), indent=1))
         self._spawn("netem_reverse", [sys.executable, "-m", "beacons.netem", "--listen",
@@ -144,6 +146,9 @@ class BeaconDeployment:
 
     def _spawn(self, name, cmd, env):
         log = open(self.out / f"{name}.log", "w")
+        if self.env_hook is not None:
+            env = self.env_hook(dict(env), f"beacon-{self.team}-{name}")
+        self.names.append(f"beacon-{self.team}-{name}")
         proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         self.processes.append((name, proc, log))
 

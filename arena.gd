@@ -271,6 +271,17 @@ func camera_sent() -> Dictionary:
 			counts[str(camera_stream.listen_port)] = camera_stream.sent_packets
 	return counts
 var vclock_command_latency_s := 0.0
+var vclock_now_s := 0.0        # virtual instant of the last supervisor request
+var vclock_t0_s := -1.0        # virtual instant of simulated time 0
+
+
+## Acquisition timestamp of sensors and "clock_sync": the same clock as the programs' time.monotonic().
+func sensor_ticks_usec() -> int:
+	if not vclock_enabled:
+		return Time.get_ticks_usec()
+	if match_started and vclock_t0_s >= 0.0:
+		return int((vclock_t0_s + simulation_time) * 1e6)
+	return int(vclock_now_s * 1e6)
 ## Physics ticks run before the match logic may start, so that the table is at rest at a tick count that does not depend
 ## on how long the controllers took to start (--vclock-settle-ticks=N).
 var vclock_settle_ticks := 480
@@ -1659,7 +1670,7 @@ func update_lidar(time: float) -> void:
 			lidar_scan = Lidar.scan(robot, lidar_obstacles, scan_end, scripted_robot_pose,
 				other_robot, scripted_other_pose, scripted_person_pose)
 		last_lidar_time = acquisition_time
-		last_lidar_monotonic_us = Time.get_ticks_usec()
+		last_lidar_monotonic_us = sensor_ticks_usec()
 		if sensor_mode and completed_turn > 0:
 			lidar_samples.append({"metadata": {"sensor_id": "lidar", "sequence": completed_turn - 1,
 				"acquisition_time_s": acquisition_time, "frame_id": "lidar", "valid": true,
@@ -1741,7 +1752,7 @@ func acquire_physical_lidar(time: float) -> void:
 		for i in range(rolling_distances.size()):
 			offsets.append(rolling_times[i] - first_time)
 			valid.append(rolling_distances[i] > 0.0)
-		var stamp := Time.get_ticks_usec()
+		var stamp := sensor_ticks_usec()
 		var scan := {"metadata": {"sensor_id": "lidar", "sequence": rolling_sequence,
 			"acquisition_time_s": time, "frame_id": "lidar", "valid": true,
 			"schema_version": 1, "session_id": sensor_session_id,
@@ -2230,7 +2241,7 @@ func physics_step(delta: float) -> void:
 				pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true,
 					"schema_version": 1, "session_id": sensor_session_id,
-					"acquisition_monotonic_us": Time.get_ticks_usec()},
+					"acquisition_monotonic_us": sensor_ticks_usec()},
 					"angular_velocity_rad_s": [angular.x, angular.y, angular.z],
 					"specific_force_m_s2": [force.x, force.y, force.z], "_deliver_at": simulation_time + float(dynamics_profile.imu.get("latency_s", 0.0))})
 				if imu_samples.size() > ENCODER_QUEUE_LIMIT:
@@ -2255,7 +2266,7 @@ func physics_step(delta: float) -> void:
 				"metadata": {"sensor_id": sample.sensor_id, "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "robot_base",
 					"valid": true, "schema_version": 1, "session_id": sensor_session_id,
-					"acquisition_monotonic_us": Time.get_ticks_usec()},
+					"acquisition_monotonic_us": sensor_ticks_usec()},
 				"wheel_ids": wheel_order.duplicate(),
 				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(encoder_settings.get("latency_s", 0.0))})
 			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
@@ -2265,7 +2276,7 @@ func physics_step(delta: float) -> void:
 				if sample.sensor_id == "imu":
 					var other_angular: Vector3 = other_imu_current.angular_velocity_rad_s
 					var other_force: Vector3 = other_imu_current.specific_force_m_s2
-					other_pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z], "_deliver_at": simulation_time + float(other_dynamics_profile.imu.get("latency_s", 0.0))})
+					other_pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": sensor_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z], "_deliver_at": simulation_time + float(other_dynamics_profile.imu.get("latency_s", 0.0))})
 				elif str(sample.sensor_id).begins_with("camera_"):
 					other_camera_samples[str(sample.sensor_id).trim_prefix("camera_")] = sample.sequence
 				else:
@@ -2277,7 +2288,7 @@ func physics_step(delta: float) -> void:
 						var noise := other_encoder_rng.randfn(0, noise_ticks) if noise_ticks > 0 else 0.0
 						other_ticks.append(roundi(other_encoder_angles[index] / TAU * encoder_ticks_per_revolution * float(scales[index]) + noise))
 					if other_encoder_rng.randf() >= float(other_encoder_settings.get("drop_probability", 0.0)):
-						other_pending_encoders.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(other_encoder_settings.get("latency_s", 0.0))})
+						other_pending_encoders.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": sensor_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(other_encoder_settings.get("latency_s", 0.0))})
 		for pair in [[pending_encoders, encoder_samples, "yellow"], [pending_imu, imu_samples, "yellow"], [other_pending_encoders, other_encoder_samples, "blue"], [other_pending_imu, other_imu_samples, "blue"]]:
 			while not pair[0].is_empty() and pair[0][0]._deliver_at <= simulation_time + 0.000000001:
 				var delivered: Dictionary = pair[0].pop_front()
@@ -2600,7 +2611,7 @@ func acquire_other_lidar(time: float) -> void:
 		for i in range(count):
 			offsets.append(other_rolling_times[i] - first_time)
 			valid.append(other_rolling_distances[i] > 0.0)
-		var scan := {"metadata": {"sensor_id": "lidar", "sequence": other_lidar_sequence, "acquisition_time_s": time, "frame_id": "lidar", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "scan_id": other_lidar_sequence, "start_time_s": first_time, "end_time_s": time, "distances_m": Array(other_rolling_distances), "angle_min_rad": 0.0, "angle_increment_rad": -TAU / count, "point_time_offsets_s": offsets, "min_range_m": minimum, "max_range_m": maximum, "valid_points": valid, "intensity": null}
+		var scan := {"metadata": {"sensor_id": "lidar", "sequence": other_lidar_sequence, "acquisition_time_s": time, "frame_id": "lidar", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": sensor_ticks_usec()}, "scan_id": other_lidar_sequence, "start_time_s": first_time, "end_time_s": time, "distances_m": Array(other_rolling_distances), "angle_min_rad": 0.0, "angle_increment_rad": -TAU / count, "point_time_offsets_s": offsets, "min_range_m": minimum, "max_range_m": maximum, "valid_points": valid, "intensity": null}
 		other_pending_lidar.append({"due": time + float(other_lidar_parameters.get("latency_s", 0.0)), "scan": scan})
 		other_lidar_sequence += 1
 		other_rolling_start += other_rolling_period

@@ -7,6 +7,7 @@ Supervisor configuration::
       "teams": ["yellow", "blue"],                       # default: both
       "cameras": {"central": {"hz": 10}, "lateral": {"hz": 10}},
       "base_port": 8800,                                  # simulator beacon camera ports (blue: +10)
+      "udp_base_port": null,                              # radio/report ports, 18 consecutive (default: any free)
       "robot_method": "plane",
       "node": {...}, "nodes": {"central": {...}},         # beacons.node.NodeConfig
       "network": {...}, "network_reverse": {...},         # beacons.netem, per team
@@ -31,6 +32,7 @@ Like the tokens, this is protection against mistakes in a trusted local setup, n
 """
 from __future__ import annotations
 
+import itertools
 import json
 import secrets
 import socket
@@ -52,7 +54,8 @@ def _free_port():
 
 
 def team_section(cfg, team):
-    base = {k: v for k, v in cfg.items() if k not in ("teams", "teams_override", "station", "out_dir")}
+    base = {k: v for k, v in cfg.items()
+            if k not in ("teams", "teams_override", "station", "out_dir", "udp_base_port")}
     return {**base, **(cfg.get("teams_override", {}).get(team, {})), "mode": "distributed"}
 
 
@@ -88,8 +91,13 @@ class SupervisedBeacons:
         self.sensor_config = self.out / "sensor_config.json"
         self.sensor_config.write_text(json.dumps(settings, indent=1))
         self.keys = {team: secrets.token_bytes(32) for team in self.teams}
-        self.robot_ports = {team: _free_port() for team in self.teams}
-        self.station_port = _free_port()
+        if cfg.get("udp_base_port"):
+            ports = itertools.count(int(cfg["udp_base_port"]))
+            self._port = lambda: next(ports)
+        else:
+            self._port = _free_port
+        self.robot_ports = {team: self._port() for team in self.teams}
+        self.station_port = self._port()
         self.deployments = {}
 
     def robot_env(self, team):
@@ -115,7 +123,10 @@ class SupervisedBeacons:
                 raise TimeoutError(f"beacon calibrations missing: {sorted(expected - present)}")
             time.sleep(0.1)
 
-    def start(self, tokens, station_team=None):
+    def process_names(self):
+        return [name for d in self.deployments.values() for name in d.names]
+
+    def start(self, tokens, station_team=None, env_hook=None):
         """Start every team's beacons; ``station_team``: the team whose station also listens (PAMI team)."""
         self.wait_calibrations()
         for team in self.teams:
@@ -127,7 +138,8 @@ class SupervisedBeacons:
                 consumers.append(("127.0.0.1", self.station_port))
             self.deployments[team] = BeaconDeployment(section, team, calibrations, tokens.get(team, ""), None,
                                                       self.out / team, key=self.keys[team], consumers=consumers,
-                                                      own_receiver=False, camera_base_port=self.base_port)
+                                                      own_receiver=False, camera_base_port=self.base_port,
+                                                      env_hook=env_hook, port=self._port)
 
     def close(self):
         summaries = {}
