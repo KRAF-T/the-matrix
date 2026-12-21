@@ -72,8 +72,10 @@ qu'il rend inutilisables (`blocks` : un mur diagonal construit ferme l'accès à
 
 - Durées **mesurées** sur les journaux de match (`measured_durations.json`, régénérable avec
   `python -m autonomy.coordination.calibrate`), pas des constantes saisies à la main.
-- Correction en ligne : le rapport durée mesurée / durée prévue de chaque cycle ajuste une échelle (taux 0,5, bornée
-  0,8–2,0). Sur patinage, le directeur raccourcit donc ses plans tout seul.
+- Correction en ligne : l'échelle est la **médiane des 3 derniers** rapports durée mesurée / durée prévue (bornés
+  0,8–2,0). Une moyenne exponentielle, essayée d'abord, montait à 1,3–1,45 après un seul cycle lent et faisait
+  abandonner le 4e mur que la référence réussit ; la médiane ignore un cycle isolé mais suit un patinage durable.
+  Le cycle de pile mesuré en ligne est ≈ 18,9 s + 1,06 s/m (148 cycles, écart-type résiduel 2,6 s).
 - L'heure de retour est **dynamique** : `return_time_s` = 97 s − durée de retour estimée depuis la position
   courante − marge de 2 s.
 - **Abandon propre** : un chien de garde avant saisie arrête un cycle dont l'arrivée prévue dépasse l'échéance, au
@@ -173,6 +175,14 @@ Le superviseur pose `MATRIX_PAMI_TEAM=1` pour le robot de l'équipe dotée de PA
 `coordination.pami_team` la fixe). Sans information, **aucun PAMI n'est supposé**. Pour une équipe sans PAMI : le
 directeur a `pami_points = 0` (aucun terme de couloir, aucun coût de sortie tardive), aucun objectif n'est « exposé »,
 aucun message d'intention n'est publié. Dans `mirror`, le robot bleu ne compte donc plus de points PAMI.
+
+### 2.8 Vérification d'arrivée (`strategy.py`, `verify_arrival`)
+
+Sous patinage les roues sur-mesurent la fin du retour : estimation à y = 1,36 m pour une position réelle de 1,17 m
+(relevé avec la trace d'évaluation, seed 21), puis un recalage LiDAR ramène l'estimation à la vérité une seconde plus
+tard — le robot s'était déjà arrêté 16 cm trop court (arrivée 5 au lieu de 10). Le premier « arrivé » n'arrête donc plus
+le robot : il attend 1,2 s, revérifie que l'empreinte estimée est dans la zone et à moins de 3 cm de la pose d'arrivée,
+et se ré-approche sinon (3 fois au plus, jamais à moins de 4 s de l'arrêt final). Désactivable (`verify_arrival=false`).
 
 ## 3. États et décisions : ce que l'équipe peut modifier
 
