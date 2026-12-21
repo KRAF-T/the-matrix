@@ -33,8 +33,22 @@ class ClientTest(unittest.TestCase):
                 robot.gripper('invalid')
             robot.ready()
             self.assertEqual(connection.return_value.request.call_args.args[0], 'start')
+            identify = connection.return_value.request.call_args_list[0]
+            self.assertEqual(identify.args[0], 'identify')
+            self.assertEqual(identify.kwargs['language'], 'Python')
         source.return_value.close.assert_called_once()
         connection.return_value.close.assert_called_once()
+
+
+class ProgramIdentityTest(unittest.TestCase):
+    def test_explicit_then_environment_then_empty(self):
+        from match_sdk.client import program_identity
+        with patch.dict('os.environ', {'MATRIX_PROGRAM_AUTHOR': 'Équipe', 'MATRIX_PROGRAM_VERSION': ''}):
+            info = program_identity({'name': 'mon_robot', 'version': '2.1'})
+            self.assertEqual(info, {'language': 'Python', 'name': 'mon_robot', 'version': '2.1', 'author': 'Équipe'})
+            self.assertEqual(program_identity({'name': 'x'})['version'], '')
+        with self.assertRaises(ValueError):
+            program_identity({'team': 'yellow'})
 
 
 class TeamSymmetryTest(unittest.TestCase):

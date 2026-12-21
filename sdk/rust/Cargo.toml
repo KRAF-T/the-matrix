@@ -1,0 +1,30 @@
+[package]
+name = "match_sdk"
+version = "0.1.0"
+edition = "2021"
+description = "Rust controller SDK for the Eurobot match simulator (same wire protocol as the Python match_sdk)"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# ArUco perception (module `vision`). Needs OpenCV 4.7+ or 5.x and libclang on the machine
+# (macOS: `brew install opencv`); the base SDK does not. PnP lives in `calib3d` (4.x) or `geometry` (5.x).
+opencv = { version = "0.102", optional = true, default-features = false, features = ["clang-runtime", "imgcodecs", "imgproc", "objdetect", "calib3d", "geometry"] }
+
+[features]
+vision = ["dep:opencv"]
+
+[[example]]
+name = "match_starter"
+path = "examples/match_starter.rs"
+
+[[example]]
+name = "vision_compare"
+path = "examples/vision_compare.rs"
+required-features = ["vision"]
+
+[[example]]
+name = "stack_match"
+path = "examples/stack_match/main.rs"
+required-features = ["vision"]

@@ -31,6 +31,17 @@ def _command(value):
     return value
 
 
+def _program(value, team):
+    """Optional ``<team>_program``: ``{"name", "version", "author"}`` given to the controller as MATRIX_PROGRAM_*
+    (the SDKs send it to the simulator, which shows it on the dashboard)."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or set(value) - {'name', 'version', 'author'} \
+            or any(not isinstance(v, str) for v in value.values()):
+        raise ValueError(f'{team}_program must be an object with string fields name, version, author')
+    return {'MATRIX_PROGRAM_' + key.upper(): v for key, v in value.items()}
+
+
 def _positive(value, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise ValueError(name + ' must be a positive finite number')
@@ -116,6 +127,7 @@ def run(config):
         raise ValueError('mode must be dual, idle or scripted')
     yellow = _command(config.get('yellow'))
     blue = _command(config.get('blue')) if mode == 'dual' else None
+    programs = {team: _program(config.get(team + '_program'), team) for team in ('yellow', 'blue')}
     command_port = _port(config.get('command_port', 8766), 'command_port', 65534)
     camera_port = _port(config.get('camera_port', 8765), 'camera_port', 65532)
     supervisor_port = _port(config.get('supervisor_port', 8770), 'supervisor_port', 65535)
@@ -304,8 +316,10 @@ def run(config):
             if command is None:
                 continue
             env = os.environ.copy()
-            for key in ('MATRIX_YELLOW_TOKEN', 'MATRIX_BLUE_TOKEN', 'MATRIX_ROBOT_TOKEN'):
+            for key in ('MATRIX_YELLOW_TOKEN', 'MATRIX_BLUE_TOKEN', 'MATRIX_ROBOT_TOKEN',
+                        'MATRIX_PROGRAM_NAME', 'MATRIX_PROGRAM_VERSION', 'MATRIX_PROGRAM_AUTHOR'):
                 env.pop(key, None)
+            env.update(programs[team])
             if use_auth:
                 env['MATRIX_ROBOT_TOKEN'] = tokens[team]
             env.update(MATRIX_TEAM=team,
