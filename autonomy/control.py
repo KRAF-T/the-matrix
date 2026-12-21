@@ -118,7 +118,8 @@ class PoseController:
         self._last_t: float | None = None
         self._history: collections.deque = collections.deque(maxlen=64)   # (t, BodyCommand) sent
         self._last_pose: Pose2D | None = None
-        self.boost = 1.0                       # breakaway factor on the minimum speed / turn (low-traction recovery)
+        self.boost_v = 1.0                     # breakaway factors on the minimum speed / turn (low-traction recovery),
+        self.boost_w = 1.0                     # one per axis: a robot creeping in x must not hide a yaw that does not move
         self.stall_events = 0
         self.relaxed_goals = 0
         self._stall_ref: tuple | None = None   # (t, dist, |yaw error|) at the start of the current progress window
@@ -131,7 +132,7 @@ class PoseController:
             self.limits = limits
         self.reached_since = None
         self.holding = False
-        self.boost = 1.0
+        self.boost_v = self.boost_w = 1.0
         self._stall_ref = self._relaxed_since = None
 
     def errors(self, pose: Pose2D):
@@ -238,7 +239,7 @@ class PoseController:
         k_yaw = min(lim.k_yaw, lim.gain_period_product / T)
 
         self._track_stall(t, dist_m, abs(eyaw_m))
-        min_speed, min_turn = lim.min_speed * self.boost, lim.min_turn * self.boost
+        min_speed, min_turn = lim.min_speed * self.boost_v, lim.min_turn * self.boost_w
         # Heading.
         w = k_yaw * eyaw
         w = math.copysign(min(abs(w), lim.max_turn, braking_speed(abs(eyaw), lim.turn_accel, tau)), w)
@@ -275,12 +276,22 @@ class PoseController:
             return
         if t - ref[0] < lim.stall_s:
             return
-        progressed = ref[1] - dist >= lim.stall_progress_m or ref[2] - ayaw >= lim.stall_progress_rad
-        if progressed:
-            self.boost = max(1.0, self.boost / 1.25)
-        else:
-            self.boost = min(lim.breakaway_boost_max, self.boost * 1.5)
-            self.stall_events += 1
+        pos_out, yaw_out = dist > lim.pos_tolerance, ayaw > lim.yaw_tolerance
+        pos_ok = ref[1] - dist >= lim.stall_progress_m
+        yaw_ok = ref[2] - ayaw >= lim.stall_progress_rad
+        for axis, out, progressed in (("v", pos_out, pos_ok), ("w", yaw_out, yaw_ok)):
+            boost = self.boost_v if axis == "v" else self.boost_w
+            if not out:
+                boost = 1.0
+            elif progressed:
+                boost = max(1.0, boost / 1.25)
+            else:
+                boost = min(lim.breakaway_boost_max, boost * 1.5)
+                self.stall_events += 1
+            if axis == "v":
+                self.boost_v = boost
+            else:
+                self.boost_w = boost
         self._stall_ref = (t, dist, ayaw)
 
     def _limit_acceleration(self, cmd: BodyCommand, t: float, period: float):

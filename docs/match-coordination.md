@@ -96,10 +96,20 @@ d'objectifs restants, pose estimée (**propre estimation, jamais la vérité sim
 de chaque couloir, HMAC-SHA256 tronqué à 8 octets. Dernier message gagnant, périmé s'il a plus de 1,5 s. Clé et
 port sont donnés par le superviseur (`"intent": true`).
 
-**Côté station**, un message d'intention authentique et frais qui annonce « je dégage avant 89 s » fait **reporter**
-le robot propre (`deferred_own`) : un PAMI qui trouve le robot sur sa route s'arrête à 0,40 m et repart quand
+**Côté station**, un message d'intention authentique, frais **et fiable** qui annonce « je dégage avant 89 s » fait
+**reporter** le robot propre (`deferred_own`) : un PAMI qui trouve le robot sur sa route s'arrête à 0,40 m et repart quand
 la voie est libre (comportement vérifié dans `pami/controller.py`), donc le chemin n'est plus refusé. Les
-adversaires ne sont **jamais** reportés. **Un chemin n'est jamais déclaré libre faute d'observation** : sans
+adversaires ne sont **jamais** reportés.
+
+*Fraîcheur.* L'âge d'un message est `heure du match − horodatage d'émission` (`t_s`, horloge du match du robot, la même
+que celle de la station), pas l'heure d'arrivée du datagramme : un message retardé, mis en tampon ou rejoué est vieux
+quand il arrive, et un message daté du futur (> 0,5 s) est refusé.
+
+*Fiabilité.* Une promesse de dégagement n'est **pas** crue si le robot annonce qu'il est retenu par un obstacle
+(`hold`), coincé (`stuck`, bit 8 des drapeaux : mouvement commandé sans effet, ou coincement dans les 8 dernières
+secondes), en phase `OBSTACLE_WAIT`, `SENSOR_WAIT`, `LOCALIZATION_RECOVERY`, `ABORT` ou `INIT`, ou si son incertitude de
+position `sigma_xy` dépasse 0,10 m : dans tous ces cas il ne peut pas dire quand il sera parti, et le chemin reste
+refusé comme avant. La station écrit dans son journal (`intent.promise_reliable`, `intent.promise`) pourquoi. **Un chemin n'est jamais déclaré libre faute d'observation** : sans
 message (réseau coupé, message périmé, heure de dégagement tardive), le comportement de la station est exactement
 celui d'avant.
 
@@ -118,6 +128,51 @@ Si le réseau tombe, les PAMI gardent leur plan embarqué (`far/opp_far`, `near/
 Pas de vérité terrain : `tests/python/test_autonomy_ground_truth_audit.py` audite désormais aussi
 `autonomy/coordination/`. Les deux robots exécutent le même code, chacun dans son repère d'équipe. Le canal d'intention
 est signé avec une clé **par équipe** : l'autre équipe ne peut ni lire ni forger les messages.
+
+### 2.5 Évitement directionnel et orientation (`lidar.py`, `strategy.py`)
+
+Le gel LiDAR du programme de référence teste chaque piste confirmée contre une **boîte alignée sur le repère robot**
+(l'empreinte plus la distance d'arrêt le long du mouvement) élargie du rayon de la piste *en carré*. Deux défauts en
+ont été mesurés dans la boucle de retour face à un adversaire garé à ~0,75 m (match `blocker`, graine 11) :
+
+1. dans les coins de la boîte élargie, une piste en diagonale que l'empreinte ne touche pas déclenchait quand même
+   un gel (`closing = lx·vx + ly·vy > 0` suffisait) ;
+2. l'anticipation utilisait la vitesse *commandée* (jusqu'à 0,66 m/s avant saturation du pont) alors que le robot ne
+   dépasse pas 0,35 m/s.
+
+Le retour se terminait donc en `held 8.0 s … → SAFE_STOP` hors de la zone de départ (0/3 avant ce travail, comme dans
+la référence). Avec `lidar.swept_zone: true` (programmes coordonnés) la zone est l'**empreinte balayée le long du
+mouvement** sur la distance d'arrêt (enveloppe convexe), une piste bloque si elle est à moins de son rayon de cette
+zone (coins arrondis), et l'anticipation est bornée à la vitesse que le pont peut livrer. Tout obstacle devant le
+robot bloque exactement comme avant (tests `LidarDirectionalTest`), la règle « on peut toujours reculer »
+(vitesse de rapprochement négative) et le balayage en rotation sont inchangés ; la protection n'est ni désactivée ni
+assouplie devant. Désactivé par défaut : la référence reste identique.
+
+*Orientation.* Le cap d'arrivée (−π/2, mâchoires vers la table) est conservé : la zone de départ est à y = 1,32 et le
+bord de la table à 1,5, retourner les mâchoires vers le bord (cap +π/2) les ferait dépasser (0,29 m) ; faire pivoter le
+robot en route (non essayé) ajouterait un balayage de rotation de 0,42 m de rayon, plus conservateur que la translation.
+Le cap n'est donc pas modifié : c'est le test de zone qui l'a été.
+
+### 2.6 Récupération sur sol glissant (`control.py`)
+
+Sous adhérence ×0,5 les commandes proches du minimum (0,008 m/s, 0,03 rad/s des limites `slow`) ne font pas décoller le
+robot : l'alignement final « rampe » sans converger (mesuré : x stable à 0,669 m pendant 6 s avec des commandes de
+0,01 m/s), le délai d'alignement de 18 s expire, et le cycle est perdu. `MotionLimits` gagne, **désactivés par défaut** :
+
+- `breakaway_boost_max` : si l'erreur n'a pas diminué depuis `stall_s` (0,8 s), le minimum de vitesse/rotation est
+  multiplié par 1,5 (jusqu'à ×4), puis relâché dès que le robot avance (÷1,25 par fenêtre) ;
+- `relax_after_s` / `relax_factor` : un but qui reste à moins de 4 × la tolérance pendant 2 s sans l'atteindre est
+  accepté (le résiduel est sous ce que la saisie exige : 1,6 cm de cap sur 0,4 m = 6 mm).
+
+Les stratégies coordonnées les activent (`coordination.slip_recovery`). Compteurs : `PoseController.stall_events`,
+`relaxed_goals`.
+
+### 2.7 Points PAMI : seulement pour une équipe qui en aligne
+
+Le superviseur pose `MATRIX_PAMI_TEAM=1` pour le robot de l'équipe dotée de PAMI, `0` pour l'autre (ou la clé
+`coordination.pami_team` la fixe). Sans information, **aucun PAMI n'est supposé**. Pour une équipe sans PAMI : le
+directeur a `pami_points = 0` (aucun terme de couloir, aucun coût de sortie tardive), aucun objectif n'est « exposé »,
+aucun message d'intention n'est publié. Dans `mirror`, le robot bleu ne compte donc plus de points PAMI.
 
 ## 3. États et décisions : ce que l'équipe peut modifier
 
@@ -154,5 +209,18 @@ Un match fait ~106 s de temps réel (balises en fenêtre) ; les matchs doivent t
 `idle` (adversaire passif), `mirror` (même programme côté bleu), `blocker` (adversaire scripté qui se gare près
 d'un site de travail), `net_saturated`, `net_interrupted` (lien balises jaune coupé 40–100 s, radio PAMI 60–100 s, lien
 d'intention coupé), `slip` (adhérence ×0,5 pour y ∈ [0, 1]), `manip_fail` (1ʳᵉ saisie jaune en échec),
-`beacon_loss` (nœuds jaunes coupés 20–48 s et 62–80 s). La graine fixe la physique, les PAMI et le réseau ; les
-comparaisons sont **appariées** (même graine, même scénario).
+`beacon_loss` (nœuds jaunes coupés 20–48 s et 62–80 s). La graine fixe le bruit de la physique,
+des PAMI et du réseau, **pas le déroulement du match** (voir ci-dessous) ; les comparaisons sont **appariées** (même
+graine, même scénario, exécutées l'une après l'autre) et reposent sur ≥ 10 graines.
+
+### Pourquoi deux matchs de même graine diffèrent
+
+Mesuré avec `python -m examples.match_coordination.divergence DIR_A DIR_B` sur deux `coord_stack/idle/s11` : mêmes
+décisions et même score (52), mais **3043 contre 3141 itérations de la boucle de contrôle**, latence de pont p95 ≈ 60 ms,
+et un écart de trajectoire dès 6 s (13 mm), puis jusqu'à 1,3 m une fois les cycles décalés (retards de 4 s aux
+transitions). Cause : le simulateur tourne **en temps réel** à côté des processus de contrôle (2 robots, balises,
+station, PAMI), sans pas synchronisé ; l'ordonnancement fait varier la cadence et la latence de chaque commande, la
+boucle fermée (convergence d'alignement, instant de saisie) amplifie. Ce n'est ni une graine oubliée ni un `random`
+non initialisé (`random_seed` du simulateur, des PAMI et du réseau sont fixés). On ne réduit pas cette variance en
+modifiant la physique ; on la traite par la statistique (paires, ≥ 10 graines, intervalle de confiance) et on garde
+les indicateurs de timing (`timing.loop_hz`, `bridge_ms_p95`) dans chaque `summary.json`.

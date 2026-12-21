@@ -461,3 +461,34 @@ class SlipRecoveryTest(unittest.TestCase):
         from autonomy.control import MotionLimits
         lim = MotionLimits()
         self.assertEqual((lim.breakaway_boost_max, lim.relax_after_s), (1.0, 0.0))
+
+
+class SlipAxisAndScaleTest(unittest.TestCase):
+    def test_a_creeping_translation_does_not_hide_a_yaw_that_does_not_move(self):
+        from autonomy.control import MotionLimits, PoseController
+        from autonomy.geometry import Pose2D
+        lim = MotionLimits(max_speed=0.06, max_turn=0.3, accel=0.3, pos_tolerance=0.0015, yaw_tolerance=0.006, min_speed=0.008,
+                           min_turn=0.03, settle_s=0.25, k_pos=1.5, k_yaw=2.0, breakaway_boost_max=4.0)
+        ctrl = PoseController(lim)
+        pose = Pose2D(0.0, 0.0, -0.02)
+        ctrl.set_goal(Pose2D(0.02, 0.0, 0.0))
+        t, dt, done_t = 0.0, 0.05, None
+        while t < 8.0:
+            cmd, done = ctrl.step(pose, t, t)
+            if done:
+                done_t = t
+                break
+            wz = cmd.wz if abs(cmd.wz) >= 0.09 else 0.0         # the yaw needs 0.09 rad/s to break away, x keeps creeping
+            pose = Pose2D(pose.x + cmd.vx * dt, pose.y, pose.yaw + wz * dt)
+            t += dt
+        self.assertIsNotNone(done_t)
+        self.assertGreater(ctrl.boost_w, 1.0)
+
+    def test_one_slow_cycle_does_not_make_the_model_pessimistic_but_two_do(self):
+        from autonomy.coordination.durations import DurationModel
+        m = DurationModel()
+        for ratio in (1.0, 1.0, 1.5):
+            m.observe(10.0, 10.0 * ratio)
+        self.assertAlmostEqual(m.scale, 1.0)
+        m.observe(10.0, 15.0)
+        self.assertAlmostEqual(m.scale, 1.5)

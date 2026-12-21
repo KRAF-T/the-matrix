@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import statistics
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -52,7 +53,8 @@ class DurationTable:
 @dataclass
 class DurationConfig:
     table_path: str | None = None
-    learn_rate: float = 0.5               # weight of the latest observed/predicted ratio
+    window: int = 3                       # the scale is the median of the last ``window`` observed/predicted ratios: one
+                                          # slow cycle (a retried grasp, a stall) does not turn into lasting pessimism, two do
     min_scale: float = 0.8
     max_scale: float = 2.0
     safety: float = 1.0                    # planning margin on every estimate
@@ -64,6 +66,7 @@ class DurationModel:
         self.table = table or DurationTable.load(self.cfg.table_path)
         self.scale = 1.0
         self.observations = 0
+        self.ratios: list = []
 
     # -- estimates (seconds) -------------------------------------------------------------------------------------
     def _fit(self, fit: ActionFit, dist_m: float) -> float:
@@ -85,8 +88,8 @@ class DurationModel:
         if predicted_s <= 0 or not math.isfinite(measured_s):
             return self.scale
         ratio = max(self.cfg.min_scale, min(self.cfg.max_scale, measured_s / predicted_s))
-        self.scale = (1 - self.cfg.learn_rate) * self.scale + self.cfg.learn_rate * ratio
-        self.scale = max(self.cfg.min_scale, min(self.cfg.max_scale, self.scale))
+        self.ratios.append(ratio)
+        self.scale = max(self.cfg.min_scale, min(self.cfg.max_scale, statistics.median(self.ratios[-self.cfg.window:])))
         self.observations += 1
         return self.scale
 
