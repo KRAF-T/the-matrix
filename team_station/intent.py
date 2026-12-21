@@ -65,7 +65,8 @@ class IntentSource:
         """The last intent and its age (``None`` before the first message)."""
         if self.last is None:
             return None
-        return {**self.last.as_dict(), "age_s": round(now_s - self.last.t_s, 2)}
+        ok, why = reliability(self.last, now_s, self.max_age_s)
+        return {**self.last.as_dict(), "age_s": round(now_s - self.last.t_s, 2), "promise_reliable": ok, "promise": why}
 
     def describe(self, now_s):
         return {"source": self.name, **self.counts, "latest": self.latest(now_s)}
@@ -74,16 +75,50 @@ class IntentSource:
         self.sock.close()
 
 
-def defer_own_robot(source, now_s, obstacles, limit_s, max_age_s):
+# Phases in which the robot is not progressing towards leaving: its clear time is not a promise.
+UNRELIABLE_PHASES = frozenset({"OBSTACLE_WAIT", "SENSOR_WAIT", "LOCALIZATION_RECOVERY", "ABORT", "INIT", "?"})
+FUTURE_TOLERANCE_S = 0.5
+
+
+def reliability(intent, now_s, max_age_s, max_sigma_m=0.10):
+    """(reliable, reason) for a clear-time promise.
+
+    Freshness is the age of the *emission* time stamp (the robot's match clock, the same one the station reads), not the
+    time the datagram arrived: a delayed, replayed or buffered message is old whenever it comes in.  A promise is also
+    refused when the robot is held by an obstacle, stuck (commanded motion producing none), recovering its localisation,
+    aborting, or unsure of where it is (``sigma_xy`` above ``max_sigma_m``): in each case it cannot say when it will be gone.
+    """
+    age = now_s - intent.t_s
+    if age > max_age_s:
+        return False, "stale"
+    if age < -FUTURE_TOLERANCE_S:
+        return False, "future"
+    if intent.clear_by_s is None:
+        return False, "no_clear_time"
+    if intent.clear_by_s < intent.t_s - 0.05:
+        return False, "clear_time_before_emission"
+    if intent.hold or intent.stuck:
+        return False, "stuck" if intent.stuck else "held"
+    if intent.phase in UNRELIABLE_PHASES:
+        return False, intent.phase.lower()
+    if intent.sigma_xy_m > max_sigma_m:
+        return False, "uncertain_localisation"
+    return True, "ok"
+
+
+def defer_own_robot(source, now_s, obstacles, limit_s, max_age_s, max_sigma_m=0.10):
     """Split ``obstacles`` into (blocking, deferred).
 
-    Our own robot is *deferred* (not treated as blocking a PAMI path) only when a fresh, authentic intent message says it
-    will be out of the way by ``limit_s`` at the latest: a PAMI that finds it on its path stops 0.40 m before it and resumes
-    when it leaves.  No message, an old one, an unknown or late clear time: nothing is deferred, so a missing report never
-    frees a path.  Obstacles of any other kind are never deferred.
+    Our own robot is *deferred* (not treated as blocking a PAMI path) only when a fresh, authentic and trustworthy intent
+    message (``reliability``) says it will be out of the way by ``limit_s`` at the latest: a PAMI that finds it on its path
+    stops 0.40 m before it and resumes when it leaves.  No message, an old one, a robot that is held, stuck or lost, an
+    unknown or late clear time: nothing is deferred, so a missing or doubtful report never frees a path.  Obstacles of any
+    other kind are never deferred.
     """
     last = None if source is None else source.last
-    if (last is None or limit_s <= 0 or now_s - source.last_rx_s > max_age_s or last.clear_by_s is None
-            or last.clear_by_s > limit_s):
+    if last is None or limit_s <= 0 or last.clear_by_s is None or last.clear_by_s > limit_s:
+        return list(obstacles), []
+    ok, _ = reliability(last, now_s, max_age_s, max_sigma_m)
+    if not ok:
         return list(obstacles), []
     return [o for o in obstacles if o.label != "own_robot"], [o for o in obstacles if o.label == "own_robot"]

@@ -31,7 +31,7 @@ UNKNOWN_S = 0xFFFF
 PHASES = ("INIT", "DEPARTURE", "TARGET_SELECTION", "APPROACH", "ALIGNMENT", "GRASP", "LIFT", "TRANSPORT", "RELEASE",
           "RETURN", "SAFE_STOP", "OBSTACLE_WAIT", "SENSOR_WAIT", "LOCALIZATION_RECOVERY", "ABORT")
 CORRIDOR_BITS = {"far": 1, "near": 2}
-FLAG_CARRYING, FLAG_HOLD, FLAG_PLAN_FINAL = 1, 2, 4
+FLAG_CARRYING, FLAG_HOLD, FLAG_PLAN_FINAL, FLAG_STUCK = 1, 2, 4, 8
 
 
 @dataclass(frozen=True)
@@ -49,12 +49,13 @@ class Intent:
     carrying: bool = False
     hold: bool = False
     plan_final: bool = False        # nothing more will be started: the clear time is firm
+    stuck: bool = False             # commanded motion produces none (slip, jam): the clear time is not a promise
 
     def as_dict(self):
         return {"t": self.t_s, "seq": self.seq, "phase": self.phase, "xy": [round(self.x, 3), round(self.y, 3)],
                 "yaw": round(self.yaw, 3), "sigma_xy": self.sigma_xy_m, "corridors": sorted(self.corridors),
                 "clear_by": self.clear_by_s, "objective": self.objective, "carrying": self.carrying,
-                "hold": self.hold, "plan_final": self.plan_final}
+                "hold": self.hold, "plan_final": self.plan_final, "stuck": self.stuck}
 
 
 def _mac(key: bytes, payload: bytes) -> bytes:
@@ -68,7 +69,7 @@ def _clamp(v, lo, hi):
 def encode(intent: Intent, key: bytes) -> bytes:
     mask = sum(CORRIDOR_BITS[c] for c in intent.corridors)
     flags = (FLAG_CARRYING if intent.carrying else 0) | (FLAG_HOLD if intent.hold else 0) | \
-            (FLAG_PLAN_FINAL if intent.plan_final else 0)
+            (FLAG_PLAN_FINAL if intent.plan_final else 0) | (FLAG_STUCK if intent.stuck else 0)
     clear = UNKNOWN_S if intent.clear_by_s is None else _clamp(intent.clear_by_s * 10, 0, UNKNOWN_S - 1)
     phase = PHASES.index(intent.phase) if intent.phase in PHASES else 255
     payload = struct.pack(FORMAT, MAGIC, VERSION, intent.seq & 0xFF, phase, _clamp(intent.t_s * 10, 0, 65535),
@@ -91,7 +92,7 @@ def decode(datagram: bytes, key: bytes) -> Intent | None:
     return Intent(t / 10.0, seq, PHASES[phase] if phase < len(PHASES) else "?", x / 100.0, y / 100.0, yaw / 100.0,
                   sigma / 100.0, frozenset(n for n, b in CORRIDOR_BITS.items() if mask & b),
                   None if clear == UNKNOWN_S else clear / 10.0, objective,
-                  bool(flags & FLAG_CARRYING), bool(flags & FLAG_HOLD), bool(flags & FLAG_PLAN_FINAL))
+                  bool(flags & FLAG_CARRYING), bool(flags & FLAG_HOLD), bool(flags & FLAG_PLAN_FINAL), bool(flags & FLAG_STUCK))
 
 
 class IntentSender:

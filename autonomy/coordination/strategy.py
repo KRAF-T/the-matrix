@@ -46,6 +46,7 @@ REMAINING_FLOOR_S = {"TARGET_SELECTION": 9.0, "APPROACH": 7.0, "ALIGNMENT": 6.0,
 class CoordinationConfig:
     time_management: bool = True
     pami_coordination: bool = True
+    pami_team: bool | None = None       # does this team really field PAMIs?  None: ask the supervisor (MATRIX_PAMI_TEAM)
     dynamic_objectives: bool = True
     durations: dict = field(default_factory=dict)
     director: dict = field(default_factory=dict)
@@ -63,6 +64,19 @@ class CoordinationConfig:
     stuck_max: int = 2
     unstick_s: float = 1.0
     unstick_speed_m_s: float = 0.25
+    slip_recovery: bool = True          # breakaway boost on stalled low-speed motion, accept a stalled near-goal (control.MotionLimits)
+    boost_max: float = 4.0
+    relax_after_s: float = 2.0
+    stuck_report_s: float = 8.0         # a robot that was stuck this recently does not promise a clear time
+
+
+def resolve_pami_team(configured):
+    """Explicit configuration wins; otherwise the supervisor says (``MATRIX_PAMI_TEAM`` = 1 for the team that fields PAMIs,
+    0 for the other); with no information at all no PAMI is assumed (no phantom points)."""
+    if configured is not None:
+        return bool(configured)
+    import os
+    return os.environ.get("MATRIX_PAMI_TEAM") == "1"
 
 
 def coordination_from(run_cfg):
@@ -82,8 +96,18 @@ class CoordinationMixin:
         self.durations = DurationModel(DurationConfig(**coord.durations))
         self.corridors = PamiCorridors(CorridorConfig(**coord.corridors))
         self.sender = sender
+        if coord.slip_recovery:
+            for lim in (self.slow, self.precise, self.carry, self.normal):
+                lim.breakaway_boost_max = coord.boost_max
+            for lim in (self.slow, self.precise):
+                lim.relax_after_s = coord.relax_after_s
+        # PAMI points exist only for a team that actually fields PAMIs: otherwise no corridor is worth anything, nothing
+        # is published and no objective is judged by the corridors (the director's ``pami_points`` is 0).
+        self.pami_team = resolve_pami_team(coord.pami_team)
+        self.pami_on = bool(coord.pami_coordination and self.pami_team)
         self.objectives = self._build_objectives()
-        self.director = Director(self.objectives, self.durations, self.corridors, DirectorConfig(**coord.director))
+        director_cfg = {**coord.director, **({} if self.pami_team else {"pami_points": 0.0})}
+        self.director = Director(self.objectives, self.durations, self.corridors, DirectorConfig(**director_cfg))
         self._by_cycle = {o.cycle: o for o in self.objectives}
         self._planned = False
         self._job_t0 = 0.0
@@ -95,6 +119,7 @@ class CoordinationMixin:
         self._last_intent_t = -1e9
         self._stuck_ref = None
         self._stuck_count = 0
+        self._last_stuck_t = -1e9
         self._unstick_until = None
         self._unstick_cmd = None
         self._decision_cache = None
@@ -103,6 +128,7 @@ class CoordinationMixin:
                        "corridor_exit_t": None, "deadline_clear_by_s": self.corridors.clear_by_s, "stuck": []}
         self.result["coordination"] = self._stats
         self.log("coordination", features={"time_management": coord.time_management, "pami_coordination": coord.pami_coordination,
+                                           "pami_team": self.pami_team, "slip_recovery": coord.slip_recovery,
                                            "dynamic_objectives": coord.dynamic_objectives},
                  intent_link=sender is not None, objectives=[o.oid for o in self.objectives],
                  durations=self.durations.table.source, clear_by_s=self.corridors.clear_by_s)
@@ -130,7 +156,7 @@ class CoordinationMixin:
             exit_xy = (drop.x - math.cos(drop.yaw) * b, drop.y - math.sin(drop.yaw) * b)
             poses = [obs, (pick.x, pick.y), (drop.x, drop.y), exit_xy]
             exposure = frozenset()
-            if self.coord.pami_coordination:
+            if self.pami_on:
                 exposure = frozenset(self.corridors.exposure(poses) | self.corridors.exposure_along((pick.x, pick.y),
                                                                                                    (drop.x, drop.y)))
             points[ci] = (obs, (drop.x, drop.y), exit_xy, exposure, c)
@@ -417,6 +443,7 @@ class CoordinationMixin:
         if ctx.t - self._stuck_ref[0] < c.stuck_s:
             return None
         self._stuck_count += 1
+        self._last_stuck_t = ctx.t
         self._stats["stuck"].append({"t": round(ctx.t, 2), "state": self.state, "pose": [round(p.x, 2), round(p.y, 2)]})
         self.log("stuck", t=ctx.t, state=self.state, pose=p.as_list(), attempt=self._stuck_count)
         self._stuck_ref = None
@@ -478,7 +505,7 @@ class CoordinationMixin:
 
     # -- intent -----------------------------------------------------------------------------------------------------------
     def _maybe_publish(self, ctx):
-        if self.sender is None or not self.coord.pami_coordination or ctx.t - self._last_intent_t < self.coord.intent_period_s:
+        if self.sender is None or not self.pami_on or ctx.t - self._last_intent_t < self.coord.intent_period_s:
             return
         self._last_intent_t = ctx.t
         p = ctx.estimate.pose
@@ -499,7 +526,8 @@ class CoordinationMixin:
         intent = Intent(ctx.t, self.sender.next_seq(), self.state, p.x, p.y, p.yaw, ctx.estimate.sigma_xy,
                         frozenset(corridors), clear_by, self.job.cycle if self.job is not None else 255,
                         self.state in COMMITTED_STATES,
-                        self.hold_reason is not None, final)
+                        self.hold_reason is not None, final,
+                        stuck=self._unstick_until is not None or ctx.t - self._last_stuck_t < self.coord.stuck_report_s)
         if self.sender.send(intent):
             self._stats["intents_sent"] += 1
         if not here and self._stats["corridor_exit_t"] is None and ctx.t > 60.0:

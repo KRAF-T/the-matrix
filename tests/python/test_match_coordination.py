@@ -254,8 +254,14 @@ class StationDeferralTest(unittest.TestCase):
         self.own = Obstacle(0.6, 0.6, 0.21, "own_robot", 80.0)
         self.opp = Obstacle(0.7, 0.0, 0.21, "opponent_robot", 80.0)
 
-    def source(self, clear_by, rx=80.0):
-        return self.NS(last=self.NS(clear_by_s=clear_by), last_rx_s=rx)
+    def intent(self, clear_by=86.0, t=80.0, **kw):
+        from autonomy.coordination.intent import Intent
+        base = dict(t_s=t, seq=1, phase="TRANSPORT", x=0.6, y=0.6, yaw=0.0, sigma_xy_m=0.03,
+                    corridors=frozenset({"far"}), clear_by_s=clear_by)
+        return Intent(**{**base, **kw})
+
+    def source(self, clear_by=86.0, t=80.0, **kw):
+        return self.NS(last=self.intent(clear_by, t, **kw), last_rx_s=t)
 
     def test_own_robot_announcing_it_leaves_is_deferred_but_an_opponent_never_is(self):
         from team_station.intent import defer_own_robot
@@ -270,9 +276,35 @@ class StationDeferralTest(unittest.TestCase):
             self.assertEqual((blocking, deferred), ([self.own], []))
         self.assertEqual(defer_own_robot(self.source(86.0), 80.5, [self.own], 0.0, 1.5), ([self.own], []))
 
+    def test_freshness_comes_from_the_emission_stamp_not_the_arrival_time(self):
+        from team_station.intent import defer_own_robot
+        late = self.NS(last=self.intent(86.0, t=80.0), last_rx_s=84.9)       # emitted at 80.0, only received at 84.9
+        self.assertEqual(defer_own_robot(late, 85.0, [self.own], 89.0, 1.5), ([self.own], []))
+        replayed = self.NS(last=self.intent(86.0, t=70.0), last_rx_s=84.9)
+        self.assertEqual(defer_own_robot(replayed, 85.0, [self.own], 89.0, 1.5), ([self.own], []))
+        future = self.NS(last=self.intent(86.0, t=90.0), last_rx_s=84.9)
+        self.assertEqual(defer_own_robot(future, 85.0, [self.own], 89.0, 1.5), ([self.own], []))
+
+    def test_a_promise_from_a_stuck_held_lost_or_aborting_robot_is_not_trusted(self):
+        from team_station.intent import defer_own_robot, reliability
+        for kw, why in ((dict(stuck=True), "stuck"), (dict(hold=True), "held"), (dict(phase="OBSTACLE_WAIT"), "obstacle_wait"),
+                        (dict(phase="LOCALIZATION_RECOVERY"), "localization_recovery"), (dict(phase="ABORT"), "abort"),
+                        (dict(sigma_xy_m=0.30), "uncertain_localisation")):
+            src = self.source(86.0, 80.0, **kw)
+            self.assertEqual(reliability(src.last, 80.5, 1.5)[1], why)
+            self.assertEqual(defer_own_robot(src, 80.5, [self.own], 89.0, 1.5), ([self.own], []))
+        self.assertEqual(reliability(self.intent(86.0), 80.5, 1.5), (True, "ok"))
+
+    def test_stuck_flag_survives_the_wire(self):
+        from autonomy.coordination.intent import decode, encode
+        key = b"k" * 32
+        self.assertTrue(decode(encode(self.intent(stuck=True), key), key).stuck)
+        self.assertFalse(decode(encode(self.intent(), key), key).stuck)
+
 
 class StrategyWiringTest(unittest.TestCase):
     def stack(self, **coord):
+        coord.setdefault("pami_team", True)
         return CoordinatedStackStrategy(StrategyConfig(), quiet, StackPlanConfig(), CoordinationConfig(**coord))
 
     def test_objectives_follow_the_plan_and_know_their_corridors(self):
@@ -283,6 +315,30 @@ class StrategyWiringTest(unittest.TestCase):
         self.assertIn("near", by["q_-0.465_front>wall_diag_front"].exposure)
         self.assertIn("q_-1.080_back>wall_back", by["q_-0.465_back>wall_diag_back"].blocks)      # outer before diagonal
         self.assertTrue(all(o.legs == ("stack",) for o in s.objectives))
+
+    def test_a_team_without_pami_gets_no_pami_points_and_no_corridor_value(self):
+        s = self.stack(pami_team=False)
+        self.assertEqual(s.director.cfg.pami_points, 0.0)
+        self.assertTrue(all(not o.exposure for o in s.objectives))
+        plan = s.director.plan(0.0, (0.0, 0.0))
+        s2 = self.stack(pami_team=True).director.plan(0.0, (0.0, 0.0))
+        self.assertGreater(s2.expected_points - plan.expected_points, 5.0)        # the PAMI term is only there with PAMIs
+
+    def test_pami_presence_defaults_to_the_supervisor_flag_then_to_none(self):
+        import os
+        from autonomy.coordination.strategy import resolve_pami_team
+        old = os.environ.pop("MATRIX_PAMI_TEAM", None)
+        try:
+            self.assertFalse(resolve_pami_team(None))
+            os.environ["MATRIX_PAMI_TEAM"] = "1"
+            self.assertTrue(resolve_pami_team(None))
+            os.environ["MATRIX_PAMI_TEAM"] = "0"
+            self.assertFalse(resolve_pami_team(None))
+            self.assertTrue(resolve_pami_team(True))
+        finally:
+            os.environ.pop("MATRIX_PAMI_TEAM", None)
+            if old is not None:
+                os.environ["MATRIX_PAMI_TEAM"] = old
 
     def test_corridor_awareness_can_be_switched_off(self):
         s = self.stack(pami_coordination=False)
@@ -306,3 +362,102 @@ class StrategyWiringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from autonomy.lidar import LidarConfig  # noqa: E402
+
+
+class LidarDirectionalTest(unittest.TestCase):
+    """The stopping zone is the footprint swept along the motion: corners are rounded, protection ahead is unchanged."""
+
+    def lidar(self, x, y, tracks=3, swept=True):
+        from autonomy.geometry import Pose2D
+        from autonomy.lidar import LidarConfig, LidarPerception
+        from tests.python.test_autonomy_perception import scan_of
+        lid = LidarPerception(LidarConfig(swept_zone=swept))
+        pose = Pose2D(0.0, 0.0, 0.0)
+        pts = [(x + dx, y + dy) for dx, dy in ((-0.03, -0.015), (-0.015, -0.007), (0.0, 0.0), (0.015, 0.007), (0.03, 0.015))]
+        for k in range(tracks):
+            lid.process(scan_of(pts, seq=k, t0=0.1 * k), lambda t: pose)
+        return lid, pose
+
+    def test_an_obstacle_straight_ahead_still_blocks_and_one_behind_never_does(self):
+        lid, pose = self.lidar(0.75, 0.0)
+        self.assertTrue(lid.blocking(pose, 0.35, 0.0))
+        self.assertFalse(lid.blocking(pose, -0.35, 0.0))
+        self.assertFalse(lid.blocking(pose, 0.0, 0.35))                # sideways, obstacle on the axis: not closing
+
+    def test_an_obstacle_beyond_the_rounded_corner_does_not_block_a_diagonal_motion(self):
+        lid, pose = self.lidar(0.43, 0.61)
+        v = 0.35 / 2 ** 0.5
+        self.assertFalse(lid.blocking(pose, -0.72 * 0.35, 0.69 * 0.35))     # the false hold seen in RETURN
+        self.assertTrue(lid.blocking(pose, 0.0, 0.35))                       # straight at it, sideways: blocks
+
+    def test_the_reference_zone_is_unchanged_unless_swept_zone_is_set(self):
+        lid, pose = self.lidar(0.43, 0.61, swept=False)
+        self.assertTrue(lid.blocking(pose, -0.72 * 0.35, 0.69 * 0.35))       # the reference box holds here
+        self.assertFalse(LidarConfig().swept_zone)
+
+    def test_an_obstacle_alongside_the_path_blocks_a_pass_that_would_clip_it(self):
+        lid, pose = self.lidar(0.3, 0.40)
+        self.assertTrue(lid.blocking(pose, 0.35, 0.0))
+
+    def test_look_ahead_uses_the_speed_the_bridge_can_deliver(self):
+        lid, pose = self.lidar(0.0, 0.95)
+        self.assertTrue(lid.blocking(pose, 0.0, 0.7))                        # unsaturated command: long look-ahead
+        self.assertFalse(lid.blocking(pose, 0.0, 0.7, max_speed=0.35))       # capped at what the wheels can do
+
+
+class SlipRecoveryTest(unittest.TestCase):
+    """Low-traction recovery in the pose controller: boost a stalled minimum command, accept a stalled near-goal."""
+
+    def run_ctrl(self, limits, deadband, seconds=6.0, goal=(0.01, 0.0, 0.03)):
+        """A robot whose wheels ignore commands below ``deadband`` (m/s, rad/s scaled alike); returns (done_t, ctrl, pose)."""
+        from autonomy.control import PoseController
+        from autonomy.geometry import Pose2D
+        ctrl = PoseController(limits)
+        pose = Pose2D(0.0, 0.0, 0.0)
+        ctrl.set_goal(Pose2D(*goal))
+        t, dt = 0.0, 0.05
+        while t < seconds:
+            cmd, done = ctrl.step(pose, t, t)
+            if done:
+                return t, ctrl, pose
+            vx = cmd.vx if abs(cmd.vx) >= deadband else 0.0
+            wz = cmd.wz if abs(cmd.wz) >= 4 * deadband else 0.0
+            pose = Pose2D(pose.x + vx * dt, pose.y, pose.yaw + wz * dt)
+            t += dt
+        return None, ctrl, pose
+
+    def test_a_command_below_the_breakaway_threshold_stalls_without_recovery_and_moves_with_it(self):
+        from autonomy.control import MotionLimits
+        slow = dict(max_speed=0.06, max_turn=0.3, accel=0.3, pos_tolerance=0.0015, yaw_tolerance=0.006, min_speed=0.008,
+                    min_turn=0.03, settle_s=0.25, k_pos=1.5, k_yaw=2.0)
+        done_off, ctrl_off, _ = self.run_ctrl(MotionLimits(**slow), deadband=0.012)
+        self.assertIsNone(done_off)
+        done_on, ctrl_on, pose = self.run_ctrl(MotionLimits(**slow, breakaway_boost_max=4.0), deadband=0.012)
+        self.assertIsNotNone(done_on)
+        self.assertGreater(ctrl_on.stall_events, 0)
+        self.assertAlmostEqual(pose.x, 0.01, delta=0.003)
+
+    def test_a_goal_that_stays_just_outside_the_tolerance_is_accepted_after_the_relax_delay(self):
+        from autonomy.control import MotionLimits
+        lim = dict(pos_tolerance=0.004, yaw_tolerance=0.01, settle_s=0.2)
+        done_off, _, _ = self.run_ctrl(MotionLimits(**lim), deadband=1.0, seconds=5.0, goal=(0.008, 0.0, 0.0))
+        self.assertIsNone(done_off)
+        done_on, ctrl, _ = self.run_ctrl(MotionLimits(**lim, relax_after_s=2.0), deadband=1.0, seconds=5.0, goal=(0.008, 0.0, 0.0))
+        self.assertIsNotNone(done_on)
+        self.assertGreaterEqual(done_on, 2.0)
+        self.assertEqual(ctrl.relaxed_goals, 1)
+
+    def test_a_far_goal_is_never_relaxed(self):
+        from autonomy.control import MotionLimits
+        done, ctrl, _ = self.run_ctrl(MotionLimits(pos_tolerance=0.004, yaw_tolerance=0.01, relax_after_s=1.0),
+                                      deadband=1.0, seconds=5.0, goal=(0.05, 0.0, 0.0))
+        self.assertIsNone(done)
+        self.assertEqual(ctrl.relaxed_goals, 0)
+
+    def test_the_default_limits_are_unchanged(self):
+        from autonomy.control import MotionLimits
+        lim = MotionLimits()
+        self.assertEqual((lim.breakaway_boost_max, lim.relax_after_s), (1.0, 0.0))

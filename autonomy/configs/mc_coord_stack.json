@@ -5,6 +5,11 @@
   "plan": {
     "max_job_skips": 4
   },
-  "strategy": {"max_grasp_attempts": 2},
-  "coordination": {}
+  "strategy": {
+    "max_grasp_attempts": 2
+  },
+  "coordination": {},
+  "lidar": {
+    "swept_zone": true
+  }
 }

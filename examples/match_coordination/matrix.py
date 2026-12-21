@@ -46,6 +46,8 @@ STRATEGIES = {
     # ablations of coord_stack (docs/match-coordination.md)
     "abl_time": ("autonomy/configs/mc_abl_time.json", True),
     "abl_time_pami": ("autonomy/configs/mc_abl_time_pami.json", True),
+    "abl_dynamic": ("autonomy/configs/mc_abl_dynamic.json", True),
+    "abl_lidar": ("autonomy/configs/mc_abl_lidar.json", True),       # reference + swept LiDAR zone only
 }
 
 # Yellow-world waypoints of the blocking opponent (the builder converts them to the blue team frame).
@@ -170,6 +172,20 @@ def first_motion(rows):
     return None
 
 
+def timing(rows):
+    """Execution-timing indicators of the main robot's loop: they differ from run to run with the same seed (the simulator
+    runs in real time next to the controllers, so scheduling decides how many control iterations a second of match gets)."""
+    loops = [r for r in rows if r.get("kind") == "loop"]
+    if len(loops) < 10:
+        return {}
+    bridge = sorted(r["bridge_ms"] for r in loops if "bridge_ms" in r)
+    span = loops[-1]["t"] - loops[0]["t"]
+    return {"loop_hz": round(len(loops) / span, 2) if span > 0 else None,
+            "bridge_ms_p50": round(bridge[len(bridge) // 2], 1) if bridge else None,
+            "bridge_ms_p95": round(bridge[int(0.95 * len(bridge))], 1) if bridge else None,
+            "wall_per_sim": round((loops[-1]["wall"] - loops[0]["wall"]) / span, 3) if span > 0 else None}
+
+
 def summarise(strategy, scenario, seed, out):
     out = Path(out)
     text = (out / "supervisor.log").read_text(errors="replace") if (out / "supervisor.log").exists() else ""
@@ -200,6 +216,7 @@ def summarise(strategy, scenario, seed, out):
             "aborts": sum(1 for r in yellow if r.get("kind") == "abort"),
             "failures": sum(1 for r in yellow if r.get("kind") == "failure"),
             "collision_ticks_yellow": ((score or {}).get("collision_ticks") or {}).get("yellow"),
+            "timing": timing(yellow), "pami_team": (coord.get("features") or {}).get("pami_team"),
             "intent_link_yellow": coord.get("intent_link"),
             "intent_link_blue": next((r.get("intent_link") for r in blue_log if r.get("kind") == "coordination"), None),
             "strategy_result": {k: metrics.get(k) for k in ("strategy",) if k in metrics}}
@@ -224,23 +241,60 @@ def run_case(strategy, scenario, seed, root, force=False):
     return result
 
 
-def report(root):
+def _iqr(values):
+    v = sorted(values)
+    if len(v) < 2:
+        return 0.0
+    q = statistics.quantiles(v, n=4, method="inclusive")
+    return q[2] - q[0]
+
+
+def paired(rows, reference, candidate, scenario, resamples=4000):
+    """Per-seed paired difference candidate - reference: mean, median, wins/ties/losses and a bootstrap 95 % interval of
+    the mean difference (fixed resampling seed: the report is reproducible)."""
+    import random
+    ref = {r["seed"]: r["yellow"] or 0 for r in rows if r["scenario"] == scenario and r["strategy"] == reference}
+    cand = {r["seed"]: r["yellow"] or 0 for r in rows if r["scenario"] == scenario and r["strategy"] == candidate}
+    diffs = [cand[s] - ref[s] for s in sorted(ref.keys() & cand.keys())]
+    if not diffs:
+        return None
+    rng = random.Random(0)
+    means = sorted(statistics.mean(rng.choices(diffs, k=len(diffs))) for _ in range(resamples))
+    return {"n": len(diffs), "mean": statistics.mean(diffs), "median": statistics.median(diffs),
+            "wins": sum(d > 0 for d in diffs), "ties": sum(d == 0 for d in diffs), "losses": sum(d < 0 for d in diffs),
+            "ci95": (means[int(0.025 * resamples)], means[int(0.975 * resamples) - 1])}
+
+
+def report(root, reference="ref_stack"):
     root = Path(root)
     rows = [json.loads(p.read_text()) for p in sorted(root.glob("*/summary.json"))]
     groups = {}
     for r in rows:
         groups.setdefault((r["scenario"], r["strategy"]), []).append(r)
-    lines = ["| Scenario | Strategy | n | Score median | min / max | Full returns | PAMI median | PAMI = 10 | Wall (s) |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| Scenario | Strategy | n | Score median | mean | IQR | min / max | Full returns | PAMI median | PAMI = 10 | Wall (s) |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for (scenario, strategy), rs in sorted(groups.items()):
         scores = [r["yellow"] or 0 for r in rs]
         pamis = [r["pami_points"] or 0 for r in rs]
-        lines.append(f"| {scenario} | {strategy} | {len(rs)} | {statistics.median(scores):g} | {min(scores)} / {max(scores)} | "
+        lines.append(f"| {scenario} | {strategy} | {len(rs)} | {statistics.median(scores):g} | {statistics.mean(scores):.1f} | "
+                     f"{_iqr(scores):g} | {min(scores)} / {max(scores)} | "
                      f"{sum(1 for r in rs if r['arrival'] == 10)}/{len(rs)} | {statistics.median(pamis):g} | "
                      f"{sum(1 for p in pamis if p >= 10)}/{len(rs)} | {round(statistics.mean(r['wall_s'] for r in rs))} |")
-    (root / "report.md").write_text("\n".join(lines) + "\n")
+    pair_lines = []
+    for scenario in sorted({k[0] for k in groups}):
+        for strategy in sorted({k[1] for k in groups if k[0] == scenario} - {reference}):
+            p = paired(rows, reference, strategy, scenario)
+            if p:
+                pair_lines.append(f"| {scenario} | {strategy} vs {reference} | {p['n']} | {p['mean']:+.1f} | {p['median']:+g} | "
+                                  f"{p['wins']} / {p['ties']} / {p['losses']} | [{p['ci95'][0]:+.1f}, {p['ci95'][1]:+.1f}] |")
+    text = "\n".join(lines) + "\n"
+    if pair_lines:
+        text += ("\nPaired by seed (candidate - reference, score of the main robot):\n\n"
+                 "| Scenario | Comparison | n pairs | Mean diff | Median diff | Wins / ties / losses | Bootstrap 95 % CI of the mean |\n"
+                 "|---|---|---|---|---|---|---|\n" + "\n".join(pair_lines) + "\n")
+    (root / "report.md").write_text(text)
     (root / "report.json").write_text(json.dumps(rows, indent=1))
-    print("\n".join(lines))
+    print(text)
 
 
 def main(argv=None):
