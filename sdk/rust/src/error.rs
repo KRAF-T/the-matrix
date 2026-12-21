@@ -17,6 +17,8 @@ pub enum Error {
     Timeout(String),
     /// The sensor feed stopped; the message is the original failure.
     SensorFeed(String),
+    /// Image decoding or OpenCV failure (feature `vision`).
+    Vision(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -30,6 +32,7 @@ impl fmt::Display for Error {
             Error::InvalidArgument(m) => write!(f, "invalid argument: {m}"),
             Error::Timeout(m) => write!(f, "timeout: {m}"),
             Error::SensorFeed(m) => write!(f, "sensor feed stopped: {m}"),
+            Error::Vision(m) => write!(f, "vision error: {m}"),
         }
     }
 }

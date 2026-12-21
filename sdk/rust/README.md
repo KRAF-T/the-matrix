@@ -97,11 +97,75 @@ Les garde-fous sont les mêmes que dans la SDK Python :
 Images : `CameraFrame::image` contient le JPEG brut. Pour le décoder, utilise le crate `image` ou `zune-jpeg`,
 ou `opencv` si tu as besoin d'ArUco. Le crate `opencv` demande OpenCV et libclang installés sur la machine.
 
+## Vision ArUco (feature `vision`)
+
+Le module `match_sdk::vision` est le portage de `autonomy/vision.py`. Il s'appuie sur les mêmes appels
+OpenCV, via le crate `opencv` :
+- décodage JPEG en niveaux de gris ;
+- détection `DICT_4X4_50` avec affinage sous-pixel des coins (`CORNER_REFINE_SUBPIX`) ;
+- `solvePnPGeneric(IPPE_SQUARE)`, qui garde les deux solutions du marqueur carré.
+
+Il reprend aussi toute la logique géométrique : `stone_hypotheses` (faces `Side`, `Top`, `Ambiguous`, niveau),
+`group_columns`, `robust_stone_estimate`, `BeaconLocalizer` et `view_obstructed`. Les seuils par défaut sont
+ceux du Python, mais les fonctions Rust les prennent tous en arguments explicites.
+
+Le module est optionnel : sans la feature, la SDK de base ne dépend toujours que de `serde`. Avec elle, il faut
+OpenCV 4.7+ ou 5.x et libclang sur la machine :
+
+```sh
+brew install opencv                      # macOS ; libclang vient des Command Line Tools
+cargo build --manifest-path sdk/rust/Cargo.toml --features vision
+```
+
+```rust
+use match_sdk::vision::{self, MarkerDetector, STONE_MARKER_ID, STONE_MARKER_SIZE_M};
+use std::collections::HashMap;
+
+let mut detector = MarkerDetector::new()?;
+let sizes = HashMap::from([(STONE_MARKER_ID, STONE_MARKER_SIZE_M)]);
+if let Some(frame) = sensors.latest_camera("robot") {
+    let calibration = &robot.camera_calibrations()["robot"];
+    let gray = detector.decode(&frame.image)?;
+    for detection in detector.detect(&gray, calibration, &sizes)? {
+        if let Some(stone) = vision::stone_hypotheses(&detection, calibration, "robot",
+                                                      frame.metadata.acquisition_time_s, 2.0, 1.5, None)? {
+            // stone.center (repère robot_base), stone.face, stone.level, stone.long_axis_yaw
+        }
+    }
+}
+```
+
+**Équivalence avec Python, vérifiée :**
+- 140 images du simulateur (caméras `lateral` et `robot`, 399 marqueurs) : mêmes détections, coins à moins de
+  5×10⁻⁷ px, poses à 10⁻¹⁰ m, mêmes décisions sur les pierres. Le Rust tournait sur OpenCV 5.1 et le Python
+  sur OpenCV 4.14 (venv).
+- 320 détections synthétiques : couvrent les paires ambiguës, les faces obliques, les rejets par
+  reprojection, les acceptations et rejets de la balise, et le regroupement en colonnes. Résultats identiques
+  à 10⁻⁹ près.
+
+Pour refaire la comparaison sur d'autres images (un dossier avec `calibrations.json` et des fichiers
+`<camera>_<sequence>.jpg`) :
+
+```sh
+.venv/bin/python sdk/rust/tests/vision_reference.py <dossier> python.json
+cargo run --release --manifest-path sdk/rust/Cargo.toml --features vision --example vision_compare -- <dossier> > rust.json
+python3 sdk/rust/tests/vision_compare.py python.json rust.json
+```
+
+Ce qui n'est pas porté :
+- les dessins et la vidéo de `autonomy/visualize.py` ;
+- `projectPoints` de `team_station/perception.py` ;
+- la variante de `perception_match/camera.py`.
+
+Le chemin OpenCV 4.x (`calib3d`) compile par macro conditionnelle, mais seul OpenCV 5.1 a été testé ici.
+
 ## Tests
 
 ```sh
-cargo test --manifest-path sdk/rust/Cargo.toml
+cargo test --manifest-path sdk/rust/Cargo.toml                     # SDK de base
+cargo test --manifest-path sdk/rust/Cargo.toml --features vision   # + vision, demande OpenCV
 ```
 
-Les tests n'ont pas besoin de Godot. Un faux simulateur TCP rejoue des réponses capturées sur le vrai
-(`tests/fixtures/`). Le test de bout en bout est le match mixte lancé avec `supervisor-mixed.json`.
+Les tests n'ont pas besoin de Godot. Un faux simulateur TCP rejoue des réponses capturées sur le vrai, et la
+vision est comparée aux sorties Python enregistrées (`tests/fixtures/`). Le test de bout en bout est le match
+mixte lancé avec `supervisor-mixed.json`.

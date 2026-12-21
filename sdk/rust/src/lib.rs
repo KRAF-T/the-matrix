@@ -31,6 +31,8 @@ pub mod robot;
 pub mod sensors;
 pub mod source;
 pub mod timing;
+#[cfg(feature = "vision")]
+pub mod vision;
 
 pub use contracts::{CameraCalibration, CameraFrame, ImuSample, LidarScan, Measurement, Metadata, WheelEncoderSample};
 pub use error::{Error, Result};
