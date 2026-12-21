@@ -27,3 +27,7 @@ Le temps d'acquisition indiqué est celui du premier échantillon de vérité qu
 Analyses et configurations : [idéal graine 6](carton-mass-match-seed6-001/analysis.json), [idéal graine 17](carton-mass-match-seed17-001/analysis.json), [nominal graine 6](carton-mass-match-nominal-001/analysis.json). Les journaux complets et les vidéos restent dans le dossier local des résultats expérimentaux ; seuls les résumés sont inclus dans la PR.
 
 Pour progresser : peser le robot avec ses mécanismes et sa pile, mesurer la force de poussée et les frottements, puis comparer des essais réels reproductibles avec les traces simulées ; investiguer le blocage à 12 kg et répéter les matchs nominaux sur plusieurs graines, idéalement en temps réel avec un suivi plus dense.
+
+## Revue de la PR
+
+La protection des murs a été corrigée pour permettre un déplacement tangentiel sur les murs alignés aux axes ; un essai couvre les deux moteurs à 120 et 240 Hz. Après correction, les 72 séries de contact passent à nouveau ; [sept journaux Jolt contiennent un avertissement de saturation](carton-review-matrix/summary.json). Un nouveau [match nominal graine 6](carton-review-nominal/analysis.json), lancé avec `run_carton_match.py`, atteint 100 s, avec acquisition observée à 59,65 s, transport échantillonné de 0,574 m et rotation échantillonnée de 0,821 rad. Il ne valide pas de placement ; l'écart maximal entre deux observations atteint 2,07 s.

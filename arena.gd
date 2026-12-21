@@ -2363,7 +2363,7 @@ func robot_fixed_overlap_at(body: CharacterBody3D, actuator: Gripper, candidate:
 	return false
 
 
-func limit_static_motion(body: CharacterBody3D, actuator: Gripper, motion: Vector3) -> Vector3:
+func limit_static_axis(body: CharacterBody3D, actuator: Gripper, motion: Vector3) -> Vector3:
 	# Preserve the existing recovery behavior if a scenario starts overlapped.
 	if motion.length_squared() < 0.000000001 or robot_fixed_overlap_at(body, actuator, body.global_transform):
 		return motion
@@ -2382,6 +2382,19 @@ func limit_static_motion(body: CharacterBody3D, actuator: Gripper, motion: Vecto
 		else:
 			low = mid
 	return motion * low
+
+
+## If the diagonal is stopped by a fixed obstacle, preserve safe tangential
+## motion instead of scaling both components to almost zero at every tick.
+func limit_static_motion(body: CharacterBody3D, actuator: Gripper, motion: Vector3) -> Vector3:
+	var best := limit_static_axis(body, actuator, motion)
+	if best.length_squared() >= motion.length_squared() * 0.999999:
+		return best
+	for axis_motion in [Vector3(motion.x, 0.0, 0.0), Vector3(0.0, 0.0, motion.z)]:
+		var candidate := limit_static_axis(body, actuator, axis_motion)
+		if candidate.dot(motion) > best.dot(motion):
+			best = candidate
+	return best
 
 
 func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: Vector3, delta: float) -> void:

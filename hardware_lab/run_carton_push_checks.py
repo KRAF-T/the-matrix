@@ -56,9 +56,20 @@ def main():
                 result=check(rows,rotation)
                 results.append({'engine':engine,'hz':hz,'test':'rotation' if rotation else 'translation','command':cmd,'results':result})
                 print(f'PASS {label}',flush=True)
+    for engine in ('godot', 'jolt'):
+        for hz in (120, 240):
+            label = f'{engine}-{hz}-wall-slide'
+            binary = str(ROOT/'hardware_lab/godot_jolt.py') if engine == 'jolt' else 'godot'
+            cmd = [binary, '--headless', '--path', str(ROOT), '--log-file', str(out/f'{label}.godot.log'),
+                   '--fixed-fps', str(hz), '--script', 'res://tests/carton_wall_slide.gd', '--', '--physics', f'--hz={hz}']
+            proc = subprocess.run(cmd, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+            (out/f'{label}.stdout.log').write_text(proc.stdout)
+            if proc.returncode or 'SCRIPT ERROR' in proc.stdout:
+                raise RuntimeError(f'{label} failed; see log')
+            print(f'PASS {label}', flush=True)
     names=['arena.gd','gripper.gd','drivetrain.gd','mecanum.gd','project.godot','hardware_lab/stack_gripper.gd',
            'hardware_lab/godot_jolt.py','hardware_lab/carton_push_bench.gd','hardware_lab/carton_rotate_obstacle_bench.gd',
-           'hardware_lab/run_carton_push_checks.py']
+           'hardware_lab/run_carton_push_checks.py','tests/carton_wall_slide.gd']
     for name in names:
         dst=out/'source'/name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/name,dst)
     patch=subprocess.check_output(['git','diff','--binary'],cwd=ROOT);(out/'tracked.patch').write_bytes(patch)
@@ -69,7 +80,7 @@ def main():
               'limitations':['robot kinematic; reduced mass approximates contact impulse without recoil','12 N assumed force cap, not measured','boxes rigid; contacts uncalibrated'],
               'files_sha256':files}
     (out/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    print(f'{len(results)} contact checks passed')
+    print(f'{len(results)} contact checks and 4 wall-slide checks passed')
     return 0
 
 if __name__=='__main__':sys.exit(main())

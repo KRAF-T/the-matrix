@@ -164,7 +164,7 @@ Pour le recalage sous stress, `range_beacon_dual_match.json` active les caméras
 
 Le contact utilise une masse robot configurable (6 kg par défaut) et une force maximale configurable (12 N par défaut), toutes deux provisoires. Le robot reste cinématique : le transfert d'impulsion ne simule pas intégralement son recul. Les cartons restent libres sauf celui tenu par la pince expérimentale. Le détail des hypothèses et des résultats figure dans [le rapport](v2_results/rapport-masse-contact-001.md).
 
-Les essais de contact se lancent sans rendu graphique :
+Après un nouveau clonage, importer les ressources une première fois avec `godot --headless --editor --path . --quit`. Les essais de contact se lancent ensuite sans rendu graphique :
 
 ```sh
 .venv/bin/python hardware_lab/run_carton_push_checks.py --out /tmp/essai-poussee-carton
@@ -172,3 +172,11 @@ Les essais de contact se lancent sans rendu graphique :
 ```
 
 `hardware_lab/godot_jolt.py` lance Jolt via une configuration temporaire, sans modifier `project.godot`. Le canal de vérité terrain est réservé au superviseur et activé seulement avec `--evaluation --evaluation-carton-trace`.
+
+Pour reproduire un match autonome avec une nouvelle graine, sans chemins propres à une machine :
+
+```sh
+.venv/bin/python hardware_lab/run_carton_match.py --out /tmp/match-carton --profile nominal --seed 6
+```
+
+Le dossier de sortie ne doit pas déjà exister. Ajouter `--realtime` pour éviter l'accélération du temps simulé. Le résultat peut échouer à l'acquisition ; les journaux sont conservés pour analyse.
