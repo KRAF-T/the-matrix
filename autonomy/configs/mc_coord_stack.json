@@ -1,0 +1,10 @@
+{
+  "extends": "mc_ref_stack.json",
+  "description": "MATCH-COORDINATION-001: whole-stack cycles chosen by the director, measured time budget, PAMI corridors and intent link (autonomy/coordination).",
+  "strategy_class": "coordinated_stack",
+  "plan": {
+    "max_job_skips": 4
+  },
+  "strategy": {"max_grasp_attempts": 2},
+  "coordination": {}
+}

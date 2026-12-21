@@ -1,0 +1,12 @@
+{
+  "extends": "base.json",
+  "description": "Scripted blocker opponent (see autonomy/blocker.py); waypoints are filled by the scenario builder.",
+  "strategy_class": "blocker",
+  "blocker": {
+    "waypoints": []
+  },
+  "strategy": {
+    "return_time_s": 1000.0,
+    "final_stop_time_s": 1000.0
+  }
+}

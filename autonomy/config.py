@@ -44,6 +44,20 @@ def strategy_factory_from(run_cfg):
     """Strategy factory selected by the run configuration (``"strategy_class": "full"`` or ``"stack"``, plus an
     optional ``"plan"``)."""
     kind = run_cfg.get("strategy_class")
+    if kind == "blocker":
+        from .blocker import BlockerStrategy
+        waypoints = (run_cfg.get("blocker") or {}).get("waypoints", [])
+        return lambda strategy_config, log: BlockerStrategy(strategy_config, log, waypoints)
+    if kind in ("coordinated_stack", "coordinated_full"):
+        from .coordination.strategy import CoordinatedFullStrategy, CoordinatedStackStrategy, coordination_from
+        from .full_match import PlanConfig
+        from .stack_match import StackPlanConfig
+        coord = coordination_from(run_cfg)
+        stack = kind == "coordinated_stack"
+        plan = _dataclass_from(StackPlanConfig if stack else PlanConfig, run_cfg.get("plan"))
+        cls = CoordinatedStackStrategy if stack else CoordinatedFullStrategy
+        sender = _intent_sender(coord)
+        return lambda strategy_config, log: cls(strategy_config, log, plan, coord, sender)
     if kind in ("stack", "v2_range_stack", "v2_tfluna_stack"):
         from .stack_match import StackMatchStrategy, StackPlanConfig
         if kind == "v2_range_stack":
@@ -73,3 +87,13 @@ def strategy_factory_from(run_cfg):
         selected = getattr(importlib.import_module(module), name)
     plan = _dataclass_from(PlanConfig, run_cfg.get("plan"))
     return lambda strategy_config, log: selected(strategy_config, log, plan)
+
+
+def _intent_sender(coord):
+    """Robot -> station intent link, when the supervisor provides one (MATRIX_INTENT_PORT / MATRIX_INTENT_KEY)."""
+    import os
+    port, key = os.environ.get("MATRIX_INTENT_PORT"), os.environ.get("MATRIX_INTENT_KEY")
+    if not (port and key and coord.pami_coordination):
+        return None
+    from .coordination.intent import IntentSender
+    return IntentSender(int(port), bytes.fromhex(key), link=coord.intent_link)

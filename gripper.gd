@@ -41,6 +41,10 @@ var rider_relative: Array[Transform3D] = []
 var rider_velocity := Vector3.ZERO
 var last_payload_position := Vector3.ZERO
 var payload_motion_valid := false
+# Opt-in fault injection for robustness scenarios (default: none).  ``fault_attempts`` lists the 1-based grasp
+# attempts (jaw closings that would otherwise grip a stone) that fail with "mors bloqués": the stone stays where it is.
+var fault_attempts: Array = []
+var grasp_count := 0
 
 
 func setup(body: CharacterBody3D, candidates: Array[RigidBody3D], config: Dictionary = {}) -> void:
@@ -237,6 +241,11 @@ func geometry_clear(next_height: float, next_opening: float) -> bool:
 
 
 func try_grasp() -> void:
+	grasp_count += 1
+	for attempt in fault_attempts:
+		if int(attempt) == grasp_count:      # JSON numbers arrive as floats
+			status = "mors bloqués"
+			return
 	var best: RigidBody3D
 	var best_error := INF
 	for stone in stones:

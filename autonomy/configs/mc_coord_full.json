@@ -1,0 +1,10 @@
+{
+  "extends": "dp_base.json",
+  "description": "MATCH-COORDINATION-001: stone-by-stone cycles (full_match) under the same coordination layer.",
+  "strategy_class": "coordinated_full",
+  "plan": {
+    "release_backoff_m": 0.2,
+    "max_job_skips": 4
+  },
+  "coordination": {}
+}

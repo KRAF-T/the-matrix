@@ -1,0 +1,8 @@
+{
+  "extends": "mc_coord_stack.json",
+  "description": "Ablation: time management only (measured durations, online correction, dynamic return time, abandonment); static cycle order, no PAMI corridors, no intent.",
+  "coordination": {
+    "pami_coordination": false,
+    "dynamic_objectives": false
+  }
+}

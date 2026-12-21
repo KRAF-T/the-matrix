@@ -81,6 +81,7 @@ class Context:
     camera_obstructed: bool = False      # onboard camera view blocked (low-texture centre)
     hardware_samples: list = field(default_factory=list)
     hardware_descriptors: list = field(default_factory=list)
+    opponents: list = field(default_factory=list)      # (x, y) of opponent robots seen by the beacons, team frame
 
 
 class MatchStrategy:

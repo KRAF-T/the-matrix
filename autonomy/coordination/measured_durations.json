@@ -1,0 +1,31 @@
+{
+ "cycle": {
+  "stack": {
+   "fixed_s": 12.36,
+   "per_m_s": 6.77,
+   "samples": 24
+  },
+  "stone_first": {
+   "fixed_s": 20.0,
+   "per_m_s": 9.0,
+   "samples": 0
+  },
+  "stone_follow": {
+   "fixed_s": 21.0,
+   "per_m_s": 0.0,
+   "samples": 0
+  }
+ },
+ "exit_s": {
+  "stack": 2.98,
+  "stone_first": 3.5,
+  "stone_follow": 4.0
+ },
+ "return": {
+  "fixed_s": 3.39,
+  "per_m_s": 0.0,
+  "samples": 6
+ },
+ "departure_s": 0.94,
+ "source": "fitted on 6 runs"
+}
