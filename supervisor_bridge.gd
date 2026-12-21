@@ -26,7 +26,9 @@ var grant_target_s := 0.0
 var grant_apply_frame := 0
 var grant_applied := true
 const GRANT_SETTLE_FRAMES := 3   # frames the bridges get to read commands sent before the grant, before time moves on
-const GRANT_CAMERA_FLUSH_MS := 3000
+const GRANT_CAMERA_FLUSH_MS := 10000   # safety net only (reported as a forced step), not part of the protocol
+var grant_camera_ports: Array = []
+var grant_flush_timed_out := false
 
 func start(scene: Node, port: int, expected_nonce: String) -> Error:
 	arena = scene
@@ -102,9 +104,10 @@ func _process(_delta: float) -> void:
 				grant_applied = true
 				pending_grant_since_ms = Time.get_ticks_msec()
 			return
-		if arena.vclock_waiting and not arena.camera_output_idle() \
-				and Time.get_ticks_msec() - pending_grant_since_ms < GRANT_CAMERA_FLUSH_MS:
-			return           # camera frames of this instant are still being captured or written
+		if arena.vclock_waiting and not arena.camera_output_idle(grant_camera_ports):
+			if Time.get_ticks_msec() - pending_grant_since_ms < GRANT_CAMERA_FLUSH_MS:
+				return       # camera frames of this instant are still being captured or written
+			grant_flush_timed_out = true
 		if arena.vclock_waiting or arena.match_ended or not arena.match_started:
 			pending_grant = false
 			queue_reply(status_reply())
@@ -146,6 +149,9 @@ func _process(_delta: float) -> void:
 			return
 		if arena.match_started and not arena.match_ended:
 			grant_target_s = float(until)
+			grant_camera_ports = []
+			for port in command.get("camera_ports", []):
+				grant_camera_ports.append(int(port))
 			grant_apply_frame = Engine.get_process_frames() + GRANT_SETTLE_FRAMES
 			grant_applied = false
 			pending_grant = true
@@ -249,9 +255,14 @@ func _process(_delta: float) -> void:
 
 
 func status_reply() -> Dictionary:
-	return {"ok": true, "error": "",
+	var reply := {"ok": true, "error": "",
 		"lifecycle": "ended" if arena.match_ended else ("running" if arena.match_started else "waiting"),
 		"time": arena.simulation_time, "end_reason": arena.match_end_reason,
 		"ready": arena.controller_ready.duplicate(), "session_id": arena.sensor_session_id,
 		"recording_state": arena.recording_state, "observation_error": arena.observation_error,
 		"physics_tick": arena.physics_tick}
+	if arena.vclock_enabled:
+		reply["camera_sent"] = arena.camera_sent()
+		reply["camera_flush_timeout"] = grant_flush_timed_out
+		grant_flush_timed_out = false
+	return reply

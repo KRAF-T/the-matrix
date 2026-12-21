@@ -243,13 +243,33 @@ var vclock_grant_s := 0.0
 var vclock_waiting := false
 
 
-## True when no camera capture is in flight and every camera socket has been written out. The lockstep grant is only
-## acknowledged then, so frames of an instant reach the controllers before the supervisor moves virtual time on.
-func camera_output_idle() -> bool:
-	for camera_stream in [stream, other_stream, station_stream]:
-		if camera_stream != null and (camera_stream.capturing or not camera_stream.pending.is_empty()):
+func camera_streams() -> Array:
+	var streams: Array = []
+	for team_stream in [stream, other_stream]:
+		if team_stream != null:
+			streams.append(team_stream)
+			streams.append_array(team_stream.beacon_targets.values())
+	if station_stream != null:
+		streams.append(station_stream)
+	return streams
+
+
+## True when no camera capture is in flight, every camera socket has been written out and every port of ``wanted`` has
+## its reader authenticated. The lockstep grant is only acknowledged then.
+func camera_output_idle(wanted: Array) -> bool:
+	for camera_stream in camera_streams():
+		if not camera_stream.delivery_idle(wanted.has(camera_stream.listen_port)):
 			return false
 	return true
+
+
+## Packets written per camera port: what each reader must have consumed before it moves on to the next instant.
+func camera_sent() -> Dictionary:
+	var counts := {}
+	for camera_stream in camera_streams():
+		if camera_stream.peer != null:
+			counts[str(camera_stream.listen_port)] = camera_stream.sent_packets
+	return counts
 var vclock_command_latency_s := 0.0
 ## Physics ticks run before the match logic may start, so that the table is at rest at a tick count that does not depend
 ## on how long the controllers took to start (--vclock-settle-ticks=N).

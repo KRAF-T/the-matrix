@@ -38,6 +38,7 @@ class _Client:
         self.wake = None
         self.alive = True
         self.changed_at = time.monotonic()
+        self.channels, self.tx, self.rx = [], {}, {}      # camera ports read; UDP datagrams sent / received
 
 
 class ClockServer:
@@ -96,6 +97,8 @@ class ClockServer:
                     if message.get('op') == 'q':
                         if message['epoch'] == self.epoch:
                             client.quiescent, client.epoch, client.wake = True, self.epoch, message.get('wake')
+                            client.channels = message.get('channels', [])
+                            client.tx, client.rx = message.get('tx', {}), message.get('rx', {})
                     elif message.get('op') == 'a':
                         client.quiescent = False
                     self._touch(client)
@@ -132,12 +135,25 @@ class ClockServer:
     def live(self):
         return [c for c in self.clients.values() if c.alive]
 
-    def broadcast(self, t):
+    def camera_ports(self):
+        """Camera ports some program is reading: the simulator must have written them before a step is granted."""
+        with self.cv:
+            return sorted({port for c in self.live() for port in c.channels})
+
+    def _datagrams_delivered(self):
+        """True when every receiving program has caught up with what the programs sent to its UDP port."""
+        sent = {}
+        for c in self.clients.values():
+            for port, n in c.tx.items():
+                sent[port] = sent.get(port, 0) + n
+        return all(n >= sent.get(port, 0) for c in self.live() for port, n in c.rx.items())
+
+    def broadcast(self, t, expect=None):
         """Move virtual time to ``t``; every live process becomes 'active' until it reports quiescence."""
         with self.cv:
             self.T = t
             self.epoch += 1
-            message = (json.dumps({'op': 't', 't': t, 'epoch': self.epoch}) + '\n').encode()
+            message = (json.dumps({'op': 't', 't': t, 'epoch': self.epoch, 'expect': expect or {}}) + '\n').encode()
             for client in self.live():
                 client.quiescent = False
                 try:
@@ -146,7 +162,7 @@ class ClockServer:
                     client.alive = False
             self._touch()
 
-    def advance_ordered(self, t, timeout, settle):
+    def advance_ordered(self, t, timeout, expect=None):
         """Like ``broadcast`` + ``wait_quiescent``, but the processes run ONE AT A TIME, in name order.
 
         Two processes woken together would otherwise race to the simulator (which request is served first decides,
@@ -160,7 +176,7 @@ class ClockServer:
                 client.quiescent = False
             self._touch()
             epoch = self.epoch
-        message = (json.dumps({'op': 't', 't': t, 'epoch': epoch}) + '\n').encode()
+        message = (json.dumps({'op': 't', 't': t, 'epoch': epoch, 'expect': expect or {}}) + '\n').encode()
         for client in order:
             with self.cv:
                 if not client.alive:
@@ -170,11 +186,11 @@ class ClockServer:
                 except OSError:
                     client.alive = False
                     continue
-            self.wait_quiescent(timeout, 0.0, only=[client])
-        return self.wait_quiescent(timeout, settle)
+            self.wait_quiescent(timeout, only=[client])
+        return self.wait_quiescent(timeout)
 
-    def wait_quiescent(self, timeout, settle, only=None):
-        """Wait until all live processes are quiescent for this epoch (and stay so for ``settle`` wall seconds).
+    def wait_quiescent(self, timeout, only=None):
+        """Wait until all live processes are quiescent for this epoch and every datagram between them has arrived.
 
         Returns (complete, earliest_wake). ``complete`` is False when ``timeout`` ran out first.
         """
@@ -182,22 +198,18 @@ class ClockServer:
         with self.cv:
             while True:
                 live = [c for c in self.live() if only is None or c in only]
-                if all(c.quiescent and c.epoch == self.epoch for c in live):
-                    last = max([c.changed_at for c in live], default=0.0)
-                    quiet_for = time.monotonic() - last
-                    if quiet_for >= settle:
-                        wakes = [c.wake for c in live if c.wake is not None]
-                        return True, (min(wakes) if wakes else None)
-                    wait = settle - quiet_for
-                else:
-                    wait = 0.05
+                if (all(c.quiescent and c.epoch == self.epoch for c in live)
+                        and (only is not None or self._datagrams_delivered())):
+                    wakes = [c.wake for c in live if c.wake is not None]
+                    return True, (min(wakes) if wakes else None)
                 left = deadline - time.monotonic()
                 if left <= 0:
                     self.late.append({'t': self.T, 'epoch': self.epoch,
-                                      'busy': [c.name for c in live if not (c.quiescent and c.epoch == self.epoch)]})
+                                      'busy': [c.name for c in live if not (c.quiescent and c.epoch == self.epoch)],
+                                      'datagrams_delivered': self._datagrams_delivered()})
                     wakes = [c.wake for c in live if c.wake is not None and c.quiescent]
                     return False, (min(wakes) if wakes else None)
-                self.cv.wait(max(0.0002, min(wait, left)))
+                self.cv.wait(max(0.0002, min(0.05, left)))
 
     def close(self):
         self.closed = True
@@ -216,14 +228,14 @@ class ClockServer:
 class ClockDriver:
     """Runs the steps. ``request(action, **kw)`` is the supervisor's RPC to Godot."""
 
-    def __init__(self, server, request, tick_hz, *, max_step_s=0.1, step_timeout_wall_s=20.0, settle_wall_s=0.0,
+    def __init__(self, server, request, tick_hz, *, max_step_s=0.1, step_timeout_wall_s=20.0,
                  trace_path=None, ordered=False):
         if tick_hz <= 0:
             raise ValueError('tick_hz must be positive')
         self.server, self.request = server, request
         self.dt = 1.0 / tick_hz
         self.max_step_s = max(self.dt, float(max_step_s))
-        self.timeout, self.settle = float(step_timeout_wall_s), float(settle_wall_s)
+        self.timeout = float(step_timeout_wall_s)
         self.ordered = bool(ordered)
         self.t0 = None                 # virtual time at which the match started (simulated time 0)
         self.next_wake = None
@@ -241,8 +253,7 @@ class ClockDriver:
 
     def initial_barrier(self):
         """After every process connected: let each of them run until its first sleep."""
-        self.server.broadcast(self.server.T)
-        complete, self.next_wake = self.server.wait_quiescent(self.timeout, self.settle)
+        complete, self.next_wake = self.server.advance_ordered(self.server.T, self.timeout)
         if not complete:
             self.forced += 1
 
@@ -258,7 +269,9 @@ class ClockDriver:
             if state['lifecycle'] == 'running':
                 self.t0 = server.T          # simulated time 0 == the virtual instant both controllers were ready
         if self.t0 is not None:
-            state = self.request('grant', until_s=round(target - self.t0, 9))
+            state = self.request('grant', until_s=round(target - self.t0, 9), camera_ports=server.camera_ports())
+            if state.get('camera_flush_timeout'):
+                self.forced += 1
         else:
             state = self.request('status')
         if state['lifecycle'] == 'ended':
@@ -266,11 +279,14 @@ class ClockDriver:
         now = time.monotonic()
         self.wall_grant += now - mark
         mark = now
-        if self.ordered:
-            complete, self.next_wake = server.advance_ordered(target, self.timeout, self.settle)
+        expect = state.get('camera_sent', {})
+        # Until the match starts the programs always run one at a time: which of two "ready" requests the simulator
+        # serves first would otherwise decide the instant at which each program sees the start.
+        if self.ordered or self.t0 is None:
+            complete, self.next_wake = server.advance_ordered(target, self.timeout, expect)
         else:
-            server.broadcast(target)
-            complete, self.next_wake = server.wait_quiescent(self.timeout, self.settle)
+            server.broadcast(target, expect)
+            complete, self.next_wake = server.wait_quiescent(self.timeout)
         self.wall_barrier += time.monotonic() - mark
         if not complete:
             self.forced += 1

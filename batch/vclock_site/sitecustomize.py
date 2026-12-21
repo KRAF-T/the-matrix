@@ -24,11 +24,13 @@ two threads woken at the same virtual instant race on the OS scheduler. Conseque
 interleaved cooperatively. A thread that blocks on a *real* lock held by a thread that sleeps on virtual time would
 wait for the barrier's wall-clock timeout; the SDK does not do that.
 
-Threads named ``sensor-camera`` (the SDK's camera socket reader) are tracked through ``socket.recv``: while blocked in
-recv with nothing readable they are idle; if bytes are already in the kernel buffer the process is not quiescent until
-the thread has consumed them and delivered the frame (so a frame is seen at a deterministic virtual instant).
-Remaining wall-clock race: bytes still in flight when the barrier is evaluated (covered by the supervisor's
-``settle_wall_s``, a heuristic).
+Explicit delivery accounting (no timing heuristic):
+  * camera streams: the simulator states, with each new instant, how many packets it has written on each camera port.
+    ``camera_stream.frames`` acknowledges a packet once the program has consumed it (``reader(...).wait(count)``).
+    A process runs no deadline of the new instant, and does not report quiescence, until it has acknowledged them all.
+    Frames that arrive before the instant is announced are held back until it is;
+  * UDP datagrams between shimmed processes (beacon radio): every process reports how many it sent to and received
+    from each loopback port; the clock server does not advance until the receivers have caught up.
 """
 import os
 import sys
@@ -56,42 +58,50 @@ def _install(addr, name):
     import itertools
     import json
     import queue
-    import select
     import socket
     import threading
     import time
 
-    real_select = select.select
     real = {'sleep': time.sleep, 'cond_wait': threading.Condition.wait,
             'thread_start': threading.Thread.start, 'thread_join': threading.Thread.join}
     wall_offset = None
     reg = threading.RLock()
-    st = {'T': 0.0, 'epoch': 0, 'reported': None, 'sock': None}
+    st = {'T': 0.0, 'epoch': 0, 'reported': None, 'sock': None, 'due': False}
+    expected = {}                   # camera port -> packets the simulator has written for this instant
+    early_io = collections.deque()  # wake-ups caused by frames of an instant that is not announced yet
+    udp_tx = collections.Counter()  # loopback UDP port -> datagrams sent by this process
+    udp_rx = collections.Counter()  # own bound UDP port -> datagrams received
     records = {}                    # id(Thread) -> Record
     pending = collections.deque()   # Waiters ready to run, in the order they will run (one at a time)
     io_pending = collections.deque()  # wake-ups caused by I/O threads: only run once everything else is idle
     local = threading.local()
     seq = itertools.count()
-    IO_TRACKED = {'sensor-camera'}   # socket-reader threads: idle while blocked in recv with nothing to read
+
+    class Channel:
+        """A socket a thread reads from outside the virtual clock: camera stream (tcp) or datagrams (udp)."""
+        __slots__ = ('kind', 'port', 'sock', 'timeout', 'delivered', 'blocked', 'since')
+
+        def __init__(self, kind, port, sock=None, timeout=None):
+            self.kind, self.port, self.sock, self.timeout = kind, port, sock, timeout
+            self.delivered, self.blocked, self.since = 0, False, 0.0
+
+        def owes(self):
+            return self.kind == 'tcp' and expected.get(self.port, 0) > self.delivered
 
     class Record:
-        __slots__ = ('thread', 'waiting', 'deadline', 'waiter', 'counted', 'seq', 'io_tracked', 'io_sock')
+        __slots__ = ('thread', 'waiting', 'deadline', 'waiter', 'seq', 'channel')
 
-        def __init__(self, thread, counted=True):
-            self.thread, self.waiting, self.deadline, self.waiter, self.counted = thread, False, None, None, counted
+        def __init__(self, thread):
+            self.thread, self.waiting, self.deadline, self.waiter = thread, False, None, None
             self.seq = next(seq)
-            self.io_tracked = thread.name in IO_TRACKED
-            self.io_sock = None
+            self.channel = None
 
-        def io_idle(self):
-            """Blocked in recv and nothing is readable: waiting for the outside world, not running."""
-            sock = self.io_sock
-            if sock is None:
+        def running(self):
+            if self.waiting:
                 return False
-            try:
-                return not real_select([sock], [], [], 0)[0]
-            except (OSError, ValueError):
-                return False
+            channel = self.channel
+            # Blocked on its socket with everything announced already consumed: waiting for the outside world.
+            return channel is None or not channel.blocked or channel.owes()
 
     def record_for_current():
         rec = getattr(local, 'rec', None)
@@ -117,42 +127,96 @@ def _install(addr, name):
         for key, rec in list(records.items()):
             if rec.thread.ident is not None and not rec.thread.is_alive():
                 del records[key]
-            elif rec.counted and not rec.waiting and not rec.io_idle():
+            elif rec.running():
                 return True
         return False
 
     def next_wake():
         wake = None
         for rec in records.values():
-            if rec.counted and rec.waiting and rec.deadline is not None and (wake is None or rec.deadline < wake):
+            if rec.waiting and rec.deadline is not None and (wake is None or rec.deadline < wake):
                 wake = rec.deadline
         return wake
+
+    def release_due():
+        """Queue the threads whose virtual deadline has passed, and end virtual-time socket timeouts."""
+        st['due'] = False
+        due = [r for r in records.values() if r.waiting and r.waiter is not None and not r.waiter.done
+               and r.deadline is not None and r.deadline <= st['T'] + 1e-12]
+        for rec in sorted(due, key=lambda r: (r.deadline, r.seq)):
+            rec.waiter.done = True        # timed out (not notified)
+            pending.append(rec.waiter)
+        for rec in sorted(records.values(), key=lambda r: r.seq):
+            ch = rec.channel
+            if (ch is not None and ch.kind == 'tcp' and ch.blocked and ch.timeout is not None
+                    and st['T'] - ch.since > ch.timeout):
+                ch.since = st['T']
+                try:
+                    ch.sock.shutdown(socket.SHUT_RDWR)     # the reader sees end of stream and reconnects
+                except OSError:
+                    pass
 
     def schedule():
         """Run the next ready thread if none is running. Caller holds ``reg``.
 
-        Wake-ups caused by an I/O thread (a camera frame handed over) come last: when they arrive in wall time is not
-        reproducible, so they are only released once the process has nothing else to do."""
+        Order at a new instant, whatever the wall clock did: every announced frame is consumed first (their readers
+        count as running until then), then expired deadlines, then the wake-ups the frames caused."""
         while not counted_running():
-            if pending:
+            if st['due']:
+                release_due()
+            elif pending:
                 pending.popleft().resume()
             elif io_pending:
-                pending.append(io_pending.popleft())
+                ordered = sorted(io_pending, key=lambda w: w.order)
+                io_pending.clear()
+                pending.extend(ordered)
             else:
                 return
 
     def report():
         """Run ready threads, else tell the server this process is quiescent (once per state)."""
         schedule()
-        if counted_running() or pending or io_pending:
+        if counted_running() or pending or io_pending or st['due']:
             if st['reported'] is not None:
                 st['reported'] = None
                 send({'op': 'a', 'epoch': st['epoch']})
             return
-        key = (st['epoch'], next_wake())
+        channels = sorted({r.channel.port for r in records.values() if r.channel is not None and r.channel.kind == 'tcp'})
+        udp_ports = {r.channel.port for r in records.values() if r.channel is not None and r.channel.kind == 'udp'}
+        key = (st['epoch'], next_wake(), tuple(channels), tuple(sorted(udp_tx.items())),
+               tuple((p, udp_rx[p]) for p in sorted(udp_ports)))
         if st['reported'] != key:
             st['reported'] = key
-            send({'op': 'q', 'epoch': st['epoch'], 'wake': key[1]})
+            send({'op': 'q', 'epoch': st['epoch'], 'wake': key[1], 'channels': channels,
+                  'tx': dict(key[3]), 'rx': dict(key[4])})
+
+    class Reader:
+        """Acknowledgement handle of one camera connection, used by ``camera_stream.frames``."""
+        def __init__(self, sock, port, timeout):
+            self.rec = record_for_current()
+            self.channel = Channel('tcp', int(port), sock, timeout)
+            with reg:
+                expected.pop(self.channel.port, None)     # counts are per connection
+                self.rec.channel = self.channel
+
+        def wait(self, consumed):
+            """The program has consumed ``consumed`` packets of this connection and now waits for the next one."""
+            with reg:
+                self.channel.delivered = consumed
+                self.channel.since = st['T']
+                self.channel.blocked = True
+                report()
+
+        def data(self):
+            with reg:
+                self.channel.blocked = False
+
+        def close(self):
+            with reg:
+                if self.rec.channel is self.channel:
+                    self.rec.channel = None
+                expected.pop(self.channel.port, None)
+                report()
 
     class Waiter:
         """Stands in for the lock ``Condition.wait`` queues; ``release`` is what ``notify`` calls."""
@@ -162,6 +226,7 @@ def _install(addr, name):
             self.lock.acquire()
             self.done = False
             self.notified = False
+            self.order = (0, 0, 0)
 
         def release(self):                     # a notify: run it when the notifier blocks
             with reg:
@@ -170,7 +235,13 @@ def _install(addr, name):
                 self.done = True
                 self.notified = True
                 notifier = records.get(id(threading.current_thread()))
-                (io_pending if notifier is not None and notifier.io_tracked else pending).append(self)
+                channel = notifier.channel if notifier is not None else None
+                if channel is None:
+                    pending.append(self)
+                else:
+                    self.order = (channel.port, self.rec.seq, next(seq))
+                    early = channel.kind == 'tcp' and channel.delivered >= expected.get(channel.port, 0)
+                    (early_io if early else io_pending).append(self)
                 schedule()
 
         def resume(self):                      # caller holds reg; the thread becomes the running one
@@ -203,8 +274,6 @@ def _install(addr, name):
         if not self._is_owned():
             raise RuntimeError('cannot wait on un-acquired lock')
         rec = record_for_current()
-        if not rec.counted:
-            return real['cond_wait'](self, timeout)
         waiter = Waiter(rec)
         # Same structure as threading.Condition.wait, with a virtual deadline instead of lock.acquire(timeout).
         self._waiters.append(waiter)
@@ -229,16 +298,14 @@ def _install(addr, name):
 
     def v_start(self):
         rec = Record(self)
-        gate = None
         with reg:
             records[id(self)] = rec
-            if rec.counted:
-                # The new thread waits for its turn (it runs as soon as its creator blocks, which ``start`` does
-                # while waiting for the thread to report itself started).
-                gate = Waiter(rec)
-                rec.waiting, rec.waiter = True, gate
-                gate.done = True
-                pending.append(gate)
+            # The new thread waits for its turn (it runs as soon as its creator blocks, which ``start`` does
+            # while waiting for the thread to report itself started).
+            gate = Waiter(rec)
+            rec.waiting, rec.waiter = True, gate
+            gate.done = True
+            pending.append(gate)
         # ``join`` must wait on virtual time too. Completion is announced through a Condition.
         done = threading.Condition(threading.Lock())
         self._vjoin = [done, False]
@@ -246,8 +313,7 @@ def _install(addr, name):
 
         def run_and_announce():
             try:
-                if gate is not None:
-                    gate.lock.acquire()
+                gate.lock.acquire()
                 run()
             finally:
                 with done:
@@ -258,7 +324,7 @@ def _install(addr, name):
                     report()
         self.run = run_and_announce
         real['thread_start'](self)
-        if gate is not None and getattr(local, 'rec', None) is not None and local.rec.counted:
+        if getattr(local, 'rec', None) is not None:
             # The new thread always runs first, up to its first wait: whether ``start`` itself had to block for
             # the thread to report itself started is a wall-clock race, so yield explicitly.
             rec = local.rec
@@ -303,11 +369,11 @@ def _install(addr, name):
                         st['T'] = float(message['t'])
                         st['epoch'] = int(message['epoch'])
                         st['reported'] = None
-                        due = [r for r in records.values() if r.counted and r.waiting and r.waiter is not None
-                               and not r.waiter.done and r.deadline is not None and r.deadline <= st['T'] + 1e-12]
-                        for rec in sorted(due, key=lambda r: (r.deadline, r.seq)):
-                            rec.waiter.done = True        # timed out (not notified)
-                            pending.append(rec.waiter)
+                        expected.clear()
+                        expected.update({int(p): int(n) for p, n in message.get('expect', {}).items()})
+                        io_pending.extend(early_io)
+                        early_io.clear()
+                        st['due'] = True
                         report()
 
     host, port = addr.rsplit(':', 1)
@@ -341,22 +407,45 @@ def _install(addr, name):
     time.monotonic_ns = lambda: int(st['T'] * 1e9)
     time.perf_counter_ns = time.monotonic_ns
     time.time_ns = lambda: int((wall_offset + st['T']) * 1e9)
-    def tracked_io(real_fn):
-        def wrapper(self, *args, **kwargs):
-            rec = getattr(local, 'rec', None) or records.get(id(threading.current_thread()))
-            if rec is None or not rec.io_tracked:      # unregistered threads (the clock listener) pass through
-                return real_fn(self, *args, **kwargs)
+    real_sendto, real_recvfrom = socket.socket.sendto, socket.socket.recvfrom
+
+    def v_sendto(self, data, *args):
+        sent = real_sendto(self, data, *args)
+        address = args[-1]
+        if self.type == socket.SOCK_DGRAM and self.family == socket.AF_INET and address[0] == '127.0.0.1':
             with reg:
-                rec.io_sock = self
-                report()                # nothing readable: the process may be quiescent while this thread waits
-            try:
-                return real_fn(self, *args, **kwargs)
-            finally:
+                udp_tx[int(address[1])] += 1
+        return sent
+
+    def v_recvfrom(self, *args):
+        rec = getattr(local, 'rec', None) or records.get(id(threading.current_thread()))
+        if (rec is None or self.type != socket.SOCK_DGRAM or self.family != socket.AF_INET
+                or self.gettimeout() == 0):
+            result = real_recvfrom(self, *args)
+            if rec is not None and self.type == socket.SOCK_DGRAM and self.family == socket.AF_INET:
                 with reg:
-                    rec.io_sock = None
-        return wrapper
-    socket.socket.recv = tracked_io(socket.socket.recv)
-    socket.socket.recv_into = tracked_io(socket.socket.recv_into)
+                    udp_rx[self.getsockname()[1]] += 1
+            return result
+        port = self.getsockname()[1]
+        with reg:
+            rec.channel = Channel('udp', port)
+            rec.channel.blocked = True
+            report()
+        received = False
+        try:
+            result = real_recvfrom(self, *args)
+            received = True
+            return result
+        finally:
+            with reg:
+                if rec.channel is not None:
+                    rec.channel.blocked = False
+                if received:
+                    udp_rx[port] += 1
+                    st['reported'] = None
+
+    socket.socket.sendto = v_sendto
+    socket.socket.recvfrom = v_recvfrom
     threading.Condition.wait = v_wait
     threading.Thread.start = v_start
     threading.Thread.join = v_join
@@ -365,12 +454,15 @@ def _install(addr, name):
     queue.time = virtual_now
     sys.modules['matrix_vclock_state'] = type(sys)('matrix_vclock_state')
     sys.modules['matrix_vclock_state'].now = virtual_now
+    sys.modules['matrix_vclock_state'].reader = Reader
 
     def dump():
         with reg:
             return {'T': st['T'], 'epoch': st['epoch'], 'reported': st['reported'],
                     'pending': [(w.rec.thread.name, w.done) for w in pending], 'io_pending': len(io_pending),
-                    'records': [(r.thread.name, r.seq, r.counted, r.waiting, r.deadline, r.thread.is_alive())
+                    'expected': dict(expected),
+                    'records': [(r.thread.name, r.seq, r.waiting, r.deadline, r.thread.is_alive(),
+                                 None if r.channel is None else (r.channel.port, r.channel.delivered, r.channel.blocked))
                                 for r in records.values()]}
     sys.modules['matrix_vclock_state'].dump = dump
 

@@ -54,9 +54,6 @@
       "clock": "virtual",
       "headless": false,
       "render_main": false,
-      "virtual_clock": {
-        "settle_wall_s": 0.005
-      },
       "fidelity": "reference sensors, virtual clock, main view not drawn",
       "perf_log": true
     },
@@ -64,9 +61,6 @@
       "clock": "virtual",
       "headless": false,
       "render_main": false,
-      "virtual_clock": {
-        "settle_wall_s": 0.005
-      },
       "sensor_overlay": {
         "simulation": {
           "cameras": {
@@ -89,9 +83,6 @@
       "clock": "virtual",
       "headless": false,
       "render_main": false,
-      "virtual_clock": {
-        "settle_wall_s": 0.005
-      },
       "controller_threads": 1,
       "fidelity": "reference sensors, virtual clock, 1 BLAS/OpenCV thread per controller",
       "perf_log": true

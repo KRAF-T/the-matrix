@@ -41,6 +41,9 @@ var recording_failure_callback := Callable()
 var physics_capture := false
 var latest_packet := PackedByteArray()
 var latest_sequence := -1
+## SIMULATION-BATCH-SCALE-001: packets fully written on the current connection (the consumer acknowledges as many).
+var listen_port := 0
+var sent_packets := 0
 var delivered_sequence := -1
 var capture_sequences := {}
 var stream_camera_ids: Array = []
@@ -108,6 +111,7 @@ func start(port: int, world: World3D, source_cameras: Array[Camera3D],
 	var error := server.listen(port, "127.0.0.1")
 	if error != OK:
 		return error
+	listen_port = port
 	frame_size = resolution
 	camera_settings = per_camera
 	camera_truth_callback = truth_callback
@@ -272,6 +276,7 @@ func _process(_delta: float) -> void:
 		if not physics_capture:
 			frame_id = 0
 		delivered_sequence = -1
+		sent_packets = 0
 		next_frame_usec = Time.get_ticks_usec()
 
 	if peer.poll() != OK or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
@@ -637,10 +642,22 @@ func send_pending() -> void:
 	if sent == pending.size():
 		pending.clear()
 		sent = 0
+		sent_packets += 1
 		if delivery_tap.is_valid() and not pending_meta.is_empty():
 			delivery_tap.call(tap_owner, pending_meta)
 		pending_meta = []
 		finish_recording_delivery()
+
+
+## True when nothing of the current instant is still being captured or written. ``wanted``: a program reads this port.
+func delivery_idle(wanted: bool) -> bool:
+	if capturing or server.is_connection_available():
+		return false
+	if peer == null:
+		return not wanted
+	if not authenticated or not pending.is_empty() or not shared_pending.is_empty():
+		return false
+	return not (physics_capture and latest_sequence > delivered_sequence and not latest_packet.is_empty())
 
 
 func finish_recording_delivery() -> void:
