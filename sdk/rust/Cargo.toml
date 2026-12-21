@@ -23,3 +23,8 @@ path = "examples/match_starter.rs"
 name = "vision_compare"
 path = "examples/vision_compare.rs"
 required-features = ["vision"]
+
+[[example]]
+name = "stack_match"
+path = "examples/stack_match/main.rs"
+required-features = ["vision"]

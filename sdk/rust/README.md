@@ -159,6 +159,33 @@ Ce qui n'est pas porté :
 
 Le chemin OpenCV 4.x (`calib3d`) compile par macro conditionnelle, mais seul OpenCV 5.1 a été testé ici.
 
+## Match autonome « pile entière » (`examples/stack_match/`)
+
+Portage en Rust du programme de match Python `autonomy.program` avec la stratégie `autonomy/stack_match.py`. C'est
+la stratégie à 42 points : le robot prend chaque pile de carrière par la pierre du bas, la porte entière et monte un
+mur par trajet. Le portage reprend l'odométrie mecanum, le cap gyro, l'estimateur, le LiDAR (obstacles et balises
+fixes), le contrôleur de pose, le planificateur A\*, le séquenceur de pince et la machine à états. Il lit les mêmes
+fichiers de configuration que Python (`autonomy/configs/*.json`, avec `extends`).
+
+```sh
+cargo build --release --manifest-path sdk/rust/Cargo.toml --features vision --example stack_match
+sdk/rust/target/release/examples/stack_match --team yellow --config autonomy/configs/stack_fast.json \
+    [--log run.jsonl] [--metrics metrics.json]
+```
+
+Dans un fichier du superviseur, remplacez la commande Python par
+`["sdk/rust/target/release/examples/stack_match", "--config", "autonomy/configs/stack_fast.json"]`.
+
+Les trois couches Python (`MatchStrategy` → `FullMatchStrategy` → `StackMatchStrategy`) sont fusionnées en un seul
+type, `StackStrategy`. Chaque méthode redéfinie garde la version de la couche inférieure sous un nom à part
+(`base_goto`/`full_goto`/`goto`, `base_fail`/`fail`…), dans le même ordre d'appel. `--print-plan` affiche le plan, les
+poses de prise et de dépose et des routes A\* d'essai. Ces données correspondent bit pour bit à celles de Python.
+Attention : `numpy.arange` calcule ses valeurs par FMA, et `geometry::np_arange` le reproduit. Un écart d'un ulp sur
+la grille suffit à ouvrir ou fermer un passage d'une case.
+
+Ce qui n'est pas porté : la politique de prise `jaw_and_vision` (seule `simulated_holding` est acceptée), l'injection
+de défauts (`faults`), l'enregistrement SQLite des capteurs et les stratégies expérimentales de `hardware_lab/`.
+
 ## Tests
 
 ```sh
