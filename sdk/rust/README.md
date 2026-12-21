@@ -65,6 +65,13 @@ fn main() -> match_sdk::Result<()> {
 }   // la fermeture du robot (drop) envoie aussi stop
 ```
 
+Sous « programme connecté », le tableau de bord affiche ce que le programme dit de lui-même :
+`nom · Rust · v version · par auteur`. Pour le renseigner :
+`Options { program: ProgramInfo::new("mon_robot", "1.2", "Équipe X"), ..Options::from_env()? }`. Un champ vide
+prend la valeur de `MATRIX_PROGRAM_NAME`, `MATRIX_PROGRAM_VERSION` ou `MATRIX_PROGRAM_AUTHOR`. Dans un fichier du
+superviseur, ces variables se fixent par équipe avec `"yellow_program"` et `"blue_program"`. Faute de valeur, le
+nom est celui de l'exécutable et les autres champs restent vides.
+
 ## Correspondance avec la SDK Python
 
 | Python | Rust |

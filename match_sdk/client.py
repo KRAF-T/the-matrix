@@ -1,6 +1,8 @@
 """Thin robot-scoped wrapper over the existing sensor-foundations transport."""
 from dataclasses import dataclass
 import math
+import os
+import sys
 import time
 
 from sensor_foundations.simulation import SimulationConnection, SimulationSensorSource
@@ -50,6 +52,34 @@ class SensorStream:
         self._source.close()
 
 
+def _script_name():
+    main = sys.modules.get('__main__')
+    spec = getattr(main, '__spec__', None)
+    if spec is not None and spec.name and spec.name != '__main__':
+        return spec.name  # python -m package.module
+    argv0 = sys.argv[0] if sys.argv else ''
+    return os.path.splitext(os.path.basename(argv0))[0] if argv0 and argv0 != '-c' else ''
+
+
+def program_identity(program=None):
+    """Self-description sent to the simulator: explicit values, then MATRIX_PROGRAM_* variables, else empty."""
+    program = dict(program or {})
+    unknown = set(program) - {'name', 'version', 'author'}
+    if unknown:
+        raise ValueError(f'unknown program fields: {sorted(unknown)}')
+    info = {'language': 'Python'}
+    for field in ('name', 'version', 'author'):
+        value = program.get(field)
+        if value is None:
+            value = os.environ.get('MATRIX_PROGRAM_' + field.upper(), '')
+        if not isinstance(value, str):
+            raise ValueError(f'program {field} must be a string')
+        info[field] = value
+    if not info['name']:
+        info['name'] = _script_name()
+    return info
+
+
 class MatchRobot:
     """One controller connection; use one instance per robot and process.
 
@@ -58,9 +88,13 @@ class MatchRobot:
     not isolate untrusted processes running as the same operating-system user.
     """
     def __init__(self, team, *, host='127.0.0.1', command_port=None,
-                 camera_port=None, timeout=5.0, token=None):
+                 camera_port=None, timeout=5.0, token=None, program=None):
+        """``program``: optional ``{'name', 'version', 'author'}`` shown on the dashboard under "programme
+        connecté". Missing keys fall back to ``MATRIX_PROGRAM_NAME`` / ``_VERSION`` / ``_AUTHOR``, the name to the
+        script's name; the language is always "Python". Unknown fields stay empty."""
         if team not in ('yellow', 'blue'):
             raise ValueError('team must be yellow or blue')
+        info = program_identity(program)
         self.team = team
         self.connection = SimulationConnection(host=host, port=command_port or (8766 if team == 'yellow' else 8767), timeout=timeout, token=token)
         self.source = None
@@ -74,6 +108,10 @@ class MatchRobot:
             raise
         self._closed = False
         self.last_status = None
+        try:
+            self.connection.request('identify', **info)
+        except RuntimeError:
+            pass  # simulator without "identify": the dashboard just shows no program details
 
     def _track(self, result):
         if not isinstance(result, dict):

@@ -51,6 +51,7 @@ var state_label: Label
 var score_labels := {}
 var score_note: Label
 var link_labels := {}
+var program_labels := {}
 var field_mode := false
 var _stylebox_cache := {}
 var capture_dir := ""
@@ -273,8 +274,12 @@ func _build_top_bar() -> void:
 		var name_label := _label("ÉQUIPE JAUNE" if team == "yellow" else "ÉQUIPE BLEUE", 11, COLORS[team])
 		var link := _label("● programme déconnecté", 10, Color("#9ca3af"))
 		link_labels[team] = link
+		var program := _label("", 9, Color("#9ca3af"))
+		program.visible = false
+		program_labels[team] = program
 		title.add_child(name_label)
 		title.add_child(link)
+		title.add_child(program)
 		var score := _label("—", 28, COLORS[team])
 		score_labels[team] = score
 		if team == "yellow":
@@ -283,6 +288,7 @@ func _build_top_bar() -> void:
 		else:
 			name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			link.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			program.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			inner.add_child(score)
 			inner.add_child(title)
 		if team == "blue":
@@ -601,6 +607,19 @@ func match_state() -> String:
 	return "ATTENTE"
 
 
+## One line from the program's self-description: "name · language · v version · par author", unknown parts left out.
+static func program_text(info: Dictionary) -> String:
+	var parts: Array[String] = []
+	for field in ["name", "language"]:
+		if not str(info.get(field, "")).is_empty():
+			parts.append(str(info[field]))
+	if not str(info.get("version", "")).is_empty():
+		parts.append("v" + str(info.version))
+	if not str(info.get("author", "")).is_empty():
+		parts.append("par " + str(info.author))
+	return " · ".join(parts)
+
+
 func _bridge_connected(bridge) -> bool:
 	return bridge != null and bridge.client != null and bridge.client.get_status() == StreamPeerTCP.STATUS_CONNECTED
 
@@ -610,12 +629,16 @@ func _refresh_bar() -> void:
 	var remaining := maxf(0.0, 100.0 - elapsed)
 	clock_label.text = "%02d:%02d" % [int(remaining) / 60, int(remaining) % 60]
 	state_label.text = "%s · écoulé %.1f s · ×%.2f" % [match_state(), elapsed, speed_ratio]
+	var bridges := {"yellow": arena.match_bridge, "blue": arena.other_bridge}
 	var links := {"yellow": _bridge_connected(arena.match_bridge), "blue": _bridge_connected(arena.other_bridge)}
 	var scored: bool = not arena.match_score.is_empty()
 	for team in TEAMS:
 		var connected: bool = links[team]
 		link_labels[team].text = "● programme connecté" if connected else "● programme déconnecté"
 		link_labels[team].add_theme_color_override("font_color", Color("#7ddc8a") if connected else Color("#9ca3af"))
+		var program: String = program_text(bridges[team].program_info) if connected else ""
+		program_labels[team].text = program
+		program_labels[team].visible = not program.is_empty()
 		score_labels[team].text = str(arena.match_score.get(team, "—")) if scored else "—"
 	if not scored:
 		score_note.text = "SCORE NON ÉVALUÉ"

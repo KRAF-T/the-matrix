@@ -129,11 +129,49 @@ pub struct Options {
     pub camera_port: Option<u16>,
     pub timeout: Duration,
     pub token: Option<String>,
+    /// Shown on the dashboard under "programme connecté"; see [`ProgramInfo`].
+    pub program: ProgramInfo,
+}
+
+/// What the program says about itself to the simulator. An empty field falls back to `MATRIX_PROGRAM_NAME` /
+/// `_VERSION` / `_AUTHOR`, the name to the executable's name; the language is always "Rust". What stays empty is
+/// not shown.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProgramInfo {
+    pub name: String,
+    pub version: String,
+    pub author: String,
+}
+
+impl ProgramInfo {
+    pub fn new(name: &str, version: &str, author: &str) -> Self {
+        Self { name: name.into(), version: version.into(), author: author.into() }
+    }
+
+    /// The fields sent with the `identify` action, after the fallbacks.
+    pub fn resolved(&self) -> Map<String, Value> {
+        let pick = |given: &str, var: &str| {
+            if given.is_empty() { std::env::var(var).unwrap_or_default() } else { given.to_string() }
+        };
+        let mut name = pick(&self.name, "MATRIX_PROGRAM_NAME");
+        if name.is_empty() {
+            name = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+                .unwrap_or_default();
+        }
+        let mut fields = Map::new();
+        fields.insert("language".into(), Value::String("Rust".into()));
+        fields.insert("name".into(), Value::String(name));
+        fields.insert("version".into(), Value::String(pick(&self.version, "MATRIX_PROGRAM_VERSION")));
+        fields.insert("author".into(), Value::String(pick(&self.author, "MATRIX_PROGRAM_AUTHOR")));
+        fields
+    }
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { host: "127.0.0.1".into(), command_port: None, camera_port: None, timeout: Duration::from_secs(5), token: None }
+        Self { host: "127.0.0.1".into(), command_port: None, camera_port: None, timeout: Duration::from_secs(5), token: None, program: ProgramInfo::default() }
     }
 }
 
@@ -181,6 +219,8 @@ impl MatchRobot {
         let camera_port = options.camera_port.unwrap_or(team.default_camera_port());
         let connection = Arc::new(SimulationConnection::connect(&options.host, command_port, options.timeout, options.token.as_deref())?);
         let source = SensorSource::new(Arc::clone(&connection), camera_port)?;
+        // Best effort: an older simulator answers "action inconnue" and the dashboard shows no details.
+        let _ = connection.request("identify", options.program.resolved());
         Ok(Self { team, connection, source, cache: OnceLock::new(), last_status: Mutex::new(None), closed: false })
     }
 

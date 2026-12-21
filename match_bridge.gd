@@ -9,6 +9,11 @@ var second_robot := false
 var auth_token := ""
 var authenticated := false
 var auth_deadline_us := 0
+## What the connected program says about itself ("identify" action): name, language, version, author. Shown by the
+## dashboard; empty when not given, forgotten on disconnect.
+const PROGRAM_FIELDS := ["name", "language", "version", "author"]
+const PROGRAM_FIELD_MAX := 48
+var program_info := {}
 # Instrumentation (perf_probe.gd, active with --perf-log=): poll gap, service time, reception-to-application latency.
 var last_poll_us := 0
 var pending_apply_us := 0
@@ -131,6 +136,7 @@ func poll() -> void:
 			authenticated = auth_token.is_empty()
 			auth_deadline_us = Time.get_ticks_usec() + 5000000
 			buffer.clear()
+			program_info = {}
 		return
 	if client.poll() != OK or client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		if authenticated:
@@ -142,6 +148,7 @@ func poll() -> void:
 			arena.abort_recording("command client disconnected")
 		client = null
 		buffer.clear()
+		program_info = {}
 		return
 	if not authenticated and Time.get_ticks_usec() >= auth_deadline_us:
 		client.disconnect_from_host()
@@ -204,7 +211,7 @@ func handle_line(line: String) -> void:
 		var idle_evaluation: bool = action == "evaluation" and not second_robot
 		if arena.dual_robot and not idle_evaluation and action in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
 			action = "unsupported_second_sensor"
-		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "wheels", "gripper", "stop", "status", "clock_sync", "calibrations", "sensor_samples", "encoder_samples", "hardware_samples"]:
+		if second_robot and action not in ["idle_opponent_read_only", "start", "drive", "wheels", "gripper", "stop", "status", "clock_sync", "identify", "calibrations", "sensor_samples", "encoder_samples", "hardware_samples"]:
 			action = "unsupported_second_sensor"
 		match action:
 			"idle_opponent_read_only":
@@ -280,6 +287,18 @@ func handle_line(line: String) -> void:
 					error = "recording barrier unavailable"
 			"status", "clock_sync":
 				pass
+			"identify":
+				var info := {}
+				for field in PROGRAM_FIELDS:
+					var value: Variant = command.get(field, "")
+					if not value is String:
+						error = "identification invalide"
+						break
+					var text: String = value.strip_edges().replace("\n", " ").substr(0, PROGRAM_FIELD_MAX)
+					if not text.is_empty():
+						info[field] = text
+				if error.is_empty():
+					program_info = info
 			"evaluation":
 				if not arena.evaluation_enabled:
 					error = "evaluation disabled"

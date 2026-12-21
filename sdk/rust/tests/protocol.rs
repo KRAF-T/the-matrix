@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use match_sdk::camera_stream::FrameStream;
 use match_sdk::{
     team_to_world, team_yaw_to_world, world_yaw_to_team, Error, GripperCommand, LidarScan, MatchRobot, Measurement,
-    Options, Team, WheelEncoderSample,
+    Options, ProgramInfo, Team, WheelEncoderSample,
 };
 use serde_json::{json, Value};
 
@@ -197,7 +197,8 @@ fn fake_camera_server() -> u16 {
 }
 
 fn connect(command_port: u16, camera_port: u16) -> MatchRobot {
-    let options = Options { command_port: Some(command_port), camera_port: Some(camera_port), token: Some(String::new()), ..Options::default() };
+    let options = Options { command_port: Some(command_port), camera_port: Some(camera_port), token: Some(String::new()),
+        program: ProgramInfo::new("", "0.3", "Équipe test"), ..Options::default() };
     MatchRobot::connect(Team::Yellow, options).unwrap()
 }
 
@@ -208,6 +209,14 @@ fn robot_commands_and_sensor_cache_against_fake_simulator() {
     assert_eq!(robot.owner_id(), "yellow");
     assert!(robot.camera_calibrations().contains_key("lateral"));
     assert_eq!(robot.inventory().cameras, ["lateral", "robot"]);
+    {
+        let requests = &log.lock().unwrap().requests;
+        let identify = requests.iter().find(|r| r["action"] == "identify").expect("identify sent at connection");
+        assert_eq!(identify["language"], "Rust");
+        assert_eq!(identify["version"], "0.3");
+        assert_eq!(identify["author"], "Équipe test");
+        assert!(!identify["name"].as_str().unwrap().is_empty(), "name falls back to the executable");
+    }
 
     let status = robot.drive(0.2, 0.0, -0.1).unwrap();
     assert!(status.started);

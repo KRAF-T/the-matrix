@@ -38,6 +38,6 @@ pub use contracts::{CameraCalibration, CameraFrame, ImuSample, LidarScan, Measur
 pub use error::{Error, Result};
 pub use frames::{team_to_world, team_yaw_to_world, world_to_team, world_yaw_to_team, Team};
 pub use lab::{ContactSample, DepthFrame, LabRobot, RangeSample};
-pub use robot::{GripperCommand, GripperState, Inventory, MatchRobot, MatchStatus, Options, MATCH_DURATION_S};
+pub use robot::{GripperCommand, GripperState, Inventory, MatchRobot, MatchStatus, Options, ProgramInfo, MATCH_DURATION_S};
 pub use sensors::{Latency, SensorCache};
 pub use source::{Measurements, SensorSource};

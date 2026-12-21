@@ -7,11 +7,17 @@ starter/snippets in `examples/`. For a tutorial see the [developer guide](MATCH-
 Conventions: lengths in metres, angles in radians, rates in Hz, times in **simulation seconds** unless named
 `wall`. Robot frame: +X forward, +Y left, +Z up, yaw counter-clockwise.
 
-## `MatchRobot(team, *, host='127.0.0.1', command_port=None, camera_port=None, timeout=5.0, token=None)`
+## `MatchRobot(team, *, host='127.0.0.1', command_port=None, camera_port=None, timeout=5.0, token=None, program=None)`
 
 One instance per robot and process. `team` is `'yellow'` or `'blue'`. Defaults: yellow command 8766 /
 camera 8765, blue 8767 / 8768. `token` defaults to the `MATRIX_ROBOT_TOKEN` environment variable. Only loopback
 is supported. Use as a context manager: `close()` stops the robot.
+
+`program` is an optional `{'name': ..., 'version': ..., 'author': ...}` describing your code. The dashboard shows
+it under "programme connecté", for example `mon_robot · Python · v1.2 · par Équipe X`. A missing field falls
+back to `MATRIX_PROGRAM_NAME` / `MATRIX_PROGRAM_VERSION` / `MATRIX_PROGRAM_AUTHOR`, then to empty. The name falls back to the
+script's name, or to the module's for `python -m`. The language is set by the SDK. Empty fields are not shown. In a supervisor
+file, `"yellow_program"` / `"blue_program"` (same keys) set these variables for each team's controller.
 
 ### Identity and description
 
@@ -142,5 +148,6 @@ validation report.
 ## Wire protocol (backend, informational)
 
 Newline-delimited JSON over loopback TCP; actions `start`, `status`, `drive`, `wheels`, `stop`, `gripper`,
-`calibrations`, `sensor_samples`, `encoder_samples`, `clock_sync`; camera frames and LiDAR use a separate
+`calibrations`, `sensor_samples`, `encoder_samples`, `clock_sync`, `identify` (program description, sent once at
+connection); camera frames and LiDAR use a separate
 `EVT5` binary stream. Programs should use the SDK, not the wire format.
