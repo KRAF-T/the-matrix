@@ -42,3 +42,19 @@ func payload_clear(target: Transform3D, rising := false) -> bool:
 func lift_stack() -> void:
 	target_height = LEVELS[0] + 0.010
 	status = "levage"
+
+
+## The standard robot lift command uses the short stroke when the held stone
+## actually supports another free stone. Other grasps keep the normal behavior.
+func lift_clearance() -> void:
+	if is_instance_valid(held) and absf(height - LEVELS[0]) <= 0.012:
+		for stone in stones:
+			if not is_instance_valid(stone) or stone == held or stone.freeze:
+				continue
+			var local := held.to_local(stone.global_position)
+			if absf(local.x) <= 0.02 and absf(local.z) <= 0.02 \
+					and absf(local.y - STONE_SIZE.y) <= 0.012 \
+					and absf(held.global_basis.x.dot(stone.global_basis.x)) >= 0.99:
+				lift_stack()
+				return
+	super.lift_clearance()

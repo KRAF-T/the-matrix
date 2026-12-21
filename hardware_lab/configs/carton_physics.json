@@ -1,0 +1,19 @@
+{
+  "description": "Three free rigid cartons on a moving support; provisional physics parameters, not measured cardboard properties.",
+  "source": "https://www.eurobot.org/wp-content/uploads/2026/10/Eurobot2027_Rules_FR.pdf",
+  "stone_size_m": [0.320, 0.110, 0.110],
+  "nominal_stone_mass_kg": 0.090,
+  "mass_values_kg": [0.060, 0.090, 0.120],
+  "friction_values": [0.20, 0.40, 0.60],
+  "acceleration_values_m_s2": [0.0, 0.5, 1.8, 3.0],
+  "rotation_values_rad_s": [0.6, 1.2],
+  "combined_acceleration_m_s2": 1.8,
+  "combined_rotation_rad_s": 1.2,
+  "max_translation_speed_m_s": 0.60,
+  "angular_acceleration_rad_s2": 2.0,
+  "settle_s": 1.5,
+  "duration_s": 2.5,
+  "physics_hz": 120,
+  "sample_hz": 30,
+  "notes": "90 g and dimensions are approximate official nominal values. Mass range, friction and all other dynamics parameters are test assumptions; boxes are rigid and not deformable."
+}

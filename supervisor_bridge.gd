@@ -109,9 +109,19 @@ func _process(_delta: float) -> void:
 		if not arena.evaluation_enabled or not arena.dual_robot:
 			queue_reply({"ok": false, "error": "dual evaluation disabled"})
 		else:
-			queue_reply({"ok": true, "time_s": arena.simulation_time,
+			var evaluation := {"ok": true, "time_s": arena.simulation_time,
 				"yellow_godot": [arena.robot.global_position.x, arena.robot.global_position.z, arena.robot.global_rotation.y],
-				"blue_godot": [arena.other_robot.global_position.x, arena.other_robot.global_position.z, arena.other_robot.global_rotation.y]})
+				"blue_godot": [arena.other_robot.global_position.x, arena.other_robot.global_position.z, arena.other_robot.global_rotation.y]}
+			# Opt-in supervisor-only ground truth for physical stack experiments.
+			# It is never exposed through the robot controller endpoints.
+			if "--evaluation-carton-trace" in OS.get_cmdline_user_args():
+				var pieces := []
+				for stone in arena.stones:
+					var p: Vector3 = stone.global_position
+					pieces.append({"position_m": [p.x, p.y, p.z], "frozen": stone.freeze,
+						"held_yellow": arena.gripper.held == stone, "held_blue": arena.other_gripper.held == stone})
+				evaluation["stones"] = pieces
+			queue_reply(evaluation)
 		return
 	if action == "final_state":
 		# Supervisor-only (nonce): the final table state, so the supervisor can score the match. It is never

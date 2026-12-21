@@ -1,0 +1,52 @@
+{
+  "match_end_s": 100.0,
+  "end_reason": "duration_elapsed",
+  "partial_score": {
+    "yellow": 5,
+    "blue": 5
+  },
+  "captured_stone_index": 3,
+  "first_sampled_holding_s": 17.7166666666663,
+  "last_sampled_time_s": 98.3583333333577,
+  "sample_count": 46,
+  "max_sample_gap_s": 2.325000000001893,
+  "first_sampled_relative_displacement_over_50mm_s": null,
+  "previous_sample_before_50mm_s": null,
+  "first_sampled_above_carton_below_table_height_s": null,
+  "upper_cartons_never_frozen_in_samples": true,
+  "last_recorded_gripper_holding": true,
+  "last_sample_upper_distance_from_bottom_m": [
+    9.190201257775133e-05,
+    5.6532892505475816e-05
+  ],
+  "last_sample_carton_positions_m": [
+    [
+      -1.16034924983978,
+      0.0644015446305275,
+      -0.271370828151703
+    ],
+    [
+      -1.16044008731842,
+      0.173368602991104,
+      -0.27138477563858
+    ],
+    [
+      -1.16039526462555,
+      0.28215566277504,
+      -0.271403670310974
+    ]
+  ],
+  "sampled_carry_path_m": 0.501659850877096,
+  "sampled_carry_rotation_rad": 0.8416422589216375,
+  "max_sampled_upper_relative_displacement_m": 0.0011282472900070641,
+  "initial_pose_staged": false,
+  "autonomous_odometry_range_controller": true,
+  "encoders_enabled": true,
+  "limitations": [
+    "nominal starting pose and known field map",
+    "ideal dynamics; range model is simplified; no vision",
+    "supervisor samples are sparse, not first-passage times",
+    "no floor outside table; negative heights after leaving it are nonphysical",
+    "friction, gripper strength and carton deformation uncalibrated"
+  ]
+}
