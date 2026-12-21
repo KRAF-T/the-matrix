@@ -1,0 +1,7 @@
+{
+  "extends": "dp_distributed.json",
+  "description": "Distributed beacons, nominal network, previous PnP plate localisation (for the method comparison).",
+  "distributed_perception": {
+    "robot_method": "pnp"
+  }
+}

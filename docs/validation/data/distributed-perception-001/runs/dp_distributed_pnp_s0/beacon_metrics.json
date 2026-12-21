@@ -1,0 +1,176 @@
+{
+ "run": "dp_distributed_pnp_s0",
+ "mode": "distributed",
+ "classification": "timeout_failure_in_ALIGNMENT",
+ "score": 10,
+ "pose_error_mm": {
+  "n": 4207,
+  "mean": 23.9,
+  "p50": 27.3,
+  "p95": 53.8,
+  "max": 79.2
+ },
+ "yaw_error_deg": {
+  "n": 4207,
+  "mean": 0.85,
+  "p50": 0.65,
+  "p95": 1.81,
+  "max": 2.3
+ },
+ "metrics_position_error_mm": {
+  "mean": 23.8,
+  "max": 78.2,
+  "final": 31.5
+ },
+ "beacons": {
+  "yellow-central": {
+   "reasons": {
+    "accepted": 904,
+    "gate": 83,
+    "relocalized": 5
+   },
+   "error_mm": {
+    "n": 992,
+    "mean": 26.5,
+    "p50": 31.5,
+    "p95": 65.7,
+    "max": 128.6
+   },
+   "bias_mm": [
+    -20.4,
+    14.0
+   ],
+   "yaw_error_deg": {
+    "n": 992,
+    "mean": 1.73,
+    "p50": 1.72,
+    "p95": 2.94,
+    "max": 3.61
+   },
+   "age_ms": {
+    "n": 992,
+    "mean": 81.6,
+    "p50": 76.5,
+    "p95": 128.4,
+    "max": 192.1
+   }
+  },
+  "yellow-lateral": {
+   "reasons": {
+    "too_small": 71,
+    "gate": 1
+   },
+   "error_mm": {
+    "n": 1,
+    "mean": 28.9,
+    "p50": 28.9,
+    "p95": 28.9,
+    "max": 28.9
+   },
+   "bias_mm": [
+    -5.3,
+    -28.4
+   ],
+   "yaw_error_deg": {
+    "n": 1,
+    "mean": 6.49,
+    "p50": 6.49,
+    "p95": 6.49,
+    "max": 6.49
+   },
+   "age_ms": {
+    "n": 1,
+    "mean": 45.3,
+    "p50": 45.3,
+    "p95": 45.3,
+    "max": 45.3
+   }
+  }
+ },
+ "fixes": {
+  "used": 909,
+  "relocalizations": 5,
+  "longest_gap_s": 0.42,
+  "first_s": 0.258333333333333
+ },
+ "network": {
+  "net_delay_ms": {
+   "n": 1985,
+   "mean": 15.4,
+   "p50": 15.4,
+   "p95": 21.1,
+   "max": 38.3
+  },
+  "batches": 1985,
+  "observation_kbps": 260.8,
+  "receiver": {
+   "counts": {
+    "packets": 1999,
+    "accepted": 1999
+   },
+   "sequence_gaps": {
+    "yellow-lateral": 4,
+    "yellow-central": 5
+   },
+   "bytes": 3268840,
+   "kbps": 258.05,
+   "net_delay_ms": {
+    "p50": 15.37,
+    "p95": 21.13,
+    "max": 38.29
+   }
+  },
+  "emulator": {
+   "received": 2008,
+   "forwarded": 1999,
+   "bytes_in": 3283738,
+   "bytes_out": 3268840,
+   "dropped_loss": 9,
+   "dropped_burst": 0,
+   "dropped_outage": 0,
+   "dropped_queue": 0,
+   "delay_ms": {
+    "p50": 15.08,
+    "p95": 20.71,
+    "max": 30.31
+   },
+   "wall_s": 101.06,
+   "in_kbps": 259.93,
+   "out_kbps": 258.75
+  }
+ },
+ "video_equivalent_kbps": 40341.0,
+ "beacon_processing_ms": {
+  "central": {
+   "mean": 9.82,
+   "p50": 9.52,
+   "p95": 11.21,
+   "max": 43.97
+  },
+  "lateral": {
+   "mean": 8.7,
+   "p50": 8.39,
+   "p95": 10.04,
+   "max": 42.4
+  }
+ },
+ "controller": {
+  "tick_mean_ms": 10.99,
+  "tick_max_ms": 155.3,
+  "beacon_inline_mean_ms": null,
+  "loop_wall_ms": {
+   "n": 4207,
+   "mean": 23.73246878203131,
+   "p50": 22.96487509738654,
+   "p95": 31.8705840036273,
+   "p99": 36.441124975681305,
+   "max": 155.30058392323554
+  }
+ },
+ "first_failure": "ALIGNMENT exceeded 18.0s",
+ "releases_s": [],
+ "safe_stop": [
+  64.7,
+  "arrived (estimated fully inside: True)"
+ ]
+}

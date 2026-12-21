@@ -303,19 +303,65 @@ class ObservationInputTest(unittest.TestCase):
         self.assertEqual(world.obstacles(82.5), [])                    # forgotten after max_age_s
 
     def test_beacon_observation_record_mapping(self):
-        record = {"kind": "robot", "acquisition_time_s": 81.5, "position_m": [0.1, 1.1, 0.45], "frame": "world",
-                  "covariance": [[1e-4, 0, 0], [0, 4e-4, 0], [0, 0, 1e-4]], "valid": True, "identity": "aruco-6",
-                  "source": "central"}
+        record = {"kind": "robot", "acquisition_time_s": 81.5, "position_m": [0.1, 1.1, 0.45],
+                  "covariance": [[1e-4, 0, 0], [0, 4e-4, 0], [0, 0, 1e-4]], "valid": True,
+                  "identity": {"object_id": "yellow/robot", "team": "yellow", "marker": {"family": "aruco_4x4_50", "id": 6}},
+                  "source": {"camera_id": "central"}}
         obs = from_beacon_observation(record, "yellow")
-        self.assertEqual((obs.kind, obs.x, obs.y, obs.time_s, obs.identity), ("own_robot", 0.1, 1.1, 81.5, "aruco-6"))
+        self.assertEqual((obs.kind, obs.x, obs.y, obs.time_s, obs.identity, obs.source),
+                         ("own_robot", 0.1, 1.1, 81.5, "yellow/robot", "central"))
         self.assertAlmostEqual(obs.sigma_m, 0.02)
-        self.assertIsNone(from_beacon_observation({**record, "valid": False}, "yellow"))
-        self.assertIsNone(from_beacon_observation({**record, "frame": "team"}, "yellow"))
+        self.assertEqual(from_beacon_observation(record, "blue").kind, "opponent_robot")   # absolute identity
+        self.assertIsNone(from_beacon_observation({**record, "valid": False, "position_m": None}, "yellow"))
         self.assertIsNone(from_beacon_observation({"kind": "stone"}, "yellow"))
+
+    def test_occluded_is_neither_free_nor_unknown(self):
+        hidden = lambda x, y, t: "occluded" if y > 0.6 else "visible"          # noqa: E731
+        choice = choose({"pami_1": "far"}, "yellow", [], state=hidden, now_s=82.0)
+        self.assertIn("occluded", choice.status.values())
+        self.assertTrue(all(v == "occluded" for k, v in choice.status.items() if choice.occluded[k] > 0))
+        avoid = choose({"pami_1": "far"}, "yellow", [], state=hidden, now_s=82.0, unknown_policy="avoid")
+        self.assertTrue(all(choice.status[p] == "free" for p in avoid.assignment.values()))
+        two = PushSource("a"), PushSource("b")
+        two[0].push([], coverage=type("C", (), {"state": lambda self, x, y, t: "occluded", "observed": lambda self, *a: False})())
+        world = WorldModel(two)
+        self.assertEqual(world.state(0, 0, 0), "occluded")
+        two[1].push([], coverage=lambda x, y, t: True)
+        self.assertEqual(world.state(0, 0, 0), "visible")                      # another source sees it
+
+    def test_beacon_source_maps_batches_and_coverage(self):
+        from beacons.contract import BeaconStatus, Observation, ObservationBatch, isotropic_covariance, rle, robot_identity
+        from team_station.beacons import BeaconSource
+
+        class FakeReceiver:
+            def __init__(self, batches):
+                self.batches = batches
+
+            def drain(self):
+                out, self.batches = self.batches, []
+                return out
+
+            def summary(self):
+                return {"restarts": {}, "sequence_gaps": {}, "kbps": 0}
+
+            def close(self):
+                pass
+        opponent = Observation("robot", 81.0, [0.78, 0.40, 0.45], isotropic_covariance(0.01), 0.0, 6.28,
+                               robot_identity("blue", 1), True, "ok", {}, {"camera_id": "central"}, "o1")
+        grid = {"cell_m": 1.0, "x0": -1.0, "y0": -1.5, "nx": 2, "ny": 3, "height_m": 0.45, "rle": rle([1] * 5 + [2])}
+        batch = ObservationBatch("yellow", "yellow-central", "central", 0, 81.05, BeaconStatus("ok"),
+                                 {"frames": 1, "last_time_s": 81.0}, [opponent], {}, "b1", 0.0, grid)
+        source = BeaconSource("yellow", b"k" * 32, 0, coverage_max_age_s=1.0, receiver=FakeReceiver([batch]))
+        world = WorldModel([source])
+        world.update(81.1)
+        self.assertEqual([(o.label, round(o.x, 2)) for o in world.obstacles(81.1)], [("opponent_robot", 0.78)])
+        self.assertEqual(world.state(-0.5, -1.0, 81.1), "visible")
+        self.assertEqual(world.state(0.5, 1.0, 81.1), "occluded")
+        self.assertEqual(world.state(0.5, 1.0, 82.5), "unknown")              # stale grid: a silent beacon sees nothing
 
     def test_station_does_not_need_the_video_stream(self):
         import ast
-        for name in ("main.py", "observations.py", "selection.py"):
+        for name in ("main.py", "observations.py", "selection.py", "beacons.py"):
             tree = ast.parse((ROOT / "team_station" / name).read_text())
             top_level = {a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names}
             top_level |= {n.module for n in tree.body if isinstance(n, ast.ImportFrom) and n.module}

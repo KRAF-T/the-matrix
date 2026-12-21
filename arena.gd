@@ -952,6 +952,7 @@ func _ready() -> void:
 		if error != OK:
 			push_error("Impossible d'ouvrir le port %d : %s" % [stream_port, error_string(error)])
 			get_tree().quit(1)
+		start_beacon_streams(stream, "yellow", yellow_controller_token)
 		if dual_robot and sensor_mode and not dual_idle_opponent:
 			if stream_port > 65532:
 				push_error("Dual robot requires a second camera port")
@@ -980,6 +981,7 @@ func _ready() -> void:
 				return
 			if central_camera_owner == "both":
 				stream.shared_target = other_stream
+			start_beacon_streams(other_stream, "blue", blue_controller_token)
 			if observe_lossless_cameras:
 				stream.process_mode = Node.PROCESS_MODE_ALWAYS
 				other_stream.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -1002,6 +1004,47 @@ func _ready() -> void:
 				return
 			stream.station_target = station_stream
 			stream.station_camera_ids = pami_fleet.station_camera_ids
+
+
+## DISTRIBUTED-PERCEPTION-001: one camera port per fixed beacon camera of a team ("simulation.beacons").
+## The beacon computer receives its own camera's frames (the camera cable), authenticated with the team token;
+## with "withhold_from_robot" those cameras are no longer in the robot's stream. Ports: base_port + index for
+## yellow, base_port + 10 + index for blue, in the order of "cameras".
+func start_beacon_streams(team_stream: CameraStream, team: String, token: String) -> void:
+	var settings: Dictionary = sensor_configuration.get("simulation", {}).get("beacons", {}) if sensor_configuration is Dictionary else {}
+	if not bool(settings.get("enabled", false)) or team_stream == null:
+		return
+	var base := int(settings.get("base_port", 8800)) + (10 if team == "blue" else 0)
+	var ids: Array = settings.get("cameras", ["central", "lateral"])
+	var no_sources: Array[Camera3D] = []
+	for index in range(ids.size()):
+		var id: String = ids[index]
+		if not id in team_stream.stream_camera_ids:
+			push_warning("Beacon camera %s is not enabled for %s" % [id, team])
+			continue
+		var beacon := CameraStream.new()
+		beacon.perf = perf
+		add_child(beacon)
+		var error := beacon.start(base + index, get_world_3d(), no_sources, set_stream_time, false, Callable(), get_match_time, true, [id], team_stream.session_id + "-beacon-" + id, camera_resolution, {}, Callable(), team_stream.match_session_id, team_stream.owner_id, token)
+		if error != OK:
+			push_error("Beacon camera port %d unavailable: %s" % [base + index, error_string(error)])
+			get_tree().quit(1)
+			return
+		team_stream.beacon_targets[id] = beacon
+		if bool(settings.get("withhold_from_robot", true)):
+			team_stream.withheld_camera_ids.append(id)
+		# Stands for the output of the calibration procedure given to the beacon computer (not served on any link).
+		var calibration_dir := str(settings.get("calibration_dir", ""))
+		if not calibration_dir.is_empty():
+			var calibrations: Dictionary = sensor_calibrations(team == "blue")
+			if calibrations.has(id):
+				var file := FileAccess.open(calibration_dir.path_join("%s_%s.json" % [team, id]), FileAccess.WRITE)
+				if file != null:
+					file.store_string(JSON.stringify(calibrations[id]))
+					file.close()
+				else:
+					push_error("Cannot write beacon calibration to " + calibration_dir)
+		print("Balise %s/%s : 127.0.0.1:%d" % [team, id, base + index])
 
 
 func build_lighting() -> void:

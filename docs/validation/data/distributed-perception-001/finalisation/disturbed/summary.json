@@ -1,0 +1,212 @@
+{
+ "case": "disturbed",
+ "score": {
+  "yellow": 18,
+  "blue": 6
+ },
+ "pami_points": 10,
+ "pamis": {
+  "pami_1": {
+   "state": "arrived",
+   "path_id": "far/opp_far",
+   "path_source": "station"
+  },
+  "pami_2": {
+   "state": "running",
+   "path_id": "near/opp_near",
+   "path_source": "station"
+  }
+ },
+ "pami_radio": {
+  "delivered": 361,
+  "duplicated": 0,
+  "lost": 37,
+  "outage_dropped": 0,
+  "sent": 398
+ },
+ "station": {
+  "perception": {
+   "source": "beacons",
+   "batches": 853,
+   "observations": 851,
+   "dropped_by_beacons": 0,
+   "fresh_coverage": [
+    "yellow-lateral"
+   ],
+   "restarts": {
+    "yellow-central": 1
+   },
+   "sequence_gaps": {
+    "yellow-central": 845,
+    "yellow-lateral": 248
+   },
+   "kbps": 123.36
+  },
+  "decisions": 1,
+  "last_status": {
+   "far/opp_far": "unknown",
+   "far/opp_centre": "unknown",
+   "far/opp_near": "unknown",
+   "near/opp_near": "unknown",
+   "near/opp_centre": "unknown",
+   "near/opp_far": "unknown"
+  },
+  "last_assignment": {
+   "pami_1": "far/opp_far",
+   "pami_2": "near/opp_near"
+  }
+ },
+ "teams": {
+  "yellow": {
+   "score": 18,
+   "nodes": {
+    "central": {
+     "batches": 973,
+     "bytes_sent": 2377919,
+     "observations": 1898,
+     "coalesced": 22,
+     "dropped_budget": 0,
+     "reboots": 1,
+     "down_skipped": 30,
+     "processed": 970,
+     "adaptive_hz": null,
+     "processing_ms_p50": 11.59
+    },
+    "lateral": {
+     "batches": 1003,
+     "bytes_sent": 1814522,
+     "observations": 899,
+     "coalesced": 39,
+     "dropped_budget": 0,
+     "reboots": 0,
+     "down_skipped": 0,
+     "processed": 1000,
+     "adaptive_hz": null,
+     "processing_ms_p50": 9.88
+    }
+   },
+   "network": {
+    "received": 1976,
+    "forwarded": 857,
+    "dropped_loss": 49,
+    "dropped_burst": 153,
+    "dropped_outage": 80,
+    "dropped_queue": 827,
+    "delay_ms": {
+     "p50": 982.24,
+     "p95": 1049.18,
+     "max": 1084.4
+    }
+   },
+   "robot_receiver": {
+    "accepted": 854,
+    "kbps": 123.4,
+    "gaps": {
+     "yellow-central": 845,
+     "yellow-lateral": 248
+    },
+    "restarts": {
+     "yellow-central": 1
+    },
+    "stale_boot": null,
+    "rejected": {},
+    "net_delay_ms": {
+     "p50": 982.5,
+     "p95": 1049.42,
+     "max": 1084.64
+    }
+   },
+   "fusion": {
+    "counts": {
+     "batches": 853,
+     "obs:robot": 851,
+     "own_accepted": 35,
+     "own_stale": 719,
+     "beacon_restarts": 1
+    },
+    "own_age_s": {
+     "p50": 0.9583,
+     "p95": 1.05,
+     "max": 1.1083
+    },
+    "relocalizations": 0
+   },
+   "final_state": null
+  },
+  "blue": {
+   "score": 6,
+   "nodes": {
+    "central": {
+     "batches": 1005,
+     "bytes_sent": 2465523,
+     "observations": 1969,
+     "coalesced": 14,
+     "dropped_budget": 0,
+     "reboots": 0,
+     "down_skipped": 0,
+     "processed": 1000,
+     "adaptive_hz": null,
+     "processing_ms_p50": 11.58
+    },
+    "lateral": {
+     "batches": 1005,
+     "bytes_sent": 1816320,
+     "observations": 957,
+     "coalesced": 42,
+     "dropped_budget": 0,
+     "reboots": 0,
+     "down_skipped": 0,
+     "processed": 1000,
+     "adaptive_hz": null,
+     "processing_ms_p50": 9.59
+    }
+   },
+   "network": {
+    "received": 2010,
+    "forwarded": 1979,
+    "dropped_loss": 31,
+    "dropped_burst": 0,
+    "dropped_outage": 0,
+    "dropped_queue": 0,
+    "delay_ms": {
+     "p50": 15.56,
+     "p95": 23.27,
+     "max": 28.01
+    }
+   },
+   "robot_receiver": {
+    "accepted": 1974,
+    "kbps": 324.83,
+    "gaps": {
+     "blue-lateral": 17,
+     "blue-central": 14
+    },
+    "restarts": {},
+    "stale_boot": null,
+    "rejected": {},
+    "net_delay_ms": {
+     "p50": 15.89,
+     "p95": 23.6,
+     "max": 28.24
+    }
+   },
+   "fusion": {
+    "counts": {
+     "batches": 1971,
+     "obs:robot": 2880,
+     "own_accepted": 1899,
+     "own_gated": 4
+    },
+    "own_age_s": {
+     "p50": 0.0167,
+     "p95": 0.0667,
+     "max": 0.1083
+    },
+    "relocalizations": 0
+   },
+   "final_state": null
+  }
+ },
+ "exit_code": 0,
+ "wall_s": 106.3
+}

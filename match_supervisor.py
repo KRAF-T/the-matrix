@@ -2,6 +2,10 @@
 
 Controller commands are JSON arrays of arguments; no shell is used. Each child
 gets MATRIX_TEAM, MATRIX_COMMAND_PORT and MATRIX_CAMERA_PORT in its environment.
+With a "beacons" section (beacons/supervised.py) the supervisor also starts the
+beacon computers of each team and gives that team's programs, and only them,
+MATRIX_BEACON_PORT / MATRIX_BEACON_KEY / MATRIX_BEACON_REPORTS (robot) and
+MATRIX_STATION_BEACON_PORT / MATRIX_STATION_BEACON_KEY (team station).
 Only trusted local programs are supported; team tokens do not provide OS isolation.
 """
 import argparse
@@ -155,6 +159,15 @@ def run(config):
     sensor_config = config.get('sensor_config')
     if sensor_config is not None and (not isinstance(sensor_config, str) or not sensor_config):
         raise ValueError('invalid sensor configuration path')
+    beacons = None
+    if config.get('beacons'):
+        from beacons.supervised import SupervisedBeacons
+        beacons = SupervisedBeacons(config['beacons'], sensor_config, ROOT)
+        if 'blue' in beacons.teams and mode != 'dual':
+            raise ValueError('blue beacons require dual mode (the blue camera streams)')
+        if config.get('headless', True):
+            raise ValueError('beacons require headless=false: a headless simulator renders no camera image')
+        sensor_config = str(beacons.sensor_config)
     pami_programs = _pami_programs(config, sensor_config)
     nonce = secrets.token_hex(16)
     use_auth = config.get('controller_auth', True)
@@ -167,9 +180,9 @@ def run(config):
     # SIMULATION-BATCH-SCALE-001: lockstep virtual clock (batch/vclock.py) and extra child environment.
     vclock_config = config.get('virtual_clock')
     if vclock_config is not None:
-        if not isinstance(vclock_config, dict) or set(vclock_config) - {'max_step_s', 'step_timeout_wall_s', 'settle_wall_s',
+        if not isinstance(vclock_config, dict) or set(vclock_config) - {'max_step_s', 'step_timeout_wall_s',
                                                                          'command_latency_s', 'trace', 'ordered'}:
-            raise ValueError('virtual_clock must be an object (max_step_s, step_timeout_wall_s, settle_wall_s, '
+            raise ValueError('virtual_clock must be an object (max_step_s, step_timeout_wall_s, '
                              'command_latency_s, trace, ordered)')
         if config.get('observation_path') is not None or config.get('dashboard'):
             raise ValueError('virtual_clock cannot be combined with observation recording or the dashboard')
@@ -337,6 +350,9 @@ def run(config):
                               'collision_ticks': final.get('collision_ticks')}), flush=True)
             return {**score, 'detail': detail}
 
+        if beacons is not None:
+            beacons.start(tokens, station_team=beacons.pami_team)
+            print(json.dumps({'event': 'beacons', 'teams': beacons.teams, 'out': str(beacons.out)}), flush=True)
         controllers = {}
         for team, command in [('yellow', yellow), ('blue', blue)]:
             if command is None:
@@ -351,6 +367,8 @@ def run(config):
             env.update(MATRIX_TEAM=team,
                        MATRIX_COMMAND_PORT=str(command_port + (team == 'blue')),
                        MATRIX_CAMERA_PORT=str(camera_port + (3 if team == 'blue' else 0)))
+            if beacons is not None:
+                env.update(beacons.robot_env(team))
             child_env(env, team)
             controllers[team] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
             processes.append(controllers[team])
@@ -359,6 +377,8 @@ def run(config):
             for key in ('MATRIX_YELLOW_TOKEN', 'MATRIX_BLUE_TOKEN', 'MATRIX_ROBOT_TOKEN'):
                 env.pop(key, None)
             env.update(extra_env)
+            if beacons is not None and name == 'station':
+                env.update(beacons.station_env(beacons.pami_team))
             child_env(env, name)
             controllers[name] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
             processes.append(controllers[name])
@@ -367,7 +387,6 @@ def run(config):
             driver = ClockDriver(clock, lambda action, **kw: request(action, **kw), tick_hz,
                                  max_step_s=vclock_config.get('max_step_s', 0.1),
                                  step_timeout_wall_s=vclock_config.get('step_timeout_wall_s', 20.0),
-                                 settle_wall_s=vclock_config.get('settle_wall_s', 0.0),
                                  trace_path=vclock_config.get('trace'),
                                  ordered=bool(vclock_config.get('ordered', False)))
             clock.wait_for(list(controllers), startup_timeout)
@@ -442,6 +461,11 @@ def run(config):
                 sock.close()
             for process in reversed(processes):
                 _stop(process)
+            if beacons is not None:
+                try:
+                    print(json.dumps({'event': 'beacons_summary', 'teams': beacons.close()}), flush=True)
+                except Exception as exc:  # reported, never hides the match result
+                    print(f'supervisor: beacon summary unavailable ({type(exc).__name__}: {exc})', file=sys.stderr, flush=True)
 
 
 def main():

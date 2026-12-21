@@ -1,0 +1,13 @@
+{
+  "extends": "dp_distributed.json",
+  "description": "Distributed beacons, nominal network, each result published as soon as it is ready (publish_hz null).",
+  "distributed_perception": {
+    "node": {
+      "publish_hz": null,
+      "processing": {
+        "time_scale": 1.0,
+        "extra_ms": 0.0
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "extends": "dp_inline.json",
+  "description": "Inline beacons, both fixed cameras lost from 20 s to 50 s and 65-72 s.",
+  "faults": {
+    "seed": 1,
+    "windows": [
+      {
+        "sensor": "central",
+        "start_s": 20.0,
+        "end_s": 50.0,
+        "mode": "drop"
+      },
+      {
+        "sensor": "central",
+        "start_s": 65.0,
+        "end_s": 72.0,
+        "mode": "drop"
+      },
+      {
+        "sensor": "lateral",
+        "start_s": 20.0,
+        "end_s": 50.0,
+        "mode": "drop"
+      },
+      {
+        "sensor": "lateral",
+        "start_s": 65.0,
+        "end_s": 72.0,
+        "mode": "drop"
+      }
+    ]
+  }
+}

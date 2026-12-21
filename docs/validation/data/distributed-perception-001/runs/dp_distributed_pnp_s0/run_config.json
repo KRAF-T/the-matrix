@@ -1,0 +1,82 @@
+{
+  "description": "Distributed beacons, nominal network, previous PnP plate localisation (for the method comparison).",
+  "simulator": {
+    "base_sensor_config": "examples/configs/nominal.json",
+    "overrides": {
+      "simulation": {
+        "central_camera_owner": "per_team"
+      }
+    },
+    "extra_args": [
+      "--dual-idle"
+    ]
+  },
+  "strategy": {
+    "return_time_s": 90.0,
+    "final_stop_time_s": 98.0,
+    "align_lateral_tol_m": 0.0025,
+    "max_grasp_attempts": 3,
+    "align_distance_tol_m": 0.02,
+    "backoff_distance_m": 0.4,
+    "observe_window_s": 0.4,
+    "timeouts": {
+      "INIT": 3.0,
+      "DEPARTURE": 12.0,
+      "TARGET_SELECTION": 25.0,
+      "APPROACH": 12.0,
+      "ALIGNMENT": 18.0,
+      "GRASP": 4.0,
+      "LIFT": 5.0,
+      "TRANSPORT": 15.0,
+      "RELEASE": 10.0,
+      "RETURN": 25.0
+    }
+  },
+  "estimator": {},
+  "lidar": {},
+  "controller": {},
+  "faults": null,
+  "record_sensors": null,
+  "strategy_class": "full",
+  "plan": {
+    "release_backoff_m": 0.2
+  },
+  "distributed_perception": {
+    "mode": "distributed",
+    "cameras": {
+      "central": {
+        "hz": 10,
+        "resolution_px": [
+          1920,
+          1080
+        ]
+      },
+      "lateral": {
+        "hz": 10,
+        "resolution_px": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "node": {
+      "publish_hz": 10,
+      "processing": {
+        "time_scale": 1.0,
+        "extra_ms": 0.0
+      }
+    },
+    "network": {
+      "latency_ms": 4.0,
+      "jitter_ms": 2.0,
+      "loss": 0.005,
+      "bandwidth_kbps": 2000,
+      "background_kbps": 0,
+      "queue_limit_bytes": 65536,
+      "seed": 1
+    },
+    "fusion": {},
+    "robot_method": "pnp"
+  },
+  "seed": 0
+}

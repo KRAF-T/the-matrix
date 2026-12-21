@@ -1,0 +1,311 @@
+{
+ "runner_status": "completed",
+ "beacon": {
+  "counts": {
+   "batches": 1987,
+   "obs:robot": 546,
+   "own_accepted": 546,
+   "obs:opponent_robot": 1392
+  },
+  "relocalizations": 0,
+  "last_fix_time": 99.9000000000256,
+  "own_age_s": {
+   "p50": 0.0167,
+   "p95": 0.0667,
+   "max": 0.1167
+  },
+  "beacons": {
+   "yellow-central": {
+    "t": 99.9166666666923,
+    "state": "ok",
+    "seq": 997,
+    "last_frame_time_s": 99.9000000000256
+   },
+   "yellow-lateral": {
+    "t": 99.9166666666923,
+    "state": "ok",
+    "seq": 997,
+    "last_frame_time_s": 99.9000000000256
+   }
+  }
+ },
+ "distributed_perception": {
+  "receiver": {
+   "counts": {
+    "packets": 2001,
+    "accepted": 2001
+   },
+   "sequence_gaps": {
+    "yellow-central": 5,
+    "yellow-lateral": 4
+   },
+   "bytes": 2451535,
+   "kbps": 193.41,
+   "net_delay_ms": {
+    "p50": 12.11,
+    "p95": 19.64,
+    "max": 31.46
+   }
+  },
+  "nodes": {
+   "central": {
+    "beacon_id": "yellow-central",
+    "batches": 1005,
+    "bytes_sent": 1312318,
+    "observations": 1100,
+    "valid": 1100,
+    "send_errors": 0,
+    "outage_skipped": 0,
+    "decimated": 0,
+    "processed": 1000,
+    "camera_frames": 1000,
+    "camera_overwritten": 0,
+    "camera_bytes": 272587797,
+    "camera_error": null,
+    "processing_ms": {
+     "mean": 7.7,
+     "p50": 8.94,
+     "p95": 11.24,
+     "max": 17.55
+    },
+    "config": {
+     "acquisition_hz": null,
+     "publish_hz": 10,
+     "processing": {
+      "time_scale": 1.0,
+      "extra_ms": 0.0
+     },
+     "outages": [],
+     "occlusions": [
+      {
+       "start_s": 15.0,
+       "end_s": 60.0,
+       "region": [
+        0,
+        0,
+        1,
+        1
+       ]
+      }
+     ],
+     "detect_stones": false,
+     "own_marker": null,
+     "opponent_marker": null,
+     "min_side_px": 18.0,
+     "max_reprojection_px": 1.5,
+     "robot_method": "plane",
+     "record_raw": {
+      "enabled": false,
+      "every_n": 1
+     }
+    }
+   },
+   "lateral": {
+    "beacon_id": "yellow-lateral",
+    "batches": 1005,
+    "bytes_sent": 1150385,
+    "observations": 850,
+    "valid": 850,
+    "send_errors": 0,
+    "outage_skipped": 0,
+    "decimated": 0,
+    "processed": 1000,
+    "camera_frames": 1000,
+    "camera_overwritten": 0,
+    "camera_bytes": 229153462,
+    "camera_error": null,
+    "processing_ms": {
+     "mean": 7.76,
+     "p50": 7.91,
+     "p95": 9.84,
+     "max": 17.22
+    },
+    "config": {
+     "acquisition_hz": null,
+     "publish_hz": 10,
+     "processing": {
+      "time_scale": 1.0,
+      "extra_ms": 0.0
+     },
+     "outages": [],
+     "occlusions": [
+      {
+       "start_s": 30.0,
+       "end_s": 45.0,
+       "region": [
+        0,
+        0,
+        1,
+        1
+       ]
+      }
+     ],
+     "detect_stones": false,
+     "own_marker": null,
+     "opponent_marker": null,
+     "min_side_px": 18.0,
+     "max_reprojection_px": 1.5,
+     "robot_method": "plane",
+     "record_raw": {
+      "enabled": false,
+      "every_n": 1
+     }
+    }
+   }
+  },
+  "network": {
+   "received": 2010,
+   "forwarded": 2001,
+   "bytes_in": 2462703,
+   "bytes_out": 2451535,
+   "dropped_loss": 9,
+   "dropped_burst": 0,
+   "dropped_outage": 0,
+   "dropped_queue": 0,
+   "delay_ms": {
+    "p50": 11.86,
+    "p95": 19.33,
+    "max": 26.58
+   },
+   "wall_s": 101.15,
+   "in_kbps": 194.79,
+   "out_kbps": 193.9,
+   "config": {
+    "latency_ms": 4.0,
+    "jitter_ms": 2.0,
+    "loss": 0.005,
+    "bandwidth_kbps": 2000,
+    "background_kbps": 0,
+    "queue_limit_bytes": 65536,
+    "burst": null,
+    "outages": [],
+    "seed": 1
+   }
+  },
+  "exit_codes": {
+   "netem": 0,
+   "central": 0,
+   "lateral": 0
+  }
+ },
+ "timing": {
+  "encoders": {
+   "count": 9987,
+   "mean_ms": 0.00787411984367701,
+   "max_ms": 0.23108301684260368
+  },
+  "imu": {
+   "count": 9998,
+   "mean_ms": 0.015482020751703744,
+   "max_ms": 0.2856670180335641
+  },
+  "jpeg_decode": {
+   "count": 3000,
+   "mean_ms": 0.3239764094275112,
+   "max_ms": 1.9559160573408008
+  },
+  "aruco_robot": {
+   "count": 3000,
+   "mean_ms": 0.9301117672973002,
+   "max_ms": 11.68791705276817
+  },
+  "strategy": {
+   "count": 4159,
+   "mean_ms": 0.3291772658676697,
+   "max_ms": 155.63737496268004
+  },
+  "bridge_command": {
+   "count": 4159,
+   "mean_ms": 10.170041475712404,
+   "max_ms": 48.0870419414714
+  },
+  "tick": {
+   "count": 4159,
+   "mean_ms": 11.918876790319532,
+   "max_ms": 171.32404097355902
+  },
+  "lidar": {
+   "count": 1000,
+   "mean_ms": 0.41727029997855425,
+   "max_ms": 6.368833943270147
+  },
+  "beacon_fusion": {
+   "count": 1987,
+   "mean_ms": 0.035134991492643,
+   "max_ms": 0.3351250197738409
+  }
+ },
+ "loop": {
+  "bridge_ms": {
+   "n": 4159,
+   "mean": 10.172777402658758,
+   "p50": 5.1585829351097345,
+   "p95": 31.835208064876497,
+   "p99": 36.66158299893141,
+   "max": 48.09154092799872
+  },
+  "delivery_ms.imu": {
+   "n": 9998,
+   "mean": 51.537839792723126,
+   "p50": 49.41458301618695,
+   "p95": 82.45175005868077,
+   "p99": 89.29237490519881,
+   "max": 197.65737489797175
+  },
+  "delivery_ms.lidar": {
+   "n": 1000,
+   "mean": 55.01860558218323,
+   "p50": 56.22245790436864,
+   "p95": 85.31041699461639,
+   "p99": 91.415417031385,
+   "max": 171.91737494431436
+  },
+  "delivery_ms.robot": {
+   "n": 3000,
+   "mean": 29.1917174483339,
+   "p50": 24.549207999370992,
+   "p95": 58.37754195090383,
+   "p99": 64.07054199371487,
+   "max": 170.8203749731183
+  },
+  "delivery_ms.wheel_encoders": {
+   "n": 9987,
+   "mean": 51.55323112562625,
+   "p50": 49.47170801460743,
+   "p95": 82.45637500658631,
+   "p99": 89.29537492804229,
+   "max": 197.65937491320074
+  },
+  "loop_sim_ms": {
+   "n": 4158,
+   "mean": 24.04601571268238,
+   "p50": 24.99999999999858,
+   "p95": 41.666666666699825,
+   "p99": 49.99999999999716,
+   "max": 158.3333333333403
+  },
+  "loop_wall_ms": {
+   "n": 4159,
+   "mean": 24.04555121421488,
+   "p50": 22.633332991972566,
+   "p95": 33.69729092810303,
+   "p99": 39.86745805013925,
+   "max": 171.32700001820922
+  },
+  "pose_age_sim_ms": {
+   "n": 4159,
+   "mean": 21.661857818386068,
+   "p50": 24.99999999999858,
+   "p95": 49.99999999999982,
+   "p99": 50.000000000096634,
+   "max": 66.66666666679077
+  }
+ },
+ "faults": {},
+ "estimator": {
+  "gyro_fallbacks": 0,
+  "fixes": 735,
+  "fix_rejections": 0,
+  "travel_m": 5.202519486717148
+ }
+}
