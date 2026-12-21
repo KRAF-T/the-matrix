@@ -1,0 +1,108 @@
+{
+  "name": "mirror-validation",
+  "description": "Camera stack mirror match: reference vs no main view vs virtual clock vs explicitly reduced-fidelity / thread-limited profiles.",
+  "godot": "godot",
+  "sensor_config": "examples/configs/stack-fast-mirror-nominal.json",
+  "strategies": {
+    "stack": {
+      "yellow": [
+        ".venv/bin/python",
+        "-m",
+        "autonomy.program",
+        "--config",
+        "autonomy/configs/stack_fast.json",
+        "--log",
+        "{log_dir}/yellow.jsonl"
+      ],
+      "blue": [
+        ".venv/bin/python",
+        "-m",
+        "autonomy.program",
+        "--config",
+        "autonomy/configs/stack_fast.json",
+        "--log",
+        "{log_dir}/blue.jsonl"
+      ]
+    }
+  },
+  "scenarios": {
+    "nominal": {},
+    "stress": {
+      "simulation": {
+        "dynamics_profile": "stress",
+        "lidar": {
+          "profile": "stress"
+        }
+      }
+    }
+  },
+  "profiles": {
+    "reference": {
+      "clock": "realtime",
+      "headless": false,
+      "fidelity": "reference (wall clock, main view drawn)",
+      "perf_log": true
+    },
+    "realtime_noview": {
+      "clock": "realtime",
+      "headless": false,
+      "render_main": false,
+      "fidelity": "reference sensors, main view not drawn",
+      "perf_log": true
+    },
+    "virtual_noview": {
+      "clock": "virtual",
+      "headless": false,
+      "render_main": false,
+      "virtual_clock": {
+        "settle_wall_s": 0.005
+      },
+      "fidelity": "reference sensors, virtual clock, main view not drawn",
+      "perf_log": true
+    },
+    "virtual_cam15hz": {
+      "clock": "virtual",
+      "headless": false,
+      "render_main": false,
+      "virtual_clock": {
+        "settle_wall_s": 0.005
+      },
+      "sensor_overlay": {
+        "simulation": {
+          "cameras": {
+            "central": {
+              "hz": 15
+            },
+            "lateral": {
+              "hz": 15
+            },
+            "robot": {
+              "hz": 15
+            }
+          }
+        }
+      },
+      "fidelity": "REDUCED: all cameras 15 Hz instead of 30 Hz (virtual clock, main view not drawn)",
+      "perf_log": true
+    },
+    "virtual_threads1": {
+      "clock": "virtual",
+      "headless": false,
+      "render_main": false,
+      "virtual_clock": {
+        "settle_wall_s": 0.005
+      },
+      "controller_threads": 1,
+      "fidelity": "reference sensors, virtual clock, 1 BLAS/OpenCV thread per controller",
+      "perf_log": true
+    }
+  },
+  "seeds": [
+    1
+  ],
+  "repeats": 3,
+  "limits": {
+    "startup_timeout_wall_s": 90,
+    "match_timeout_wall_s": 600
+  }
+}

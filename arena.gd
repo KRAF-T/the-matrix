@@ -234,6 +234,37 @@ var camera_draw_requested := false
 var next_window_draw_us := 0
 
 
+## SIMULATION-BATCH-SCALE-001 -- server modes.
+## Virtual clock (--virtual-clock): in a running match, physics only advances up to the instant granted by the
+## supervisor ("grant" action), so the simulated time no longer depends on the wall clock. The command latency
+## model (--vclock-command-latency=S) delays the application of a motion command by S *simulated* seconds.
+var vclock_enabled := false
+var vclock_grant_s := 0.0
+var vclock_waiting := false
+
+
+## True when no camera capture is in flight and every camera socket has been written out. The lockstep grant is only
+## acknowledged then, so frames of an instant reach the controllers before the supervisor moves virtual time on.
+func camera_output_idle() -> bool:
+	for camera_stream in [stream, other_stream, station_stream]:
+		if camera_stream != null and (camera_stream.capturing or not camera_stream.pending.is_empty()):
+			return false
+	return true
+var vclock_command_latency_s := 0.0
+## Physics ticks run before the match logic may start, so that the table is at rest at a tick count that does not depend
+## on how long the controllers took to start (--vclock-settle-ticks=N).
+var vclock_settle_ticks := 480
+var trace_origin := -1
+## render_main=false: the main window (3D view and dashboard) is never drawn; the camera SubViewports are still
+## rendered, by forced draws at the scheduled acquisition instants only.
+var render_main := true
+## --physics-trace=<file>[:every=N]: one JSON line every N physics ticks of a running match (default 6, i.e. 20 Hz):
+## [tick since start, sim_s, yellow x/z/yaw, blue x/z/yaw, stones hash (rounded), stones hash (exact bits), collisions, PAMI poses]. Floats are written with 9 decimals, so two
+## runs agree line for line exactly when their physics agrees to that precision.
+var trace_file: FileAccess = null
+var trace_every := 6
+
+
 func configure_loop_timing(settings: Dictionary) -> bool:
 	var loop_timing: Variant = settings.get("loop_timing", {})
 	if not loop_timing is Dictionary:
@@ -242,7 +273,23 @@ func configure_loop_timing(settings: Dictionary) -> bool:
 	bridge_physics_poll = bool(loop_timing.get("bridge_physics_poll", bridge_physics_poll))
 	isolate_camera_draws = bool(loop_timing.get("isolate_camera_draws", isolate_camera_draws))
 	var hz: Variant = loop_timing.get("dashboard_hz", dashboard_hz)
+	render_main = bool(loop_timing.get("render_main", render_main))
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--render-main="):
+			render_main = arg.trim_prefix("--render-main=") == "1"
+		elif arg == "--virtual-clock":
+			vclock_enabled = true
+		elif arg.begins_with("--physics-trace="):
+			var spec := arg.trim_prefix("--physics-trace=").split(":every=")
+			trace_file = FileAccess.open(spec[0], FileAccess.WRITE)
+			if trace_file == null:
+				push_error("Cannot open the physics trace file")
+				return false
+			trace_every = maxi(1, int(spec[1])) if spec.size() > 1 else 6
+		elif arg.begins_with("--vclock-settle-ticks="):
+			vclock_settle_ticks = maxi(0, int(arg.trim_prefix("--vclock-settle-ticks=")))
+		elif arg.begins_with("--vclock-command-latency="):
+			vclock_command_latency_s = float(arg.trim_prefix("--vclock-command-latency="))
 		if arg.begins_with("--bridge-physics-poll="):
 			bridge_physics_poll = arg.trim_prefix("--bridge-physics-poll=") == "1"
 		elif arg.begins_with("--isolate-camera-draws="):
@@ -259,6 +306,11 @@ func configure_loop_timing(settings: Dictionary) -> bool:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		if Engine.max_fps == 0:
 			Engine.max_fps = 500
+	if not is_finite(vclock_command_latency_s) or vclock_command_latency_s < 0.0 or vclock_command_latency_s > 1.0:
+		push_error("Invalid --vclock-command-latency (0 to 1 simulated second)")
+		return false
+	if not render_main and "--dashboard" not in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
 	return true
 
 
@@ -1900,6 +1952,9 @@ func finish_match(reason: String) -> void:
 		return
 	match_ended = true
 	match_end_reason = reason
+	if trace_file != null:
+		write_physics_trace()
+		trace_file.flush()
 	observe("match", "lifecycle", {"state": "ended", "reason": reason})
 	if observe_lossless:
 		if reason == "duration_elapsed":
@@ -1954,6 +2009,10 @@ func _process(_delta: float) -> void:
 		perf.count("frames")
 	gate_window_draw()
 	check_ready_timeout()
+	if vclock_waiting:
+		# Lockstep barrier: the simulation waits for the controllers. Do not spin a core while they compute
+		# (requests are still served by the bridges' own _process).
+		OS.delay_usec(300)
 	if not perf_log_path.is_empty():
 		write_perf_log()
 
@@ -1990,9 +2049,53 @@ func _physics_process(delta: float) -> void:
 	perf.add("physics_step_ms", (Time.get_ticks_usec() - start) / 1000.0)
 
 
+func write_physics_trace() -> void:
+	if trace_origin < 0:
+		trace_origin = physics_tick - 1
+	# Two digests of the stones: exact bits, and positions/angles rounded to 1 um / 1 urad (what a physics engine
+	# running on another CPU could still reproduce).
+	var stone_hash := 0
+	var rounded_hash := 0
+	for stone in stones:
+		stone_hash = hash([stone_hash, stone.global_position, stone.global_rotation])
+		rounded_hash = hash([rounded_hash, snapped(stone.global_position.x, 0.000001), snapped(stone.global_position.y, 0.000001),
+			snapped(stone.global_position.z, 0.000001), snapped(stone.global_rotation.x, 0.000001),
+			snapped(stone.global_rotation.y, 0.000001), snapped(stone.global_rotation.z, 0.000001)])
+	var y := robot.global_position
+	var b := other_robot.global_position
+	var c := evaluation_collision_ticks
+	var pamis := PackedStringArray()
+	if pami_fleet != null:
+		for unit in pami_fleet.truth():
+			pamis.append("[%.9f,%.9f,%.9f]" % [unit.pose_world[0], unit.pose_world[1], unit.pose_world[2]])
+	trace_file.store_line("[%d,%.6f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%d,%d,[%d,%d,%d,%d],[%s]]" % [physics_tick - trace_origin, simulation_time,
+		y.x, y.z, robot.global_rotation.y, b.x, b.z, other_robot.global_rotation.y, rounded_hash, stone_hash,
+		c.yellow.stone, c.yellow.other, c.blue.stone, c.blue.other, ",".join(pamis)])
+
+
 func physics_step(delta: float) -> void:
 	if paused or (stream != null and not match_mode):
 		return
+	if vclock_enabled:
+		# Lockstep. The physics server (rigid-body stones) is stepped by the engine after this callback, so it is
+		# switched off whenever this tick must not run: otherwise the stones would keep moving while the match
+		# waits for the controllers, and the table would drift away from the simulated time.
+		#   1. a fixed number of settle ticks (stones fall and come to rest), whatever the wall clock does;
+		#   2. frozen until both controllers are ready (and again after the end);
+		#   3. a running match never goes past the instant granted by the supervisor.
+		vclock_waiting = false
+		if physics_tick < vclock_settle_ticks:
+			physics_tick += 1
+			PhysicsServer3D.set_active(true)
+			return
+		if not match_started or match_ended:
+			PhysicsServer3D.set_active(false)
+			return
+		if simulation_time + delta > vclock_grant_s + 1e-9:
+			vclock_waiting = true
+			PhysicsServer3D.set_active(false)
+			return
+		PhysicsServer3D.set_active(true)
 	physics_tick += 1
 	# Motion commands received since the previous tick take effect now, for both robots before either moves
 	# (discarded while the match is not running).
@@ -2036,6 +2139,8 @@ func physics_step(delta: float) -> void:
 	if observe_dual and simulation_time >= next_feedback_time:
 		observe_feedback()
 		next_feedback_time = simulation_time + 0.1
+	if trace_file != null and match_started and not match_ended and physics_tick % trace_every == 0:
+		write_physics_trace()
 	if evaluation_enabled:
 		evaluation_robot_velocity = (robot.global_position - previous_robot_position) / delta
 		evaluation_opponent_velocity = (other_robot.global_position - previous_opponent_position) / delta
@@ -2286,7 +2391,7 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 			actuator.status = "déplacement bloqué"
 	var collision := body.move_and_collide(motion, true)
 	if collision:
-		if evaluation_enabled:
+		if evaluation_enabled or trace_file != null:
 			var owner := "yellow" if body == robot else "blue"
 			var kind := "stone" if collision.get_collider() is RigidBody3D else "other"
 			evaluation_collision_ticks[owner][kind] += 1

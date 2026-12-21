@@ -1,0 +1,4 @@
+# Locked from the development environment (numpy 2.5.5, OpenCV 4.14.0.94). The headless OpenCV build has the same
+# modules (including cv2.aruco) without the GUI libraries, which the container does not have.
+numpy==2.5.5
+opencv-python-headless==4.14.0.94

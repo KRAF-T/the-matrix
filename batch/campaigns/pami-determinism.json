@@ -1,0 +1,28 @@
+{
+  "name": "pami-determinism",
+  "description": "Station + 2 PAMI programs (Python) against an idle main robot, no camera: nominal and radio-stress scenarios, real-time and virtual clock.",
+  "godot": "godot",
+  "sensor_config": "examples/configs/pami-yellow.json",
+  "strategies": {
+    "pami": {
+      "mode": "idle",
+      "yellow": [".venv/bin/python", "-m", "examples.pami_match.idle_robot"],
+      "pamis": {
+        "pami_1": [".venv/bin/python", "-m", "pami.main", "--log", "{log_dir}/pami_1.jsonl"],
+        "pami_2": [".venv/bin/python", "-m", "pami.main", "--log", "{log_dir}/pami_2.jsonl"]
+      },
+      "station": [".venv/bin/python", "-m", "team_station.main", "--no-cameras", "--perception", "none", "--log", "{log_dir}/station.jsonl"]
+    }
+  },
+  "scenarios": {
+    "nominal": {},
+    "radio_stress": {"simulation": {"pami": {"radio": {"loss_probability": 0.3, "duplicate_probability": 0.3, "jitter_s": 0.3}}}}
+  },
+  "profiles": {
+    "realtime": {"clock": "realtime", "headless": true, "fidelity": "reference (wall clock)"},
+    "virtual": {"clock": "virtual", "headless": true, "fidelity": "reference (virtual clock)"}
+  },
+  "seeds": [11],
+  "repeats": 3,
+  "limits": {"startup_timeout_wall_s": 60, "match_timeout_wall_s": 300}
+}

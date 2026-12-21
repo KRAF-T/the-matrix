@@ -9,3 +9,6 @@ __pycache__/
 
 # Godot generated
 *.import
+
+# batch campaign outputs (SIMULATION-BATCH-SCALE-001)
+results/

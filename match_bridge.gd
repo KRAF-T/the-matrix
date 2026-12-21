@@ -95,6 +95,21 @@ func apply_motion() -> void:
 	if not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
 		motion_queue.clear()
 		return
+	if arena.vclock_command_latency_s > 0.0:
+		# Modelled command latency, in simulated seconds: a command only takes effect once it is old enough.
+		var due: Array[Dictionary] = []
+		var later: Array[Dictionary] = []
+		for queued in motion_queue:
+			if float(queued.rx_sim) + arena.vclock_command_latency_s <= arena.simulation_time + 1e-9:
+				due.append(queued)
+			else:
+				later.append(queued)
+		motion_queue = later
+		if due.is_empty():
+			return
+		motion_superseded += due.size() - 1
+		write_motion(due.back())
+		return
 	motion_superseded += motion_queue.size() - 1
 	if motion_queue.size() > 1:
 		arena.perf.count("motion_superseded." + team(), motion_queue.size() - 1)

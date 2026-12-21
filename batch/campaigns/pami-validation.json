@@ -1,0 +1,84 @@
+{
+  "name": "pami-validation",
+  "description": "Validation: 2 PAMI + station programs, 10 repeats of the same seed, nominal and radio-stress, real-time vs virtual clock, at 1/2/4/8 workers.",
+  "godot": "godot",
+  "sensor_config": "examples/configs/pami-yellow.json",
+  "strategies": {
+    "pami": {
+      "mode": "idle",
+      "yellow": [
+        ".venv/bin/python",
+        "-m",
+        "examples.pami_match.idle_robot"
+      ],
+      "pamis": {
+        "pami_1": [
+          ".venv/bin/python",
+          "-m",
+          "pami.main",
+          "--log",
+          "{log_dir}/pami_1.jsonl"
+        ],
+        "pami_2": [
+          ".venv/bin/python",
+          "-m",
+          "pami.main",
+          "--log",
+          "{log_dir}/pami_2.jsonl"
+        ]
+      },
+      "station": [
+        ".venv/bin/python",
+        "-m",
+        "team_station.main",
+        "--no-cameras",
+        "--perception",
+        "none",
+        "--log",
+        "{log_dir}/station.jsonl"
+      ]
+    }
+  },
+  "scenarios": {
+    "nominal": {},
+    "radio_stress": {
+      "simulation": {
+        "pami": {
+          "radio": {
+            "loss_probability": 0.3,
+            "duplicate_probability": 0.3,
+            "jitter_s": 0.3
+          }
+        }
+      }
+    }
+  },
+  "profiles": {
+    "realtime": {
+      "clock": "realtime",
+      "headless": true,
+      "fidelity": "reference (wall clock)"
+    },
+    "virtual": {
+      "clock": "virtual",
+      "headless": true,
+      "fidelity": "reference (virtual clock)"
+    },
+    "virtual_ordered": {
+      "clock": "virtual",
+      "headless": true,
+      "virtual_clock": {
+        "ordered": true
+      },
+      "fidelity": "reference (virtual clock, processes released one at a time)"
+    }
+  },
+  "seeds": [
+    11
+  ],
+  "repeats": 10,
+  "limits": {
+    "startup_timeout_wall_s": 60,
+    "match_timeout_wall_s": 300
+  }
+}

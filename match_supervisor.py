@@ -164,6 +164,29 @@ def run(config):
     fixed_fps = config.get('fixed_fps')
     if fixed_fps is not None:
         _port(fixed_fps, 'fixed_fps', 1000)
+    # SIMULATION-BATCH-SCALE-001: lockstep virtual clock (batch/vclock.py) and extra child environment.
+    vclock_config = config.get('virtual_clock')
+    if vclock_config is not None:
+        if not isinstance(vclock_config, dict) or set(vclock_config) - {'max_step_s', 'step_timeout_wall_s', 'settle_wall_s',
+                                                                         'command_latency_s', 'trace', 'ordered'}:
+            raise ValueError('virtual_clock must be an object (max_step_s, step_timeout_wall_s, settle_wall_s, '
+                             'command_latency_s, trace, ordered)')
+        if config.get('observation_path') is not None or config.get('dashboard'):
+            raise ValueError('virtual_clock cannot be combined with observation recording or the dashboard')
+        if fixed_fps is None:
+            physics_hz = 120
+            if config.get('sensor_config'):
+                path = config['sensor_config']
+                with open(ROOT / path if not os.path.isabs(path) else path, encoding='utf-8') as f:
+                    physics_hz = int(json.load(f)['simulation'].get('physics_hz', 120))
+            fixed_fps = physics_hz       # one physics tick per frame: the simulation runs as fast as the CPU allows
+        tick_hz = fixed_fps
+    godot_env = config.get('godot_env', {})
+    if not isinstance(godot_env, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in godot_env.items()):
+        raise ValueError('godot_env must map names to strings')
+    config_env = config.get('env', {})
+    if not isinstance(config_env, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in config_env.items()):
+        raise ValueError('env must map names to strings')
     engine_args = config.get('engine_args', [])
     if not isinstance(engine_args, list) or any(not isinstance(item, str) or not item.startswith('--') for item in engine_args):
         raise ValueError('engine_args must be a list of Godot engine options (e.g. ["--disable-vsync"])')
@@ -175,7 +198,12 @@ def run(config):
         raise ValueError('dashboard must be a boolean and requires headless=false')
     if config.get('headless', True):
         args.append('--headless')
-    args.extend(['--path', str(ROOT), '--', '--sensor-foundations', '--clean',
+    if vclock_config is not None:
+        godot_flags = ['--virtual-clock']
+        if vclock_config.get('command_latency_s'):
+            godot_flags.append('--vclock-command-latency=' + repr(float(vclock_config['command_latency_s'])))
+    args.extend(['--path', str(ROOT), '--', *(godot_flags if vclock_config is not None else []),
+                 '--sensor-foundations', '--clean',
                  f'--command-port={command_port}', f'--stream-port={camera_port}',
                  f'--supervisor-port={supervisor_port}', f'--supervisor-nonce={nonce}'])
     extra_args = config.get('godot_args', [])
@@ -205,6 +233,19 @@ def run(config):
     observer = None
     truth_stream = None
     observer_drops = 0
+    clock = None
+    driver = None
+    if vclock_config is not None:
+        from batch.vclock import ClockServer, SITE_DIR
+        clock = ClockServer()
+
+    def child_env(env, name):
+        env.update(config_env)
+        if clock is not None:
+            env['MATRIX_VCLOCK_ADDR'] = clock.address
+            env['MATRIX_VCLOCK_NAME'] = name
+            env['PYTHONPATH'] = SITE_DIR + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
+        return env
     try:
         if evaluation_trace:
             truth_stream = open(evaluation_trace, 'x', encoding='utf-8')
@@ -212,6 +253,7 @@ def run(config):
         simulator_env.pop('MATRIX_ROBOT_TOKEN', None)
         simulator_env.pop('MATRIX_YELLOW_TOKEN', None)
         simulator_env.pop('MATRIX_BLUE_TOKEN', None)
+        simulator_env.update(godot_env)
         if use_auth:
             simulator_env.update(MATRIX_YELLOW_TOKEN=tokens['yellow'], MATRIX_BLUE_TOKEN=tokens['blue'])
         simulator = subprocess.Popen(args, cwd=ROOT, env=simulator_env, start_new_session=True)
@@ -309,6 +351,7 @@ def run(config):
             env.update(MATRIX_TEAM=team,
                        MATRIX_COMMAND_PORT=str(command_port + (team == 'blue')),
                        MATRIX_CAMERA_PORT=str(camera_port + (3 if team == 'blue' else 0)))
+            child_env(env, team)
             controllers[team] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
             processes.append(controllers[team])
         for name, command, extra_env in pami_programs:
@@ -316,8 +359,19 @@ def run(config):
             for key in ('MATRIX_YELLOW_TOKEN', 'MATRIX_BLUE_TOKEN', 'MATRIX_ROBOT_TOKEN'):
                 env.pop(key, None)
             env.update(extra_env)
+            child_env(env, name)
             controllers[name] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
             processes.append(controllers[name])
+        if clock is not None:
+            from batch.vclock import ClockDriver
+            driver = ClockDriver(clock, lambda action, **kw: request(action, **kw), tick_hz,
+                                 max_step_s=vclock_config.get('max_step_s', 0.1),
+                                 step_timeout_wall_s=vclock_config.get('step_timeout_wall_s', 20.0),
+                                 settle_wall_s=vclock_config.get('settle_wall_s', 0.0),
+                                 trace_path=vclock_config.get('trace'),
+                                 ordered=bool(vclock_config.get('ordered', False)))
+            clock.wait_for(list(controllers), startup_timeout)
+            driver.initial_barrier()
         started_at = None
         last_state = None
         next_truth_wall = 0.0
@@ -328,7 +382,7 @@ def run(config):
                 code = process.poll()
                 if code is not None and code != 0:
                     raise RuntimeError(f'{team} controller exited with status {code}')
-            state = read_status()
+            state = driver.step() if driver is not None else read_status()
             drain_observations(drain_all=state['lifecycle'] == 'ended')
             if state['lifecycle'] != last_state:
                 print(json.dumps({'event': 'lifecycle', **state}), flush=True)
@@ -353,6 +407,9 @@ def run(config):
                         raise RuntimeError('recording failed completion accounting')
                 if final_score:
                     state['score'] = publish_score()
+                if driver is not None:
+                    state['virtual_clock'] = driver.summary()
+                    print(json.dumps({'event': 'virtual_clock', **state['virtual_clock']}), flush=True)
                 if hold_after_match:
                     print('supervisor: match over, window kept open (Enter in the window or close it to quit)',
                           file=sys.stderr, flush=True)
@@ -365,8 +422,13 @@ def run(config):
                 raise TimeoutError('controllers did not become ready before startup deadline')
             if started_at is not None and now - started_at >= match_timeout:
                 raise TimeoutError('match exceeded wall-clock deadline')
-            time.sleep(.05)
+            if driver is None:
+                time.sleep(.05)
     finally:
+        if driver is not None:
+            driver.close()
+        if clock is not None:
+            clock.close()
         try:
             if truth_stream is not None:
                 truth_stream.close()
@@ -386,11 +448,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', type=Path, help='JSON launch configuration')
     args = parser.parse_args()
+    # A batch runner stops a match with SIGTERM: unwind through run()'s finally so that every child is terminated.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         run(json.loads(args.config.read_text()))
     except (ValueError, OSError, RuntimeError, TimeoutError, json.JSONDecodeError) as exc:
         print(f'supervisor: {type(exc).__name__}: {exc}', file=sys.stderr)
         return 1
+    finally:
+        # CPU used by the simulator and the controllers (children waited for by _stop), for resource accounting.
+        import resource
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+        print(json.dumps({'event': 'rusage', 'user_s': usage.ru_utime, 'sys_s': usage.ru_stime}), flush=True)
     return 0
 
 

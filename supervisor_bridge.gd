@@ -18,6 +18,15 @@ var outgoing_diagnostic_count := 0
 var outgoing_deadline_us := 0
 var observer_attached := false
 var barrier_delivered := false
+## Virtual clock (--virtual-clock): a "grant" request is answered once the simulation has reached the granted
+## instant (or the match ended), so the launcher can run the simulation in lockstep with the controllers.
+var pending_grant := false
+var pending_grant_since_ms := 0
+var grant_target_s := 0.0
+var grant_apply_frame := 0
+var grant_applied := true
+const GRANT_SETTLE_FRAMES := 3   # frames the bridges get to read commands sent before the grant, before time moves on
+const GRANT_CAMERA_FLUSH_MS := 3000
 
 func start(scene: Node, port: int, expected_nonce: String) -> Error:
 	arena = scene
@@ -83,6 +92,23 @@ func _process(_delta: float) -> void:
 			outgoing_barrier = false
 			outgoing_diagnostic_count = 0
 		return
+	if pending_grant:
+		if not grant_applied:
+			# Controller commands were sent before this grant, but the match bridges may not have read them yet:
+			# let a few frames pass so that they take effect at the same tick whatever the wall-clock timing.
+			if Engine.get_process_frames() >= grant_apply_frame:
+				arena.vclock_grant_s = maxf(arena.vclock_grant_s, grant_target_s)
+				arena.vclock_waiting = false
+				grant_applied = true
+				pending_grant_since_ms = Time.get_ticks_msec()
+			return
+		if arena.vclock_waiting and not arena.camera_output_idle() \
+				and Time.get_ticks_msec() - pending_grant_since_ms < GRANT_CAMERA_FLUSH_MS:
+			return           # camera frames of this instant are still being captured or written
+		if arena.vclock_waiting or arena.match_ended or not arena.match_started:
+			pending_grant = false
+			queue_reply(status_reply())
+		return
 	var available := client.get_available_bytes()
 	if available > MAX_LINE - buffer.size():
 		disconnect_client()
@@ -99,7 +125,7 @@ func _process(_delta: float) -> void:
 	var command: Variant = JSON.parse_string(buffer.slice(0, end).get_string_from_utf8())
 	buffer = buffer.slice(end + 1)
 	arena.check_ready_timeout()
-	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier", "final_state", "show_result", "evaluation_pose"] and command.get("nonce", "") == nonce
+	var valid: bool = command is Dictionary and command.get("action") in ["status", "observations", "observation_info", "observation_barrier", "final_state", "show_result", "evaluation_pose", "grant"] and command.get("nonce", "") == nonce
 	if not valid:
 		queue_reply({"ok": false, "error": "invalid status request"})
 		return
@@ -112,6 +138,20 @@ func _process(_delta: float) -> void:
 			queue_reply({"ok": true, "time_s": arena.simulation_time,
 				"yellow_godot": [arena.robot.global_position.x, arena.robot.global_position.z, arena.robot.global_rotation.y],
 				"blue_godot": [arena.other_robot.global_position.x, arena.other_robot.global_position.z, arena.other_robot.global_rotation.y]})
+		return
+	if action == "grant":
+		var until: Variant = command.get("until_s")
+		if not arena.vclock_enabled or not (until is float or until is int) or not is_finite(float(until)):
+			queue_reply({"ok": false, "error": "grant requires --virtual-clock and a finite until_s"})
+			return
+		if arena.match_started and not arena.match_ended:
+			grant_target_s = float(until)
+			grant_apply_frame = Engine.get_process_frames() + GRANT_SETTLE_FRAMES
+			grant_applied = false
+			pending_grant = true
+		else:
+			arena.vclock_grant_s = maxf(arena.vclock_grant_s, float(until))
+			queue_reply(status_reply())
 		return
 	if action == "final_state":
 		# Supervisor-only (nonce): the final table state, so the supervisor can score the match. It is never
@@ -205,8 +245,13 @@ func _process(_delta: float) -> void:
 				queue_reply(reply)
 				outgoing_diagnostic_count = count
 		return
-	queue_reply({"ok": true, "error": "",
+	queue_reply(status_reply())
+
+
+func status_reply() -> Dictionary:
+	return {"ok": true, "error": "",
 		"lifecycle": "ended" if arena.match_ended else ("running" if arena.match_started else "waiting"),
 		"time": arena.simulation_time, "end_reason": arena.match_end_reason,
 		"ready": arena.controller_ready.duplicate(), "session_id": arena.sensor_session_id,
-		"recording_state": arena.recording_state, "observation_error": arena.observation_error})
+		"recording_state": arena.recording_state, "observation_error": arena.observation_error,
+		"physics_tick": arena.physics_tick}

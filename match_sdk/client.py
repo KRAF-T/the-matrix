@@ -80,6 +80,17 @@ def program_identity(program=None):
     return info
 
 
+def _supervised_port(team, variable):
+    """Port the supervisor assigned to this process for ``team`` (MATRIX_TEAM must match), else None.
+
+    Without it a program that does not take the ports on its command line would talk to whatever listens on the
+    default ports, which is another match when several run on one machine."""
+    value = os.environ.get(variable)
+    if value and os.environ.get('MATRIX_TEAM') == team and value.isdigit():
+        return int(value)
+    return None
+
+
 class MatchRobot:
     """One controller connection; use one instance per robot and process.
 
@@ -96,13 +107,13 @@ class MatchRobot:
             raise ValueError('team must be yellow or blue')
         info = program_identity(program)
         self.team = team
-        self.connection = SimulationConnection(host=host, port=command_port or (8766 if team == 'yellow' else 8767), timeout=timeout, token=token)
+        self.connection = SimulationConnection(host=host, port=command_port or _supervised_port(team, 'MATRIX_COMMAND_PORT') or (8766 if team == 'yellow' else 8767), timeout=timeout, token=token)
         self.source = None
         try:
             # Current camera receiver is loopback-only, independently of host.
             if host != '127.0.0.1':
                 raise ValueError('camera transport currently supports loopback only')
-            self.source = SimulationSensorSource(self.connection, camera_port=camera_port or (8765 if team == 'yellow' else 8768))
+            self.source = SimulationSensorSource(self.connection, camera_port=camera_port or _supervised_port(team, 'MATRIX_CAMERA_PORT') or (8765 if team == 'yellow' else 8768))
         except Exception:
             self.connection.close()
             raise

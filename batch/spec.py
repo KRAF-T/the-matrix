@@ -1,0 +1,246 @@
+"""Campaign description: expansion into tasks and construction of one isolated match configuration.
+
+A campaign file (JSON) lists what to run; nothing in it changes a match strategy. Strategies are launched exactly as
+the supervisor launches them today (argument arrays), with a few placeholders for per-match paths.
+
+    {
+      "name": "scale-validation",
+      "godot": "godot",
+      "sensor_config": "examples/configs/stack-fast-mirror-nominal.json",     # default for every scenario
+      "strategies": {"stack": {"yellow": [".venv/bin/python", "-m", "autonomy.program", "--config", "...", "--log",
+                                          "{log_dir}/yellow.jsonl"], "blue": [...]}},
+      "scenarios": {"nominal": {}, "stress": {"simulation": {"dynamics_profile": "stress"}}},
+      "profiles": {"reference": {"clock": "realtime", "headless": false}, "fast": {"clock": "virtual", ...}},
+      "seeds": [1, 2, 3], "repeats": 10,
+      "matrix": [...]                      # optional: explicit rows instead of the full product
+      "limits": {"match_timeout_wall_s": 400, "max_rss_mb": 8000}
+    }
+
+Placeholders in strategy commands and in profile ``supervisor`` / ``godot_args`` values: ``{run_dir}``, ``{log_dir}``,
+``{seed}``, ``{team}`` (strategy commands only), ``{python}``.
+"""
+from __future__ import annotations
+
+import copy
+import itertools
+import json
+import os
+import socket
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PORT_STRIDE = 32          # ports reserved per worker slot: command(2), camera(2+3), supervisor, PAMI and station ports
+
+PROFILE_KEYS = {'clock', 'headless', 'render_main', 'cameras', 'display', 'engine_args', 'godot_args', 'godot_env', 'env',
+                'sensor_overlay', 'virtual_clock', 'supervisor', 'fidelity', 'description', 'evaluation', 'trace_every', 'perf_log', 'controller_threads', 'hashseed'}
+LIMIT_KEYS = {'match_timeout_wall_s', 'startup_timeout_wall_s', 'task_timeout_wall_s', 'max_rss_mb', 'cpus_per_match',
+              'nice', 'sample_interval_s'}
+
+
+def deep_merge(base, overlay):
+    out = copy.deepcopy(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+@dataclass(frozen=True)
+class Task:
+    scenario: str
+    strategy: str
+    profile: str
+    seed: int
+    repeat: int
+
+    @property
+    def id(self):
+        return f'{self.scenario}__{self.strategy}__{self.profile}__s{self.seed}__r{self.repeat}'
+
+
+def validate(campaign):
+    for key in ('strategies', 'scenarios', 'profiles'):
+        if not isinstance(campaign.get(key), dict) or not campaign[key]:
+            raise ValueError(f'campaign needs a non-empty "{key}" object')
+    for name, strategy in campaign['strategies'].items():
+        for team in ('yellow', 'blue'):
+            command = strategy.get(team)
+            if team == 'blue' and strategy.get('mode', 'dual') != 'dual':
+                continue
+            if not isinstance(command, list) or not command or any(not isinstance(c, str) for c in command):
+                raise ValueError(f'strategy {name}: "{team}" must be an argument array')
+    for name, profile in campaign['profiles'].items():
+        unknown = set(profile) - PROFILE_KEYS
+        if unknown:
+            raise ValueError(f'profile {name}: unknown keys {sorted(unknown)}')
+        if profile.get('clock', 'realtime') not in ('realtime', 'virtual'):
+            raise ValueError(f'profile {name}: clock must be realtime or virtual')
+    unknown = set(campaign.get('limits', {})) - LIMIT_KEYS
+    if unknown:
+        raise ValueError(f'unknown limits {sorted(unknown)}')
+    for name, strategy in campaign['strategies'].items():
+        for profile_name, profile in campaign['profiles'].items():
+            if profile.get('clock') == 'virtual' and any(
+                    not (os.path.basename(c[0]).startswith('python') or c[0].endswith('/python') or c[0].endswith('python3'))
+                    for c in (strategy.get('yellow'), strategy.get('blue')) if c):
+                raise ValueError(f'profile {profile_name} uses the virtual clock, which only supports Python programs '
+                                 f'(strategy {name} launches a different executable)')
+
+
+def expand(campaign):
+    validate(campaign)
+    seeds = campaign.get('seeds', [0])
+    repeats = int(campaign.get('repeats', 1))
+    rows = campaign.get('matrix')
+    if rows is None:
+        rows = [{'scenario': s, 'strategy': t, 'profile': p}
+                for s, t, p in itertools.product(campaign['scenarios'], campaign['strategies'], campaign['profiles'])]
+    tasks = []
+    for row in rows:
+        for key, section in (('scenario', 'scenarios'), ('strategy', 'strategies'), ('profile', 'profiles')):
+            if row[key] not in campaign[section]:
+                raise ValueError(f'matrix row refers to unknown {key} {row[key]!r}')
+        for seed in row.get('seeds', seeds):
+            for repeat in range(int(row.get('repeats', repeats))):
+                tasks.append(Task(row['scenario'], row['strategy'], row['profile'], int(seed), repeat))
+    ids = [t.id for t in tasks]
+    if len(ids) != len(set(ids)):
+        raise ValueError('the matrix produces duplicate tasks')
+    return tasks
+
+
+def port_is_free(port):
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(('127.0.0.1', port))
+        except OSError:
+            return False
+    return True
+
+
+def ports_for_slot(base, slot, used_blocks=()):
+    """First free block for this slot. Blocks are disjoint per slot; a busy port moves the slot to the next block."""
+    block = slot
+    while True:
+        first = base + block * PORT_STRIDE
+        if first + PORT_STRIDE > 65000:
+            raise RuntimeError('no free port block')
+        ports = {'command': first, 'camera': first + 8, 'supervisor': first + 16, 'pami_base': first + 20,
+                 'station_command': first + 24, 'station_camera': first + 25}
+        wanted = [first, first + 1, first + 8, first + 11, first + 16, first + 20, first + 21, first + 24, first + 25]
+        if block not in used_blocks and all(port_is_free(p) for p in wanted):
+            return block, ports
+        block += 1
+
+
+def _fill(value, fields):
+    if isinstance(value, str):
+        return value.format(**fields)
+    if isinstance(value, list):
+        return [_fill(v, fields) for v in value]
+    if isinstance(value, dict):
+        return {k: _fill(v, fields) for k, v in value.items()}
+    return value
+
+
+THREAD_VARIABLES = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS',
+                    'NUMEXPR_NUM_THREADS', 'OPENCV_FOR_THREADS_NUM')
+
+
+def controller_env(profile, clock, fields, task):
+    """Environment of every program of a match (robots, PAMIs, station): never of the simulator.
+
+    With the virtual clock the interpreter's string hashing is pinned (PYTHONHASHSEED=0): a set of strings otherwise
+    iterates in a different order in each process, which is a decision-order difference the clock cannot remove.
+    ``controller_threads`` caps BLAS/OpenMP/OpenCV worker threads: it removes thread-count dependent floating-point
+    summation order and the CPU oversubscription of many programs on one host."""
+    env = {'MATRIX_RUN_ID': task.id}
+    if clock == 'virtual':
+        env['PYTHONHASHSEED'] = '0'
+    if 'hashseed' in profile:
+        env['PYTHONHASHSEED'] = str(profile['hashseed'])
+    if profile.get('controller_threads'):
+        env.update({name: str(int(profile['controller_threads'])) for name in THREAD_VARIABLES})
+    env.update(_fill(profile.get('env', {}), fields))
+    return env
+
+
+def build(task, campaign, run_dir: Path, ports):
+    """Write the sensor configuration of this match and return its supervisor configuration (a dict)."""
+    profile = campaign['profiles'][task.profile]
+    strategy = campaign['strategies'][task.strategy]
+    scenario = campaign['scenarios'][task.scenario]
+    limits = campaign.get('limits', {})
+    log_dir = run_dir / 'logs'
+    log_dir.mkdir(parents=True, exist_ok=True)
+    fields = {'run_dir': str(run_dir), 'log_dir': str(log_dir), 'seed': task.seed, 'python': sys.executable}
+
+    sensor_path = scenario.get('sensor_config', strategy.get('sensor_config', campaign.get('sensor_config')))
+    if sensor_path is None:
+        raise ValueError('no sensor_config for ' + task.id)
+    sensor_path = sensor_path.removeprefix('res://')
+    sensors = json.loads((ROOT / sensor_path).read_text(encoding='utf-8'))
+    sim = sensors['simulation']
+    sim['random_seed'] = task.seed
+    if isinstance(sim.get('pami'), dict):
+        sim['pami']['random_seed'] = task.seed
+        sim['pami'].update(base_port=ports['pami_base'], station_command_port=ports['station_command'],
+                           station_camera_port=ports['station_camera'])
+    sensors = deep_merge(sensors, {k: v for k, v in scenario.items() if k != 'sensor_config'})
+    cameras = profile.get('cameras')
+    if cameras == 'off':
+        sensors = deep_merge(sensors, {'simulation': {
+            'cameras': {k: {'enabled': False} for k in ('central', 'lateral', 'robot', 'central_blue')},
+            'blue_cameras': {k: {'enabled': False} for k in ('central', 'lateral', 'robot')},
+            'central_camera_owner': 'none'}})
+    elif cameras not in (None, 'on'):
+        raise ValueError('profile cameras must be "on" or "off"')
+    sensors = deep_merge(sensors, profile.get('sensor_overlay', {}))
+    sensors['simulation']['random_seed'] = task.seed
+    sensor_file = run_dir / 'sensors.json'
+    sensor_file.write_text(json.dumps(sensors, indent=1), encoding='utf-8')
+
+    clock = profile.get('clock', 'realtime')
+    headless = bool(profile.get('headless', False))
+    godot_args = ['--physics-trace={}:every={}'.format(run_dir / 'physics_trace.jsonl', int(profile.get('trace_every', 6)))]
+    if profile.get('perf_log'):
+        godot_args.append('--perf-log=' + str(run_dir / 'perf.jsonl'))
+    if profile.get('render_main') is False:
+        godot_args.append('--render-main=0')
+    if profile.get('evaluation', strategy.get('mode', 'dual') == 'dual'):
+        godot_args.append('--evaluation')
+    godot_args += _fill(profile.get('godot_args', []), fields)
+    config = {
+        'mode': strategy.get('mode', 'dual'),
+        'yellow': _fill(strategy['yellow'], {**fields, 'team': 'yellow'}),
+        'sensor_config': str(sensor_file),
+        'command_port': ports['command'], 'camera_port': ports['camera'], 'supervisor_port': ports['supervisor'],
+        'headless': headless,
+        'final_score': True,
+        'startup_timeout_wall_s': limits.get('startup_timeout_wall_s', 90),
+        'match_timeout_wall_s': limits.get('match_timeout_wall_s', 400),
+        'godot': campaign.get('godot', 'godot'),
+        'godot_args': godot_args,
+        'env': controller_env(profile, clock, fields, task),
+    }
+    if strategy.get('mode', 'dual') == 'dual':
+        config['blue'] = _fill(strategy['blue'], {**fields, 'team': 'blue'})
+    if 'pamis' in strategy:
+        config['pamis'] = _fill(strategy['pamis'], fields)
+    if 'station' in strategy:
+        config['station'] = _fill(strategy['station'], fields)
+    if not headless:
+        config['engine_args'] = profile.get('engine_args', ['--disable-vsync'])
+    elif profile.get('engine_args'):
+        config['engine_args'] = profile['engine_args']
+    if profile.get('godot_env'):
+        config['godot_env'] = _fill(profile['godot_env'], fields)
+    if clock == 'virtual':
+        config['virtual_clock'] = {'trace': str(run_dir / 'clock_trace.jsonl'), **profile.get('virtual_clock', {})}
+    config.update(_fill(profile.get('supervisor', {}), fields))
+    return config

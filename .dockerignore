@@ -1,0 +1,11 @@
+.git
+.venv
+.godot
+runs
+captures
+__pycache__
+**/__pycache__
+.DS_Store
+sdk/rust/target
+docs/robot-design-exploration-001
+hardware_lab
