@@ -1,0 +1,10 @@
+{
+  "extends": "mc_coord_stack.json",
+  "description": "Ablation: the whole coordination (time, PAMI corridors, dynamic objectives) without the control changes (no slip recovery, reference LiDAR stopping zone).",
+  "coordination": {
+    "slip_recovery": false
+  },
+  "lidar": {
+    "swept_zone": false
+  }
+}

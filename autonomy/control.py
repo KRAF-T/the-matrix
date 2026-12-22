@@ -61,6 +61,17 @@ class MotionLimits:
     stale_pose_s: float = 0.25           # pose age beyond which the speed is reduced
     jump_m: float = 0.02                 # estimate change not explained by the commands: counted as a jump
     wheel_lever_m: float = 0.2135        # half track + half wheelbase (Mecanum saturation)
+    # Low-traction recovery (off by default: 1.0 / 0.0).  Commands near the minimum speed may not break the wheels away on
+    # a slippery surface: when the error has not shrunk for ``stall_s`` the minimum speed/turn is raised by 1.5x (up to
+    # ``breakaway_boost_max``) until the robot moves again, then relaxed.  A goal that stays within ``relax_factor`` x
+    # the tolerance for ``relax_after_s`` without reaching the tolerance itself is accepted (the residual is beyond what
+    # the drivetrain can resolve there, and below what the grasp needs).
+    breakaway_boost_max: float = 1.0
+    stall_s: float = 0.8
+    stall_progress_m: float = 0.0006
+    stall_progress_rad: float = 0.003
+    relax_after_s: float = 0.0
+    relax_factor: float = 4.0
 
 
 @dataclass
@@ -107,6 +118,12 @@ class PoseController:
         self._last_t: float | None = None
         self._history: collections.deque = collections.deque(maxlen=64)   # (t, BodyCommand) sent
         self._last_pose: Pose2D | None = None
+        self.boost_v = 1.0                     # breakaway factors on the minimum speed / turn (low-traction recovery),
+        self.boost_w = 1.0                     # one per axis: a robot creeping in x must not hide a yaw that does not move
+        self.stall_events = 0
+        self.relaxed_goals = 0
+        self._stall_ref: tuple | None = None   # (t, dist, |yaw error|) at the start of the current progress window
+        self._relaxed_since: float | None = None
 
     def set_goal(self, goal: Pose2D, rotate_first=False, limits: MotionLimits | None = None):
         self.goal = goal
@@ -115,6 +132,8 @@ class PoseController:
             self.limits = limits
         self.reached_since = None
         self.holding = False
+        self.boost_v = self.boost_w = 1.0
+        self._stall_ref = self._relaxed_since = None
 
     def errors(self, pose: Pose2D):
         g = self.goal
@@ -178,6 +197,19 @@ class PoseController:
         ex_m, ey_m, eyaw_m = self.errors(pose)
         dist_m = math.hypot(ex_m, ey_m)
         within = dist_m <= lim.pos_tolerance and abs(eyaw_m) <= lim.yaw_tolerance
+        if not within and lim.relax_after_s > 0.0:
+            # stalled just outside the tolerance: accept it after relax_after_s (see MotionLimits)
+            if dist_m <= lim.relax_factor * lim.pos_tolerance and abs(eyaw_m) <= lim.relax_factor * lim.yaw_tolerance:
+                if self._relaxed_since is None:
+                    self._relaxed_since = t
+                elif t - self._relaxed_since >= lim.relax_after_s:
+                    within = True
+                    if not self.holding:
+                        self.relaxed_goals += 1
+            else:
+                self._relaxed_since = None
+        elif within:
+            self._relaxed_since = None
         if self.holding:
             # Leave the hold at once beyond the wide band; within it, only if the error stays out of tolerance
             # for hold_exit_s (a persistent offset, e.g. after a localisation fix, not estimate noise).
@@ -206,11 +238,13 @@ class PoseController:
         k_pos = min(lim.k_pos, lim.gain_period_product / T)
         k_yaw = min(lim.k_yaw, lim.gain_period_product / T)
 
+        self._track_stall(t, dist_m, abs(eyaw_m))
+        min_speed, min_turn = lim.min_speed * self.boost_v, lim.min_turn * self.boost_w
         # Heading.
         w = k_yaw * eyaw
         w = math.copysign(min(abs(w), lim.max_turn, braking_speed(abs(eyaw), lim.turn_accel, tau)), w)
         if abs(eyaw) > 0.5 * lim.yaw_tolerance:
-            w = math.copysign(max(abs(w), min(lim.min_turn, 0.5 * abs(eyaw) / T)), eyaw)
+            w = math.copysign(max(abs(w), min(min_turn, 0.5 * abs(eyaw) / T)), eyaw)
         else:
             w = 0.0
         # Translation.
@@ -219,7 +253,7 @@ class PoseController:
         else:
             speed = min(lim.max_speed, k_pos * dist, braking_speed(dist, lim.accel, tau))
             if dist > 0.5 * lim.pos_tolerance:
-                speed = max(speed, min(lim.min_speed, 0.5 * dist / T))
+                speed = max(speed, min(min_speed, 0.5 * dist / T))
             else:
                 speed = 0.0
             vx, vy = (speed * ex / dist, speed * ey / dist) if dist > 1e-9 else (0.0, 0.0)
@@ -231,6 +265,34 @@ class PoseController:
         self._limit_acceleration(cmd, t, T)
         self._limit_wheels(cmd)
         return self._emit(cmd, t, False, T, dist, eyaw, pose_age)
+
+    def _track_stall(self, t, dist, ayaw):
+        lim = self.limits
+        if lim.breakaway_boost_max <= 1.0:
+            return
+        ref = self._stall_ref
+        if ref is None:
+            self._stall_ref = (t, dist, ayaw)
+            return
+        if t - ref[0] < lim.stall_s:
+            return
+        pos_out, yaw_out = dist > lim.pos_tolerance, ayaw > lim.yaw_tolerance
+        pos_ok = ref[1] - dist >= lim.stall_progress_m
+        yaw_ok = ref[2] - ayaw >= lim.stall_progress_rad
+        for axis, out, progressed in (("v", pos_out, pos_ok), ("w", yaw_out, yaw_ok)):
+            boost = self.boost_v if axis == "v" else self.boost_w
+            if not out:
+                boost = 1.0
+            elif progressed:
+                boost = max(1.0, boost / 1.25)
+            else:
+                boost = min(lim.breakaway_boost_max, boost * 1.5)
+                self.stall_events += 1
+            if axis == "v":
+                self.boost_v = boost
+            else:
+                self.boost_w = boost
+        self._stall_ref = (t, dist, ayaw)
 
     def _limit_acceleration(self, cmd: BodyCommand, t: float, period: float):
         # Relative to the previous command (zero after a reset): the first command of a goal is limited too.
@@ -265,3 +327,4 @@ class PoseController:
         self._history.clear()
         self._last_pose = None
         self.holding = False
+        self._stall_ref = None

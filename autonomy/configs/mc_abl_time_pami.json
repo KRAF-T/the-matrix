@@ -1,0 +1,11 @@
+{
+  "extends": "mc_coord_stack.json",
+  "description": "Ablation: time management + PAMI coordination (corridor values, intent link); static cycle order.",
+  "coordination": {
+    "dynamic_objectives": false,
+    "slip_recovery": false
+  },
+  "lidar": {
+    "swept_zone": false
+  }
+}

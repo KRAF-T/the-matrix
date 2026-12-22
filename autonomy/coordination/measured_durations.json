@@ -1,0 +1,31 @@
+{
+ "cycle": {
+  "stack": {
+   "fixed_s": 18.88,
+   "per_m_s": 1.06,
+   "samples": 148
+  },
+  "stone_first": {
+   "fixed_s": 20.0,
+   "per_m_s": 9.0,
+   "samples": 0
+  },
+  "stone_follow": {
+   "fixed_s": 21.0,
+   "per_m_s": 0.0,
+   "samples": 0
+  }
+ },
+ "exit_s": {
+  "stack": 2.86,
+  "stone_first": 3.5,
+  "stone_follow": 4.0
+ },
+ "return": {
+  "fixed_s": 3.41,
+  "per_m_s": 0.0,
+  "samples": 30
+ },
+ "departure_s": 0.98,
+ "source": "stack cycle: fitted on the coordinated runs own measurements (coord_stack idle / net_interrupted / beacon_loss / manip_fail, seeds 11-20, 148 cycles, same distance and start-to-start definition as the online model); exit and return: 30 ref_stack runs (seeds 11-20)"
+}

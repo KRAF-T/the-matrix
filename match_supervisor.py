@@ -169,6 +169,16 @@ def run(config):
             raise ValueError('beacons require headless=false: a headless simulator renders no camera image')
         sensor_config = str(beacons.sensor_config)
     pami_programs = _pami_programs(config, sensor_config)
+    intent_env = {}
+    intent_team = 'yellow'
+    if pami_programs and sensor_config:
+        with open(ROOT / sensor_config if not os.path.isabs(sensor_config) else sensor_config, encoding='utf-8') as f:
+            intent_team = json.load(f)['simulation'].get('pami', {}).get('team', 'yellow')
+    if config.get('intent'):
+        # robot -> station intent link (MATCH-COORDINATION-001): one key, one UDP port, for the PAMI team only
+        intent_key = secrets.token_hex(32)
+        intent_port = _port(config.get('intent_port', 8795), 'intent_port', 65535)
+        intent_env = {'MATRIX_INTENT_PORT': str(intent_port), 'MATRIX_INTENT_KEY': intent_key}
     nonce = secrets.token_hex(16)
     use_auth = config.get('controller_auth', True)
     if not isinstance(use_auth, bool):
@@ -327,6 +337,12 @@ def run(config):
                        MATRIX_CAMERA_PORT=str(camera_port + (3 if team == 'blue' else 0)))
             if beacons is not None:
                 env.update(beacons.robot_env(team))
+            env.pop('MATRIX_PAMI_TEAM', None)
+            if pami_programs:
+                # which team actually fields PAMIs (the robot's strategy values PAMI points only then)
+                env['MATRIX_PAMI_TEAM'] = '1' if team == intent_team else '0'
+            if intent_env and team == intent_team:
+                env.update(intent_env)
             controllers[team] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
             processes.append(controllers[team])
         for name, command, extra_env in pami_programs:
@@ -336,6 +352,9 @@ def run(config):
             env.update(extra_env)
             if beacons is not None and name == 'station':
                 env.update(beacons.station_env(beacons.pami_team))
+            if intent_env and name == 'station':
+                env.update(MATRIX_STATION_INTENT_PORT=intent_env['MATRIX_INTENT_PORT'],
+                           MATRIX_STATION_INTENT_KEY=intent_env['MATRIX_INTENT_KEY'])
             controllers[name] = subprocess.Popen(command, cwd=ROOT, env=env, start_new_session=True)
             processes.append(controllers[name])
         started_at = None

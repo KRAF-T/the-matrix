@@ -48,6 +48,10 @@ class LidarConfig:
     # Robot-frame box occupied by the robot itself, its gripper and a carried stone
     # (x_min, x_max, y_min, y_max).  Returns inside it cannot be another robot.
     self_box: tuple = (-0.17, 0.42, -0.20, 0.20)
+    # Stopping zone shape.  False: the reference test (axis-aligned box of the swept footprint, obstacle radius added as a square).
+    # True: the footprint swept along the motion with the obstacle radius as a disc (rounded corners), and a look-ahead computed
+    # from the speed the bridge can deliver rather than the raw command.  Both keep every obstacle ahead blocking.
+    swept_zone: bool = False
 
 
 @dataclass
@@ -199,22 +203,57 @@ class LidarPerception:
             y0, y1 = min(y0, y0 + uy * look), max(y1, y1 + uy * look)
         return x0, x1, y0, y1
 
-    def blocking(self, pose, vx, vy, wz=0.0, confirmed_only=True):
+    def swept_gap(self, lx, ly, vx, vy, max_speed=None):
+        """Distance from a point (robot frame) to the area the footprint (plus margin) sweeps along the motion over the
+        stopping look-ahead: the convex hull of the footprint and the footprint moved by ``look`` along the velocity.
+
+        ``max_speed`` caps the speed used for the look-ahead: the bridge saturates a command beyond it, so the robot
+        cannot be going faster than that and the stopping distance must not be computed from the unsaturated command.
+        """
+        cfg = self.cfg
+        speed = math.hypot(vx, vy)
+        if max_speed is not None:
+            speed = min(speed, max_speed)
+        look = max(cfg.min_lookahead_m, speed * cfg.reaction_s + speed * speed / (2 * cfg.decel_m_s2)) + cfg.margin_m
+        x0, x1 = -cfg.rear_m - cfg.margin_m, cfg.front_m + cfg.margin_m
+        y0, y1 = -cfg.half_width_m - cfg.margin_m, cfg.half_width_m + cfg.margin_m
+        ux, uy = (vx / math.hypot(vx, vy), vy / math.hypot(vx, vy)) if speed > 1e-3 else (0.0, 0.0)
+
+        def gap(t):                           # distance from the point, moved back by t along u, to the footprint
+            px, py = lx - ux * t, ly - uy * t
+            return math.hypot(max(x0 - px, 0.0, px - x1), max(y0 - py, 0.0, py - y1))
+
+        lo, hi = 0.0, look if speed > 1e-3 else 0.0
+        for _ in range(40):                   # the gap is convex in t: ternary search
+            a, b = lo + (hi - lo) / 3, hi - (hi - lo) / 3
+            if gap(a) < gap(b):
+                hi = b
+            else:
+                lo = a
+        return gap((lo + hi) / 2)
+
+    def blocking(self, pose, vx, vy, wz=0.0, confirmed_only=True, max_speed=None):
         """Confirmed obstacles intersecting the stopping zone (robot frame test).
 
-        Rotation sweeps a disc of the footprint's circumscribed radius.  A translation
-        that moves away from an obstacle (negative closing speed) is never blocked
-        by it, so the robot can always back out of a stop.
+        With ``swept_zone`` the zone is the footprint swept along the motion over the stopping distance, and an obstacle
+        blocks when it comes within its own radius of it (rounded corners: a track diagonally ahead, beyond the corner of the
+        swept area, does not block, which the axis-aligned box of the reference test did).  Rotation sweeps a disc of the footprint's circumscribed radius.  A
+        translation that moves away from an obstacle (negative closing speed) is never blocked by it, so the robot can
+        always back out of a stop.
         """
-        x0, x1, y0, y1 = self.stopping_zone(pose, vx, vy)
         sweep = math.hypot(self.cfg.front_m, self.cfg.half_width_m) + self.cfg.margin_m if abs(wz) > 0.05 else 0.0
         hits = []
+        if not self.cfg.swept_zone:
+            x0, x1, y0, y1 = self.stopping_zone(pose, vx, vy)
         for tr in (self.confirmed() if confirmed_only else self.tracks):
             lx, ly = pose.to_local(tr.x, tr.y)
             r = tr.radius + self.cfg.obstacle_inflation_m
-            inside_rect = x0 - r <= lx <= x1 + r and y0 - r <= ly <= y1 + r
+            if self.cfg.swept_zone:
+                inside = self.swept_gap(lx, ly, vx, vy, max_speed) < r
+            else:
+                inside = x0 - r <= lx <= x1 + r and y0 - r <= ly <= y1 + r
             closing = lx * vx + ly * vy > 0.0
-            if (inside_rect and closing) or math.hypot(lx, ly) < sweep + r:
+            if (inside and closing) or math.hypot(lx, ly) < sweep + r:
                 hits.append((tr, lx, ly))
         return hits
 

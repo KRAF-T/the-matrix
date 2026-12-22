@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT))
 PACKAGE = ROOT / "autonomy"
 EVALUATION_ONLY = {"evaluation.py", "run.py", "matrix.py", "visualize.py", "scoring.py", "timeline.py"}
 RUNTIME = sorted(p for p in PACKAGE.glob("*.py") if p.name not in EVALUATION_ONLY)
+# the match-coordination layer runs inside the robot: same rules (calibrate.py only reads logs, offline)
+RUNTIME += sorted(p for p in (PACKAGE / "coordination").glob("*.py") if p.name != "calibrate.py")
 FORBIDDEN_STRINGS = {"evaluation", "camera_truth", "world_truth", "ground_truth", "recording_mode", "recording_barrier"}
 FORBIDDEN_NAMES = {"world_truth", "GroundTruthProbe", "SimulationConnection", "evaluation_state"}
 

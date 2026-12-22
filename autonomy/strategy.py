@@ -81,6 +81,7 @@ class Context:
     camera_obstructed: bool = False      # onboard camera view blocked (low-texture centre)
     hardware_samples: list = field(default_factory=list)
     hardware_descriptors: list = field(default_factory=list)
+    opponents: list = field(default_factory=list)      # (x, y) of opponent robots seen by the beacons, team frame
 
 
 class MatchStrategy:
@@ -175,7 +176,9 @@ class MatchStrategy:
             return self._hold(ctx, "localization", f"sigma_xy={ctx.estimate.sigma_xy:.3f} sigma_yaw={ctx.estimate.sigma_yaw:.3f}",
                               cfg.localization_wait_s, "SAFE_STOP")
         if not proposed.is_zero:
-            hits = ctx.lidar.blocking(ctx.estimate.pose, proposed.vx, proposed.vy, proposed.wz)
+            from . import control
+            hits = ctx.lidar.blocking(ctx.estimate.pose, proposed.vx, proposed.vy, proposed.wz,
+                                      max_speed=control.MAX_LINEAR_M_S)
             if hits:
                 tr, lx, ly = hits[0]
                 return self._hold(ctx, "obstacle", f"track {tr.track_id} at robot ({lx:.2f},{ly:.2f})",
