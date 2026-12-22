@@ -102,6 +102,22 @@ UDP_SENDER = textwrap.dedent('''
 ''')
 
 
+# The shape of ``beacons.receiver``: something periodic in a loop that otherwise waits on a UDP socket with a timeout.
+UDP_TIMEOUT_PROGRAM = textwrap.dedent('''
+    import json, socket, time
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(('127.0.0.1', 0))
+    s.settimeout(0.1)
+    t0, log = time.monotonic(), []
+    for _ in range(4):
+        try:
+            s.recvfrom(100)
+        except socket.timeout:
+            log.append(round(time.monotonic() - t0, 3))
+    print(json.dumps(log), flush=True)
+''')
+
+
 class FrameServer:
     """Stands in for the simulator: writes one EVT5 packet per grant, only after ``delay`` wall seconds."""
 
@@ -193,6 +209,26 @@ class VirtualClockTests(unittest.TestCase):
         self.assertEqual(counts[:3], [0, 0, 0])
         self.assertEqual(counts[-1], 8)
         self.assertEqual(counts[3:11], list(range(counts[3], counts[3] + 8)))
+
+    def test_a_datagram_timeout_expires_in_virtual_time_however_slow_the_simulator(self):
+        for delay in (0.0, 0.03):
+            server = ClockServer()
+            child = run_program(server, 'p', UDP_TIMEOUT_PROGRAM)
+
+            def request(action, **kw):
+                time.sleep(delay)
+                return {'lifecycle': 'running'}
+            driver = ClockDriver(server, request, 100, step_timeout_wall_s=5)
+            server.wait_for(['p'], 15)
+            driver.initial_barrier()
+            for _ in range(2000):
+                if child.poll() is not None:
+                    break
+                driver.step()
+            out = child.communicate(timeout=20)[0]
+            server.close()
+            self.assertEqual(json.loads(out), [0.1, 0.2, 0.3, 0.4], f'simulator delay {delay} s per step')
+            self.assertEqual(driver.forced, 0)
 
     def test_timeline_follows_virtual_time_not_wall_time(self):
         child = run_program(self.server, 'only')

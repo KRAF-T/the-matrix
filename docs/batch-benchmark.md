@@ -214,8 +214,7 @@ Comparaison tick par tick (`python -m batch.divergence`, 19 canaux, ≈ 116 000 
 | `idle`, `mirror`, `blocker`, `net_interrupted`, `slip`, `manip_fail`, `beacon_loss` | 21 | **21 identiques** |
 | `net_saturated` | 3 | **3 divergents** (première commande différente du robot jaune aux ticks 711–762 ; un score change, 52-10 contre 44-10) |
 
-`net_saturated` (liens à 16 kbit/s, protocole compact, débit de publication adaptatif) **n'est pas reproductible**, même à
-nombre de workers égal : deux répétitions de la graine 101 à 1 worker divergent aussi (tick 714).
-Sur les graines 101 et 103, les rapports de réception qui pilotent le débit adaptatif des balises jaunes arrivent à des
-instants virtuels différents dès ≈ 1,1 s de match, bien avant l'écart sur la commande. La cause de ce décalage n'est
-pas identifiée. Ces scores ne se comparent pas à ceux du rapport de coordination, mesurés en temps réel.
+La divergence de `net_saturated` venait du délai des sockets UDP, compté en temps mural : les rapports de réception qui
+pilotent le débit adaptatif des balises partaient à des instants dépendant de la machine. Une fois ce délai compté en
+temps virtuel, les 3 paires de `net_saturated` (graines 101–103, 1 et 4 workers) sont identiques tick par tick, ainsi
+que `idle` et `mirror` sur la graine 101. Les scores du tableau ci-dessus datent d'avant ce correctif. Ces scores ne se comparent pas à ceux du rapport de coordination, mesurés en temps réel.
