@@ -68,6 +68,12 @@ func _process(_delta: float) -> void:
 	poll()
 
 
+## Both programs are ready and the table has settled: a program answered during the settle ticks would send its
+## first commands at a tick that depends on how fast it started.
+func start_is_due() -> bool:
+	return arena.match_started and arena.physics_tick >= arena.vclock_settle_ticks
+
+
 ## Zero this robot's motion and forget queued commands (disconnect, oversized input).
 func clear_motion() -> void:
 	motion_queue.clear()
@@ -177,9 +183,9 @@ func poll() -> void:
 		return
 	if not held_start.is_empty():
 		var expired := Time.get_ticks_msec() - held_start_since_ms >= START_HOLD_MS
-		if not (arena.match_started or arena.match_ended or expired):
+		if not (start_is_due() or arena.match_ended or expired):
 			return
-		if expired and not arena.match_started:
+		if expired and not start_is_due():
 			arena.vclock_start_hold_expired = true
 		var release := {"action": "status", "sensor_only": held_start.get("sensor_only", false)}
 		held_start = {}
@@ -368,7 +374,7 @@ func handle_line(line: String) -> void:
 			elif recorded_action == "gripper":
 				recorded["command"] = str(parsed.command)
 			arena.observe("blue" if second_robot else "yellow", "command", recorded)
-	if error.is_empty() and arena.vclock_enabled and arena.dual_robot and not arena.match_started \
+	if error.is_empty() and arena.vclock_enabled and arena.dual_robot and not start_is_due() \
 			and parsed is Dictionary and parsed.get("action", "") == "start":
 		held_start = parsed
 		held_start_since_ms = Time.get_ticks_msec()

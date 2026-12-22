@@ -12,11 +12,11 @@ identité bit à bit entre plateformes.
 | Besoin | Livré | Statut |
 |---|---|---|
 | Lancer N matchs en parallèle, isolés | `python -m batch.campaign run` (`batch/`) | mesuré sur macOS (M3 Pro) |
-| Horloge virtuelle (pas physique fixe) | `--virtual-clock` Godot + shim Python (`batch/vclock*.py`) | trace physique identique **sans caméra** (même machine) ; **pas reproductible avec caméras** (4.4) |
+| Horloge virtuelle (pas physique fixe) | `--virtual-clock` Godot + shim Python (`batch/vclock*.py`) | identique à elle-même sur les configurations de la section 4.5, pas au-delà |
 | Balises distribuées, PAMI et station dans le lanceur | section `beacons` des campagnes | mesuré sur macOS, ports et répertoires par match |
 | Mode headless sans rendu caméra | profil `headless: true` (`--headless`) | mesuré |
 | Mode headless **avec** rendu caméra réel | profil `headless: false`, `render_main: false`, `display: xvfb` | mesuré sur macOS (Metal) et dans le conteneur Linux (llvmpipe) |
-| Image Docker Linux | `docker/Dockerfile`, `docker/entrypoint.sh` | construite et exécutée en arm64 (VM Docker Desktop) ; amd64 et serveur physique **non testés** |
+| Image Docker Linux | `docker/Dockerfile`, `docker/entrypoint.sh` | exécutée en arm64 (VM Docker Desktop) et en amd64 **émulé** ; serveur physique **non testé** |
 | Rapports comparatifs | `python -m batch.analyze report/compare/csv` | mesuré |
 
 ## 2. Audit et sources de non-déterminisme
@@ -40,6 +40,7 @@ Sources de non-déterminisme identifiées (D1–D9) et traitement :
 | D5 | Images caméra poussées en TCP à l'heure murale | une image vue à l'époque E ou E+1 | acquittement explicite (4.2) : Godot annonce le nombre de paquets écrits par port, le programme n'est au repos qu'après les avoir consommés |
 | D6 | Commandes envoyées avant l'octroi, pas encore lues par le bridge | commande appliquée à un tick ou au suivant | l'octroi n'est appliqué qu'après 3 frames de traitement |
 | D6b | Tirages aléatoires radio PAMI dans l'ordre d'arrivée des requêtes de deux processus | pertes/gigue attribuées à d'autres messages | envois radio triés (temps, émetteur) au tick suivant (horloge virtuelle seulement) |
+| D6c | Ordre d'arrivée des deux requêtes `start` | la première arrivée recevait `started: false`, dormait 50 ms et commençait 6 ticks après l'autre, selon la charge | la réponse à `start` est retenue jusqu'à ce que les deux soient prêts (`match_bridge.gd`) |
 | D7 | Randomisation des hash Python (ordre des `set`) | ordre de décision | `PYTHONHASHSEED=0` sous horloge virtuelle |
 | D8 | Threads BLAS/OpenCV | ordre de réduction flottante | `controller_threads` (profil) |
 | D9 | Flottants et rendu GPU entre plateformes | écarts numériques | **non traité, aucune promesse** |
@@ -109,29 +110,58 @@ Les threads rendus exécutables ensemble sont lancés **un à la fois** dans un 
 Un délai de sécurité de 10 s reste côté Godot ; s'il est atteint, le pas est compté dans `forced_steps` (0 dans toutes
 les campagnes mesurées). Les horodatages d'acquisition des capteurs et `clock_sync` suivent l'horloge virtuelle.
 Les lectures caméra gardent leurs timeouts, comptés en temps simulé. Avant le départ du match, les programmes sont
-libérés un par un.
+libérés **ensemble**, et le simulateur ne répond à `start` que lorsque les deux robots l'ont envoyé : les deux
+apprennent le départ au même instant virtuel. Au-delà de 8 s murales d'attente, la réponse part quand même et le pas
+est compté comme forcé.
+
+**Mode strict** (`virtual_clock.strict`) : à la première barrière forcée (processus qui ne se met pas au repos,
+datagramme perdu, image non écrite, attente de `start` dépassée), le match est arrêté sans score. Le lanceur
+l'active par défaut et classe le match `invalid`, donc hors des agrégats ; `"virtual_clock": {"strict": false}` dans
+un profil le désactive. Un lancement direct de `match_supervisor.py` ne l'est pas par défaut.
 
 ### 4.3 Limites connues
 
 1. **Python uniquement.** Les programmes Rust restent en temps réel.
 2. Un thread qui se bloque sur un verrou réel détenu par un thread endormi en temps virtuel attend le timeout du pas.
-3. Le temps de calcul des balises est nul en virtuel (seul `processing.extra_ms` est modélisé) : latence de
-   perception plus favorable qu'en réel.
+3. Le temps de calcul des balises est un **modèle**, pas une mesure : `processing.model`
+   (`fixed_ms + per_megapixel_ms × Mpx`, gigue tirée de `(seed, balise, image)`), puis `time_scale` et `extra_ms`.
+   Sans indication, l'horloge virtuelle utilise 2 + 5,5 ms/Mpx (13,4 ms en 1920×1080, calé sur la médiane de ce Mac,
+   **pas un Raspberry Pi**). Les programmes des robots et la station restent à temps de calcul nul.
 4. En ordre forcé (balises), un datagramme peut être horodaté à l'arrivée avec l'instant précédent (≤ 1 pas).
 5. Pas d'identité entre plateformes (D9). Incompatible avec `observation_path` et `dashboard`.
 
-### 4.4 Ce qui est démontré et ce qui ne l'est pas
+### 4.4 Divergences : cause trouvée et méthode
 
-* **Sans caméra** (PAMI + station + robot inerte) : trace physique identique sur 80 matchs (mesure de la première
-  livraison).
-* **Avec caméras : pas de reproductibilité complète.** À charge constante et faible, 3 répétitions miroir puis 2
-  répétitions avec balises, PAMI et station ont donné des traces et journaux de décision identiques. **Sous charge
-  différente, non** : sur les mêmes graines rejouées à 1, 2, 4 et 8 workers, le Mac donne jusqu'à 2 traces différentes
-  par graine et le conteneur llvmpipe une trace différente à chaque exécution ; deux matchs distribués lancés en
-  parallèle diffèrent aussi (scores 18-6 et 23-18). La divergence commence presque toujours à 0,75 s (premier
-  mouvement), par des écarts de l'ordre de 1e-7 m qui s'amplifient. **Cause non élucidée.**
-* Les campagnes avec caméras s'analysent donc en distribution, pas en répétition exacte.
-* L'horloge virtuelle conserve les scores quand la machine est chargée, contrairement au temps réel (benchmark).
+Les écarts observés jusque-là à 0,75 s venaient du départ (D6c), pas du rendu ni de la physique. La comparaison tick par
+tick montrait une première différence au tick 480, sur la première commande de pince d'un robot (tick 480 ou 486).
+Le robot en retard sautait deux itérations de contrôle, son biais gyro différait très légèrement, et l'écart de pose
+devenait visible à 0,75 s avant de changer le score (42-42 ou 42-29 sur la même graine à 3 workers).
+
+Pour chercher une autre divergence : `"tick_log": true` dans un profil (ou `--tick-log=<fichier>` côté Godot), puis
+
+```bash
+python -m batch.divergence runA/tick_log.jsonl.gz runB/tick_log.jsonl.gz
+```
+
+Le journal contient, par tick : commandes reçues, poses et vitesses de roues au bit près, empreinte des pierres,
+mesures livrées (encodeurs, IMU, lidar) et empreinte de chaque image JPEG. Compter environ 130 000 lignes par match.
+
+### 4.5 Configurations réellement validées
+
+« Identique » veut dire : journaux tick par tick égaux sur tous les canaux, horloge virtuelle stricte, même commit,
+même machine.
+
+@@TABLE@@
+
+**Hors de ces configurations, rien n'est démontré.** En particulier :
+
+* le **temps réel** n'est pas reproductible et ne le sera pas par ces corrections ;
+* aucune identité **entre machines, architectures ou pilotes graphiques** n'a été établie ni recherchée ;
+* les **programmes Rust** ne passent pas par l'horloge virtuelle ;
+* un échantillon de graines ne prouve pas l'absence d'une autre course, plus rare : comparer avec
+  `batch.divergence` avant de s'appuyer sur une répétition exacte ;
+* les mesures de coût et la campagne de coordination du benchmark (sections 7 à 9) datent d'**avant** ces
+  changements : leurs scores et leurs divergences ne décrivent plus le code actuel.
 
 ## 5. Lanceur de campagnes (`batch/`)
 
@@ -160,7 +190,7 @@ connaître leurs ports.
 
 Robustesse : timeouts (démarrage, match), limite RSS, affinité CPU et `nice` optionnels, arbre de processus tué à la
 fin + balayage des orphelins, SIGINT/SIGTERM → arrêt propre (code 130) et reprise. Sorties par match :
-`result.json`, `physics_trace.jsonl.gz`, `resources.jsonl`, journaux des contrôleurs, `perf.jsonl` ; au niveau campagne :
+`result.json`, `physics_trace.jsonl.gz`, `tick_log.jsonl.gz` (si demandé), `resources.jsonl`, journaux des contrôleurs, `perf.jsonl` ; au niveau campagne :
 `results.jsonl`, `campaign.json` (environnement, commit, charge machine). Vidéo/enregistrement : désactivés par défaut.
 
 Mesures par match : CPU (utilisateur+système des enfants), RSS crête, GPU (`nvidia-smi` ou `ioreg` macOS), durée
@@ -199,7 +229,7 @@ pas utiliser le temps réel (le simulateur n'y atteint que 0,18 fois le temps r�
 ## 8. Tests
 
 ```bash
-.venv/bin/python -m unittest tests.python.test_batch_spec tests.python.test_batch_vclock
+.venv/bin/python -m unittest tests.python.test_batch_spec tests.python.test_batch_vclock tests.python.test_batch_divergence
 RUN_GODOT_INTEGRATION=1 .venv/bin/python -m unittest tests.python.test_batch_integration   # lance Godot
 ```
 
@@ -211,8 +241,10 @@ timeout/kill, interruption et reprise.
 ## 9. Ce qui n'a pas été fait
 
 * GPU Linux, amd64 et serveur physique non mesurés.
-* Reproductibilité exacte avec caméras (4.4).
+* Reproductibilité exacte au-delà des configurations de 4.5.
 * Horloge virtuelle pour programmes Rust.
 * Transport d'image par mémoire partagée.
-* Aucune stratégie de match n'a été modifiée. La campagne sur le code de match final utilise la branche
-  MATCH-COORDINATION-001 (PR 21, non fusionnée) via un merge local non poussé.
+* Aucune stratégie de match n'a été modifiée.
+* La campagne sur le code de match final (`coord_stack`) n'a **pas** été rejouée depuis un commit publié : elle
+  demande la PR 21, non fusionnée dans `main`, qui entre en conflit avec `match_supervisor.py` (conflit simple :
+  garder les deux côtés, `child_env` en dernier).
