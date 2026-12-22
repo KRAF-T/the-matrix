@@ -157,7 +157,11 @@ même machine.
 | `mirror-cameras` | 202, 203 | 1, 3 et 8 workers | **identique** | code de `755a3db` |
 | `distributed` : balises 2 équipes, PAMI, station | 202 | 1 et 2 workers (3 matchs) | **identique** | `c665f2c` |
 | `distributed` | 202 | 1 et 4 workers | **identique** | code de `755a3db` |
-| `coord_stack` (PR 21), `idle` et `mirror` | 202 | 2 répétitions, 2 workers | **identique** | essai local avec la PR 21, **non publié** |
+| `distributed` : balises 2 équipes, PAMI, station | 202 | 1 et 4 workers, 4 répétitions chacun (8 matchs) | **identique** | `8f44aac` |
+| `coord_stack`, 7 scénarios sur 8 (balises, PAMI, station, lien d'intention) | 101–103 | 1 et 4 workers (21 paires) | **identique** | `8f44aac` |
+| `coord_stack`, `net_saturated` | 101–103 | 1 et 4 workers (3 paires) | **divergent** (3/3) | `8f44aac` |
+| `mirror-cameras` (trace physique à 20 Hz seulement) | 201–204 | 1, 2, 4, 8 workers (201, 202) ; 4 et 8 (203, 204) | **identique** | `8f44aac` |
+| `pami-validation` (trace physique à 20 Hz) | 11 | 1 et 4 workers, 10 répétitions | **identique** ; journaux de décision différents à 4 workers | `8f44aac` |
 
 | Conteneur Linux (Docker Desktop, sans GPU) | Ce qui a été vérifié | Reproductibilité |
 |---|---|---|
@@ -173,8 +177,19 @@ Le mode strict ne détecte **pas** cette variation du rendu : il garantit l'ordr
 * les **programmes Rust** ne passent pas par l'horloge virtuelle ;
 * un échantillon de graines ne prouve pas l'absence d'une autre course, plus rare : comparer avec
   `batch.divergence` avant de s'appuyer sur une répétition exacte ;
-* les mesures de coût et la campagne de coordination du benchmark (sections 7 à 9) datent d'**avant** ces
-  changements : leurs scores et leurs divergences ne décrivent plus le code actuel.
+* le scénario **`net_saturated`** (radio bridée à 16 kbit/s, débit adaptatif) diverge d'une exécution à l'autre,
+  y compris à 1 worker (deux répétitions de la graine 101) ;
+  les arrivées des rapports radio diffèrent dès ≈ 1,1 s de match, cause non identifiée.
+
+### Limites restantes
+
+1. **LLVMpipe** : rendu non reproductible (deux variantes d'images pour une même scène) ; ≈ 10 fois le CPU du Mac avec
+   GPU ; inutilisable en temps réel.
+2. **Programmes Rust** : ils restent en temps réel, l'horloge virtuelle ne les couvre pas.
+3. **Performances sur un serveur Linux physique** : **non mesurées**. Les chiffres Linux viennent d'une VM Docker arm64
+   sur le même Mac ; ni serveur physique, ni x86_64 natif, ni GPU NVIDIA.
+4. **`net_saturated`** non reproductible (ci-dessus).
+5. Journaux de décision des PAMI et de la station non identiques à 4 workers, à trace physique identique.
 
 ## 5. Lanceur de campagnes (`batch/`)
 
@@ -223,7 +238,7 @@ docker run --rm -v "$PWD/runs:/runs" -e RENDER_MODE=cpu -e LP_NUM_THREADS=2 euro
 ```
 
 **Statut : construit et exécuté en arm64** dans la VM Linux de Docker Desktop (Mesa 25.2.8 llvmpipe, sans GPU). Les
-sommes SHA-512 de Godot 4.7.1 sont figées dans `docker/godot.sha512`. La variante amd64, un serveur physique et le
+sommes SHA-512 de Godot 4.7.1 sont figées dans `docker/godot.sha512`. La variante amd64 native, un serveur physique et le
 chemin GPU (`RENDER_MODE=display`) n'ont **pas** été testés. Avec llvmpipe, garder `workers × LP_NUM_THREADS ≤ CPU`, ne
 pas utiliser le temps réel (le simulateur n'y atteint que 0,18 fois le temps réel) et allonger `match_timeout_wall_s`.
 
@@ -253,11 +268,9 @@ timeout/kill, interruption et reprise.
 
 ## 9. Ce qui n'a pas été fait
 
-* GPU Linux, amd64 et serveur physique non mesurés.
+* GPU Linux, amd64 natif et serveur Linux physique non mesurés.
 * Reproductibilité exacte au-delà des configurations de 4.5.
 * Horloge virtuelle pour programmes Rust.
 * Transport d'image par mémoire partagée.
 * Aucune stratégie de match n'a été modifiée.
-* La campagne sur le code de match final (`coord_stack`) n'a **pas** été rejouée depuis un commit publié : elle
-  demande la PR 21, non fusionnée dans `main`, qui entre en conflit avec `match_supervisor.py` (conflit simple :
-  garder les deux côtés, `child_env` en dernier).
+* Cause de la divergence de `net_saturated` non identifiée.
