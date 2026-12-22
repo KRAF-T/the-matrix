@@ -46,6 +46,16 @@ func run() -> void:
 	top.mass=.09
 	arena.stones.append_array([held,upper,top])
 	assert(absf(arena.supported_contact_mass(held)-.27)<.00001)
+	# Layers shifted by a first contact still load the bottom carton.
+	upper.position=Vector3(.012,.109,.035)
+	top.position=Vector3(.02,.218,.05)
+	assert(absf(arena.supported_contact_mass(held)-.27)<.00001)
+	# A carton whose centre is past the edge no longer rests on the stack.
+	upper.position=Vector3(0,.109,.08)
+	top.position=Vector3(0,.218,.16)
+	assert(absf(arena.supported_contact_mass(held)-.09)<.00001)
+	upper.position=Vector3(0,.109,0)
+	top.position=Vector3(0,.218,0)
 	upper.collision_layer=0
 	assert(absf(arena.supported_contact_mass(held)-.09)<.00001)
 	print("PASS movable, fixed, mixed and supported-carton contact policy")

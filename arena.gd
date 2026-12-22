@@ -2495,27 +2495,26 @@ func is_supported_carton(payload: RigidBody3D, other: RigidBody3D) -> bool:
 	return local.y > 0.05 and local.y < 0.14 and absf(local.x) < 0.32 and absf(local.z) < 0.11
 
 
-## Approximate the inertial load of an aligned stack when its bottom is pushed.
-## This only scales a bounded impulse; it never freezes or attaches the boxes.
+## Approximate the inertial load of a stack when its bottom is pushed: every
+## carton whose centre rests over an already counted one. Layers shift on the
+## first contact, and ignoring a shifted load leaves an impulse too small to
+## overcome its friction. This only scales a bounded impulse; it never freezes
+## or attaches the boxes.
 func supported_contact_mass(stone: RigidBody3D) -> float:
 	var total := stone.mass
-	var base := stone
-	var visited: Array[RigidBody3D] = [stone]
-	for _layer in range(2):
-		var next: RigidBody3D
+	var supports: Array[RigidBody3D] = [stone]
+	var index := 0
+	while index < supports.size():
+		var base := supports[index]
+		index += 1
 		for other in stones:
-			if not is_instance_valid(other) or other.freeze or other.collision_layer == 0 or visited.has(other):
+			if not is_instance_valid(other) or other.freeze or other.collision_layer == 0 or supports.has(other):
 				continue
 			var local := base.to_local(other.global_position)
-			if absf(local.y - Gripper.STONE_SIZE.y) < 0.015 and absf(local.x) < 0.02 and absf(local.z) < 0.02 \
-					and absf(base.global_basis.x.dot(other.global_basis.x)) > 0.99:
-				next = other
-				break
-		if next == null:
-			break
-		total += next.mass
-		visited.append(next)
-		base = next
+			if absf(local.y - Gripper.STONE_SIZE.y) < 0.015 and absf(local.x) < Gripper.STONE_SIZE.x / 2.0 \
+					and absf(local.z) < Gripper.STONE_SIZE.z / 2.0:
+				total += other.mass
+				supports.append(other)
 	return total
 
 
