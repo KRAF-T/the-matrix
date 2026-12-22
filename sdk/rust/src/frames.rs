@@ -32,7 +32,19 @@ impl Team {
         }
     }
 
+    /// Port the supervisor assigned to this process (`MATRIX_COMMAND_PORT` / `MATRIX_CAMERA_PORT`, honoured only when
+    /// `MATRIX_TEAM` names this team), so that parallel matches on one machine never share the default ports.
+    fn supervised_port(self, variable: &str) -> Option<u16> {
+        if std::env::var("MATRIX_TEAM").ok().as_deref() != Some(self.as_str()) {
+            return None;
+        }
+        std::env::var(variable).ok()?.parse().ok()
+    }
+
     pub(crate) fn default_command_port(self) -> u16 {
+        if let Some(port) = self.supervised_port("MATRIX_COMMAND_PORT") {
+            return port;
+        }
         match self {
             Team::Yellow => 8766,
             Team::Blue => 8767,
@@ -40,6 +52,9 @@ impl Team {
     }
 
     pub(crate) fn default_camera_port(self) -> u16 {
+        if let Some(port) = self.supervised_port("MATRIX_CAMERA_PORT") {
+            return port;
+        }
         match self {
             Team::Yellow => 8765,
             Team::Blue => 8768,

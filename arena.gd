@@ -234,6 +234,71 @@ var camera_draw_requested := false
 var next_window_draw_us := 0
 
 
+## SIMULATION-BATCH-SCALE-001 -- server modes.
+## Virtual clock (--virtual-clock): in a running match, physics only advances up to the instant granted by the
+## supervisor ("grant" action), so the simulated time no longer depends on the wall clock. The command latency
+## model (--vclock-command-latency=S) delays the application of a motion command by S *simulated* seconds.
+var vclock_enabled := false
+var vclock_grant_s := 0.0
+var vclock_waiting := false
+var vclock_start_hold_expired := false
+
+
+func camera_streams() -> Array:
+	var streams: Array = []
+	for team_stream in [stream, other_stream]:
+		if team_stream != null:
+			streams.append(team_stream)
+			streams.append_array(team_stream.beacon_targets.values())
+	if station_stream != null:
+		streams.append(station_stream)
+	return streams
+
+
+## True when no camera capture is in flight, every camera socket has been written out and every port of ``wanted`` has
+## its reader authenticated. The lockstep grant is only acknowledged then.
+func camera_output_idle(wanted: Array) -> bool:
+	for camera_stream in camera_streams():
+		if not camera_stream.delivery_idle(wanted.has(camera_stream.listen_port)):
+			return false
+	return true
+
+
+## Packets written per camera port: what each reader must have consumed before it moves on to the next instant.
+func camera_sent() -> Dictionary:
+	var counts := {}
+	for camera_stream in camera_streams():
+		if camera_stream.peer != null:
+			counts[str(camera_stream.listen_port)] = camera_stream.sent_packets
+	return counts
+var vclock_command_latency_s := 0.0
+var vclock_now_s := 0.0        # virtual instant of the last supervisor request
+var vclock_t0_s := -1.0        # virtual instant of simulated time 0
+
+
+## Acquisition timestamp of sensors and "clock_sync": the same clock as the programs' time.monotonic().
+func sensor_ticks_usec() -> int:
+	if not vclock_enabled:
+		return Time.get_ticks_usec()
+	if match_started and vclock_t0_s >= 0.0:
+		return int((vclock_t0_s + simulation_time) * 1e6)
+	return int(vclock_now_s * 1e6)
+## Physics ticks run before the match logic may start, so that the table is at rest at a tick count that does not depend
+## on how long the controllers took to start (--vclock-settle-ticks=N).
+var vclock_settle_ticks := 480
+var trace_origin := -1
+## render_main=false: the main window (3D view and dashboard) is never drawn; the camera SubViewports are still
+## rendered, by forced draws at the scheduled acquisition instants only.
+var render_main := true
+## --physics-trace=<file>[:every=N]: one JSON line every N physics ticks of a running match (default 6, i.e. 20 Hz):
+## [tick since start, sim_s, yellow x/z/yaw, blue x/z/yaw, stones hash (rounded), stones hash (exact bits), collisions, PAMI poses]. Floats are written with 9 decimals, so two
+## runs agree line for line exactly when their physics agrees to that precision.
+var trace_file: FileAccess = null
+var trace_every := 6
+const TickLog := preload("res://tick_log.gd")
+var tick_log: TickLog = null
+
+
 func configure_loop_timing(settings: Dictionary) -> bool:
 	var loop_timing: Variant = settings.get("loop_timing", {})
 	if not loop_timing is Dictionary:
@@ -242,7 +307,28 @@ func configure_loop_timing(settings: Dictionary) -> bool:
 	bridge_physics_poll = bool(loop_timing.get("bridge_physics_poll", bridge_physics_poll))
 	isolate_camera_draws = bool(loop_timing.get("isolate_camera_draws", isolate_camera_draws))
 	var hz: Variant = loop_timing.get("dashboard_hz", dashboard_hz)
+	render_main = bool(loop_timing.get("render_main", render_main))
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--render-main="):
+			render_main = arg.trim_prefix("--render-main=") == "1"
+		elif arg == "--virtual-clock":
+			vclock_enabled = true
+		elif arg.begins_with("--physics-trace="):
+			var spec := arg.trim_prefix("--physics-trace=").split(":every=")
+			trace_file = FileAccess.open(spec[0], FileAccess.WRITE)
+			if trace_file == null:
+				push_error("Cannot open the physics trace file")
+				return false
+			trace_every = maxi(1, int(spec[1])) if spec.size() > 1 else 6
+		elif arg.begins_with("--tick-log="):
+			tick_log = TickLog.new()
+			if not tick_log.open(arg.trim_prefix("--tick-log="), self):
+				push_error("Cannot open the tick log file")
+				return false
+		elif arg.begins_with("--vclock-settle-ticks="):
+			vclock_settle_ticks = maxi(0, int(arg.trim_prefix("--vclock-settle-ticks=")))
+		elif arg.begins_with("--vclock-command-latency="):
+			vclock_command_latency_s = float(arg.trim_prefix("--vclock-command-latency="))
 		if arg.begins_with("--bridge-physics-poll="):
 			bridge_physics_poll = arg.trim_prefix("--bridge-physics-poll=") == "1"
 		elif arg.begins_with("--isolate-camera-draws="):
@@ -259,6 +345,11 @@ func configure_loop_timing(settings: Dictionary) -> bool:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		if Engine.max_fps == 0:
 			Engine.max_fps = 500
+	if not is_finite(vclock_command_latency_s) or vclock_command_latency_s < 0.0 or vclock_command_latency_s > 1.0:
+		push_error("Invalid --vclock-command-latency (0 to 1 simulated second)")
+		return false
+	if not render_main and "--dashboard" not in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
 	return true
 
 
@@ -1589,7 +1680,7 @@ func update_lidar(time: float) -> void:
 			lidar_scan = Lidar.scan(robot, lidar_obstacles, scan_end, scripted_robot_pose,
 				other_robot, scripted_other_pose, scripted_person_pose)
 		last_lidar_time = acquisition_time
-		last_lidar_monotonic_us = Time.get_ticks_usec()
+		last_lidar_monotonic_us = sensor_ticks_usec()
 		if sensor_mode and completed_turn > 0:
 			lidar_samples.append({"metadata": {"sensor_id": "lidar", "sequence": completed_turn - 1,
 				"acquisition_time_s": acquisition_time, "frame_id": "lidar", "valid": true,
@@ -1671,7 +1762,7 @@ func acquire_physical_lidar(time: float) -> void:
 		for i in range(rolling_distances.size()):
 			offsets.append(rolling_times[i] - first_time)
 			valid.append(rolling_distances[i] > 0.0)
-		var stamp := Time.get_ticks_usec()
+		var stamp := sensor_ticks_usec()
 		var scan := {"metadata": {"sensor_id": "lidar", "sequence": rolling_sequence,
 			"acquisition_time_s": time, "frame_id": "lidar", "valid": true,
 			"schema_version": 1, "session_id": sensor_session_id,
@@ -1696,6 +1787,8 @@ func acquire_physical_lidar(time: float) -> void:
 		if sensor_mode:
 			lidar_samples.append(delivered)
 			observe("yellow", "measurement", delivered)
+			if tick_log != null:
+				tick_log.sample("yellow", delivered)
 			if lidar_samples.size() > LIDAR_QUEUE_LIMIT:
 				lidar_samples.pop_front()
 		if lidar_display:
@@ -1945,6 +2038,9 @@ func finish_match(reason: String) -> void:
 		return
 	match_ended = true
 	match_end_reason = reason
+	if trace_file != null:
+		write_physics_trace()
+		trace_file.flush()
 	observe("match", "lifecycle", {"state": "ended", "reason": reason})
 	if observe_lossless:
 		if reason == "duration_elapsed":
@@ -1999,6 +2095,10 @@ func _process(_delta: float) -> void:
 		perf.count("frames")
 	gate_window_draw()
 	check_ready_timeout()
+	if vclock_waiting:
+		# Lockstep barrier: the simulation waits for the controllers. Do not spin a core while they compute
+		# (requests are still served by the bridges' own _process).
+		OS.delay_usec(300)
 	if not perf_log_path.is_empty():
 		write_perf_log()
 
@@ -2006,7 +2106,9 @@ func _process(_delta: float) -> void:
 ## dashboard_hz > 0: draw the main window only when due. The decision is taken in _process, before this
 ## iteration's draw. Camera captures do not depend on it (forced draws).
 func gate_window_draw() -> void:
-	if dashboard_hz <= 0.0 or DisplayServer.get_name() == "headless":
+	# render_main=false wins over a configured dashboard rate: the main window is then never drawn.
+	if dashboard_hz <= 0.0 or DisplayServer.get_name() == "headless" \
+			or (not render_main and "--dashboard" not in OS.get_cmdline_user_args()):
 		return
 	var now := Time.get_ticks_usec()
 	var due := now >= next_window_draw_us
@@ -2035,9 +2137,53 @@ func _physics_process(delta: float) -> void:
 	perf.add("physics_step_ms", (Time.get_ticks_usec() - start) / 1000.0)
 
 
+func write_physics_trace() -> void:
+	if trace_origin < 0:
+		trace_origin = physics_tick - 1
+	# Two digests of the stones: exact bits, and positions/angles rounded to 1 um / 1 urad (what a physics engine
+	# running on another CPU could still reproduce).
+	var stone_hash := 0
+	var rounded_hash := 0
+	for stone in stones:
+		stone_hash = hash([stone_hash, stone.global_position, stone.global_rotation])
+		rounded_hash = hash([rounded_hash, snapped(stone.global_position.x, 0.000001), snapped(stone.global_position.y, 0.000001),
+			snapped(stone.global_position.z, 0.000001), snapped(stone.global_rotation.x, 0.000001),
+			snapped(stone.global_rotation.y, 0.000001), snapped(stone.global_rotation.z, 0.000001)])
+	var y := robot.global_position
+	var b := other_robot.global_position
+	var c := evaluation_collision_ticks
+	var pamis := PackedStringArray()
+	if pami_fleet != null:
+		for unit in pami_fleet.truth():
+			pamis.append("[%.9f,%.9f,%.9f]" % [unit.pose_world[0], unit.pose_world[1], unit.pose_world[2]])
+	trace_file.store_line("[%d,%.6f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%d,%d,[%d,%d,%d,%d],[%s]]" % [physics_tick - trace_origin, simulation_time,
+		y.x, y.z, robot.global_rotation.y, b.x, b.z, other_robot.global_rotation.y, rounded_hash, stone_hash,
+		c.yellow.stone, c.yellow.other, c.blue.stone, c.blue.other, ",".join(pamis)])
+
+
 func physics_step(delta: float) -> void:
 	if paused or (stream != null and not match_mode):
 		return
+	if vclock_enabled:
+		# Lockstep. The physics server (rigid-body stones) is stepped by the engine after this callback, so it is
+		# switched off whenever this tick must not run: otherwise the stones would keep moving while the match
+		# waits for the controllers, and the table would drift away from the simulated time.
+		#   1. a fixed number of settle ticks (stones fall and come to rest), whatever the wall clock does;
+		#   2. frozen until both controllers are ready (and again after the end);
+		#   3. a running match never goes past the instant granted by the supervisor.
+		vclock_waiting = false
+		if physics_tick < vclock_settle_ticks:
+			physics_tick += 1
+			PhysicsServer3D.set_active(true)
+			return
+		if not match_started or match_ended:
+			PhysicsServer3D.set_active(false)
+			return
+		if simulation_time + delta > vclock_grant_s + 1e-9:
+			vclock_waiting = true
+			PhysicsServer3D.set_active(false)
+			return
+		PhysicsServer3D.set_active(true)
 	physics_tick += 1
 	# Motion commands received since the previous tick take effect now, for both robots before either moves
 	# (discarded while the match is not running).
@@ -2081,6 +2227,10 @@ func physics_step(delta: float) -> void:
 	if observe_dual and simulation_time >= next_feedback_time:
 		observe_feedback()
 		next_feedback_time = simulation_time + 0.1
+	if trace_file != null and match_started and not match_ended and physics_tick % trace_every == 0:
+		write_physics_trace()
+	if tick_log != null and match_started:
+		tick_log.state()
 	if evaluation_enabled:
 		evaluation_robot_velocity = (robot.global_position - previous_robot_position) / delta
 		evaluation_opponent_velocity = (other_robot.global_position - previous_opponent_position) / delta
@@ -2107,7 +2257,7 @@ func physics_step(delta: float) -> void:
 				pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true,
 					"schema_version": 1, "session_id": sensor_session_id,
-					"acquisition_monotonic_us": Time.get_ticks_usec()},
+					"acquisition_monotonic_us": sensor_ticks_usec()},
 					"angular_velocity_rad_s": [angular.x, angular.y, angular.z],
 					"specific_force_m_s2": [force.x, force.y, force.z], "_deliver_at": simulation_time + float(dynamics_profile.imu.get("latency_s", 0.0))})
 				if imu_samples.size() > ENCODER_QUEUE_LIMIT:
@@ -2132,7 +2282,7 @@ func physics_step(delta: float) -> void:
 				"metadata": {"sensor_id": sample.sensor_id, "sequence": sample.sequence,
 					"acquisition_time_s": simulation_time, "frame_id": "robot_base",
 					"valid": true, "schema_version": 1, "session_id": sensor_session_id,
-					"acquisition_monotonic_us": Time.get_ticks_usec()},
+					"acquisition_monotonic_us": sensor_ticks_usec()},
 				"wheel_ids": wheel_order.duplicate(),
 				"cumulative_ticks": ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(encoder_settings.get("latency_s", 0.0))})
 			if encoder_samples.size() > ENCODER_QUEUE_LIMIT:
@@ -2142,7 +2292,7 @@ func physics_step(delta: float) -> void:
 				if sample.sensor_id == "imu":
 					var other_angular: Vector3 = other_imu_current.angular_velocity_rad_s
 					var other_force: Vector3 = other_imu_current.specific_force_m_s2
-					other_pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z], "_deliver_at": simulation_time + float(other_dynamics_profile.imu.get("latency_s", 0.0))})
+					other_pending_imu.append({"metadata": {"sensor_id": "imu", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "imu", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": sensor_ticks_usec()}, "angular_velocity_rad_s": [other_angular.x, other_angular.y, other_angular.z], "specific_force_m_s2": [other_force.x, other_force.y, other_force.z], "_deliver_at": simulation_time + float(other_dynamics_profile.imu.get("latency_s", 0.0))})
 				elif str(sample.sensor_id).begins_with("camera_"):
 					other_camera_samples[str(sample.sensor_id).trim_prefix("camera_")] = sample.sequence
 				else:
@@ -2154,12 +2304,14 @@ func physics_step(delta: float) -> void:
 						var noise := other_encoder_rng.randfn(0, noise_ticks) if noise_ticks > 0 else 0.0
 						other_ticks.append(roundi(other_encoder_angles[index] / TAU * encoder_ticks_per_revolution * float(scales[index]) + noise))
 					if other_encoder_rng.randf() >= float(other_encoder_settings.get("drop_probability", 0.0)):
-						other_pending_encoders.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(other_encoder_settings.get("latency_s", 0.0))})
+						other_pending_encoders.append({"metadata": {"sensor_id": "wheel_encoders", "sequence": sample.sequence, "acquisition_time_s": simulation_time, "frame_id": "robot_base", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": sensor_ticks_usec()}, "wheel_ids": wheel_order.duplicate(), "cumulative_ticks": other_ticks, "ticks_per_revolution": encoder_ticks_per_revolution, "_deliver_at": simulation_time + float(other_encoder_settings.get("latency_s", 0.0))})
 		for pair in [[pending_encoders, encoder_samples, "yellow"], [pending_imu, imu_samples, "yellow"], [other_pending_encoders, other_encoder_samples, "blue"], [other_pending_imu, other_imu_samples, "blue"]]:
 			while not pair[0].is_empty() and pair[0][0]._deliver_at <= simulation_time + 0.000000001:
 				var delivered: Dictionary = pair[0].pop_front()
 				delivered.erase("_deliver_at")
 				pair[1].append(delivered)
+				if tick_log != null:
+					tick_log.sample(pair[2], delivered)
 				observe(pair[2], "measurement", delivered)
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
 		if dual_robot and central_camera_owner not in ["yellow", "both", "per_team"]:
@@ -2331,7 +2483,7 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 			actuator.status = "déplacement bloqué"
 	var collision := body.move_and_collide(motion, true)
 	if collision:
-		if evaluation_enabled:
+		if evaluation_enabled or trace_file != null:
 			var owner := "yellow" if body == robot else "blue"
 			var kind := "stone" if collision.get_collider() is RigidBody3D else "other"
 			evaluation_collision_ticks[owner][kind] += 1
@@ -2477,7 +2629,7 @@ func acquire_other_lidar(time: float) -> void:
 		for i in range(count):
 			offsets.append(other_rolling_times[i] - first_time)
 			valid.append(other_rolling_distances[i] > 0.0)
-		var scan := {"metadata": {"sensor_id": "lidar", "sequence": other_lidar_sequence, "acquisition_time_s": time, "frame_id": "lidar", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": Time.get_ticks_usec()}, "scan_id": other_lidar_sequence, "start_time_s": first_time, "end_time_s": time, "distances_m": Array(other_rolling_distances), "angle_min_rad": 0.0, "angle_increment_rad": -TAU / count, "point_time_offsets_s": offsets, "min_range_m": minimum, "max_range_m": maximum, "valid_points": valid, "intensity": null}
+		var scan := {"metadata": {"sensor_id": "lidar", "sequence": other_lidar_sequence, "acquisition_time_s": time, "frame_id": "lidar", "valid": true, "schema_version": 1, "session_id": sensor_session_id + "-blue", "acquisition_monotonic_us": sensor_ticks_usec()}, "scan_id": other_lidar_sequence, "start_time_s": first_time, "end_time_s": time, "distances_m": Array(other_rolling_distances), "angle_min_rad": 0.0, "angle_increment_rad": -TAU / count, "point_time_offsets_s": offsets, "min_range_m": minimum, "max_range_m": maximum, "valid_points": valid, "intensity": null}
 		other_pending_lidar.append({"due": time + float(other_lidar_parameters.get("latency_s", 0.0)), "scan": scan})
 		other_lidar_sequence += 1
 		other_rolling_start += other_rolling_period
@@ -2490,6 +2642,8 @@ func acquire_other_lidar(time: float) -> void:
 		var delivered: Dictionary = other_pending_lidar.pop_front().scan
 		other_lidar_samples.append(delivered)
 		observe("blue", "measurement", delivered)
+		if tick_log != null:
+			tick_log.sample("blue", delivered)
 		if other_lidar_samples.size() > LIDAR_QUEUE_LIMIT: other_lidar_samples.pop_front()
 
 

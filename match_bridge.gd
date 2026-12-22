@@ -14,6 +14,12 @@ var auth_deadline_us := 0
 const PROGRAM_FIELDS := ["name", "language", "version", "author"]
 const PROGRAM_FIELD_MAX := 48
 var program_info := {}
+## Virtual clock, two robots: the reply to "start" is held until both programs are ready, so that both learn of the
+## start at the same virtual instant whichever request arrived first. Without this the first one sleeps one polling
+## period and begins 50 ms after the other, or not, depending on the machine's load.
+const START_HOLD_MS := 8000   # below the SDK's socket timeout; expiring is reported and invalidates a strict run
+var held_start := {}
+var held_start_since_ms := 0
 # Instrumentation (perf_probe.gd, active with --perf-log=): poll gap, service time, reception-to-application latency.
 var last_poll_us := 0
 var pending_apply_us := 0
@@ -62,6 +68,12 @@ func _process(_delta: float) -> void:
 	poll()
 
 
+## Both programs are ready and the table has settled: a program answered during the settle ticks would send its
+## first commands at a tick that depends on how fast it started.
+func start_is_due() -> bool:
+	return arena.match_started and arena.physics_tick >= arena.vclock_settle_ticks
+
+
 ## Zero this robot's motion and forget queued commands (disconnect, oversized input).
 func clear_motion() -> void:
 	motion_queue.clear()
@@ -94,6 +106,21 @@ func apply_motion() -> void:
 		return
 	if not arena.match_started or arena.match_ended or arena.recording_state in ["aborted", "finalizing"]:
 		motion_queue.clear()
+		return
+	if arena.vclock_command_latency_s > 0.0:
+		# Modelled command latency, in simulated seconds: a command only takes effect once it is old enough.
+		var due: Array[Dictionary] = []
+		var later: Array[Dictionary] = []
+		for queued in motion_queue:
+			if float(queued.rx_sim) + arena.vclock_command_latency_s <= arena.simulation_time + 1e-9:
+				due.append(queued)
+			else:
+				later.append(queued)
+		motion_queue = later
+		if due.is_empty():
+			return
+		motion_superseded += due.size() - 1
+		write_motion(due.back())
 		return
 	motion_superseded += motion_queue.size() - 1
 	if motion_queue.size() > 1:
@@ -135,6 +162,7 @@ func poll() -> void:
 			client.set_no_delay(true)
 			authenticated = auth_token.is_empty()
 			auth_deadline_us = Time.get_ticks_usec() + 5000000
+			held_start = {}
 			buffer.clear()
 			program_info = {}
 		return
@@ -152,6 +180,16 @@ func poll() -> void:
 		return
 	if not authenticated and Time.get_ticks_usec() >= auth_deadline_us:
 		client.disconnect_from_host()
+		return
+	if not held_start.is_empty():
+		var expired := Time.get_ticks_msec() - held_start_since_ms >= START_HOLD_MS
+		if not (start_is_due() or arena.match_ended or expired):
+			return
+		if expired and not start_is_due():
+			arena.vclock_start_hold_expired = true
+		var release := {"action": "status", "sensor_only": held_start.get("sensor_only", false)}
+		held_start = {}
+		handle(JSON.stringify(release))
 		return
 	var available := client.get_available_bytes()
 	if available > MAX_LINE - buffer.size():
@@ -175,6 +213,8 @@ func poll() -> void:
 			var line := buffer.slice(0, newline).get_string_from_utf8()
 			buffer = buffer.slice(newline + 1)
 			handle(line)
+			if not held_start.is_empty():
+				return
 			if client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 				return
 
@@ -198,6 +238,8 @@ func handle_line(line: String) -> void:
 			client.put_data("{\"ok\":false,\"error\":\"authentication failed\"}\n".to_utf8_buffer())
 			client.disconnect_from_host()
 		return
+	if arena.tick_log != null and parsed is Dictionary:
+		arena.tick_log.command(team(), parsed)
 	var error := ""
 	if not parsed is Dictionary:
 		error = "commande JSON invalide"
@@ -332,6 +374,11 @@ func handle_line(line: String) -> void:
 			elif recorded_action == "gripper":
 				recorded["command"] = str(parsed.command)
 			arena.observe("blue" if second_robot else "yellow", "command", recorded)
+	if error.is_empty() and arena.vclock_enabled and arena.dual_robot and not start_is_due() \
+			and parsed is Dictionary and parsed.get("action", "") == "start":
+		held_start = parsed
+		held_start_since_ms = Time.get_ticks_msec()
+		return
 	if second_robot and parsed is Dictionary and str(parsed.get("action", "")) in ["evaluation", "camera_truth", "recording_mode", "recording_barrier"]:
 		error = "second robot sensors not implemented"
 	var actuator: Node = arena.other_gripper if second_robot else arena.gripper
@@ -362,7 +409,7 @@ func handle_line(line: String) -> void:
 		}
 	}
 	if parsed is Dictionary and parsed.get("action", "") == "clock_sync":
-		response["monotonic_us"] = Time.get_ticks_usec()
+		response["monotonic_us"] = arena.sensor_ticks_usec()
 	if second_robot or arena.sensor_mode or (parsed is Dictionary and parsed.get("sensor_only", false) == true):
 		response.erase("odometry")
 	if parsed is Dictionary and parsed.get("action", "") == "evaluation" and error.is_empty():

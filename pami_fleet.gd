@@ -30,6 +30,9 @@ var radio_duplicate := 0.0
 var radio_outages: Array = []
 var radio_stats := {"sent": 0, "lost": 0, "outage_dropped": 0, "duplicated": 0, "delivered": 0}
 var radio_queue: Array[Dictionary] = []
+## Virtual clock only: sends are applied at the next tick in (time, sender) order, so that the shared random generator is
+## consumed in the same order whichever of the two programs' requests reached the simulator first.
+var radio_outbox: Array[Dictionary] = []
 var attack_start := 85.0
 var ecuries: Dictionary = {}
 var station_camera_ids: Array = []
@@ -191,6 +194,7 @@ func remove_unit(unit: Dictionary, time_s: float, reason: String) -> void:
 
 ## Called by the arena once per physics tick while the match runs, after both robots moved.
 func physics_step(delta: float, time_s: float) -> void:
+	flush_radio_outbox()
 	deliver_radio(time_s)
 	var drive: Dictionary = profile.drive
 	var vmax := float(drive.wheel_target_speed_limit_m_s)
@@ -351,6 +355,30 @@ func send_radio(sender: String, recipient: String, payload: Variant) -> String:
 		if targets.is_empty():
 			return "unknown radio recipient"
 	var now := float(arena.simulation_time)
+	if arena.vclock_enabled:
+		radio_outbox.append({"sender": sender, "recipient": recipient, "payload": payload, "now": now, "seq": radio_outbox.size(),
+			"targets": targets})
+		return ""
+	apply_radio(sender, payload, now, targets)
+	return ""
+
+
+func flush_radio_outbox() -> void:
+	if radio_outbox.is_empty():
+		return
+	var batch := radio_outbox
+	radio_outbox = []
+	batch.sort_custom(func(a, b):
+		if a.now != b.now:
+			return a.now < b.now
+		if a.sender != b.sender:
+			return a.sender < b.sender
+		return a.seq < b.seq)
+	for item in batch:
+		apply_radio(item.sender, item.payload, item.now, item.targets)
+
+
+func apply_radio(sender: String, payload: Variant, now: float, targets: Array) -> void:
 	for target in targets:
 		radio_stats.sent += 1
 		if radio_outage(now):
@@ -365,7 +393,6 @@ func send_radio(sender: String, recipient: String, payload: Variant) -> String:
 		for copy in range(copies):
 			radio_queue.append({"deliver_at": now + radio_latency + rng.randf() * radio_jitter, "to": target,
 				"message": {"from": sender, "sent_time_s": now, "payload": payload}})
-	return ""
 
 
 ## A radio outage drops what is sent during the window, and what would be delivered during it.

@@ -1,0 +1,7 @@
+id,scenario,strategy,profile,seed,repeat,status,score_yellow,score_blue,sim_s,wall_s,realtime_factor,trace_sha256,load_start,load_end,cpu_s,cores_mean,peak_rss_mb,gpu_util_mean_pct
+nominal__stack__virtual_noview__s1__r1,nominal,stack,virtual_noview,1,1,ok,42,42,100.0,178.434,0.56,5d315a1417b14a6fad1d195fc81bfab0b97dcf055ddd7eff101e93c1c3825935,4.97900390625,9.56298828125,153.17,0.858,444.2,33.3
+nominal__stack__virtual_noview__s1__r2,nominal,stack,virtual_noview,1,2,ok,34,42,100.0,180.62,0.554,72b5061a784e80c09fc2131d32bac0210779cfd8eb00f6fc3392b6dc03397fe6,4.97900390625,9.7578125,152.96,0.847,438.6,34.2
+nominal__stack__virtual_noview__s1__r0,nominal,stack,virtual_noview,1,0,ok,42,42,100.0,180.604,0.554,a03720d7015634422a6e00f9b564114008ad619a6b5739ffd30a650b92cf264f,4.97900390625,9.7578125,152.07,0.842,443.5,38.6
+stress__stack__virtual_noview__s1__r0,stress,stack,virtual_noview,1,0,ok,5,0,100.0,188.032,0.532,9b27e1370f6ab7240ca2a46941c941cd1eaa35b3060b43a0b096fd3f7094ae86,4.97900390625,10.65771484375,163.1,0.867,452.1,35.1
+stress__stack__virtual_noview__s1__r1,stress,stack,virtual_noview,1,1,ok,5,5,100.0,186.99,0.535,c50f4ed567efb1400c441cd9c95b2fbe6a340e471fb73b8878ee651315dddee7,9.56298828125,5.60595703125,175.33,0.938,476.7,26.4
+stress__stack__virtual_noview__s1__r2,stress,stack,virtual_noview,1,2,ok,5,0,100.0,204.72,0.488,2fc7a1f8482b993d91bbb5e7ee9438bd54174412fe195547149936267dcda5e3,9.7578125,5.0751953125,193.35,0.944,478.1,29.9
