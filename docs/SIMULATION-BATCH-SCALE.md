@@ -151,7 +151,20 @@ mesures livrées (encodeurs, IMU, lidar) et empreinte de chaque image JPEG. Comp
 « Identique » veut dire : journaux tick par tick égaux sur tous les canaux, horloge virtuelle stricte, même commit,
 même machine.
 
-@@TABLE@@
+| Configuration (Mac M3 Pro, GPU Metal, Godot 4.7.1) | Graines | Charges comparées | Résultat | Commit |
+|---|---|---|---|---|
+| `mirror-cameras`, 6 caméras, `virtual_noview` | 202, 203 | 1 et 4 workers (6 matchs) | **identique** | `c665f2c` |
+| `mirror-cameras` | 202, 203 | 1, 3 et 8 workers | **identique** | code de `755a3db` |
+| `distributed` : balises 2 équipes, PAMI, station | 202 | 1 et 2 workers (3 matchs) | **identique** | `c665f2c` |
+| `distributed` | 202 | 1 et 4 workers | **identique** | code de `755a3db` |
+| `coord_stack` (PR 21), `idle` et `mirror` | 202 | 2 répétitions, 2 workers | **identique** | essai local avec la PR 21, **non publié** |
+
+| Conteneur Linux (Docker Desktop, sans GPU) | Ce qui a été vérifié | Reproductibilité |
+|---|---|---|
+| arm64, llvmpipe | matchs complets à 6 caméras, mode strict | **non** : le rendu donne deux variantes d'images pour la même scène (10 et 2 sur 12 lancements), y compris avec `LP_NUM_THREADS=1` ; scores observés 42-42 et 27-29 sur la graine 202. Cause non élucidée |
+| amd64 **émulé**, llvmpipe | un match à 6 caméras : ok, 42-42, 0 pas forcé, 747 s (avant le correctif d'attente de la fin du repos) | non mesurée |
+
+Le mode strict ne détecte **pas** cette variation du rendu : il garantit l'ordre des événements, pas les pixels.
 
 **Hors de ces configurations, rien n'est démontré.** En particulier :
 

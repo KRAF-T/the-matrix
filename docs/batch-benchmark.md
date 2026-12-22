@@ -3,6 +3,10 @@
 Tableaux complets : [`batch-benchmark-data/`](batch-benchmark-data/) (rapports par campagne, CSV par match,
 comparaisons). Conception et limites : [`SIMULATION-BATCH-SCALE.md`](SIMULATION-BATCH-SCALE.md).
 
+> **Mesures antérieures aux correctifs de départ et de balises.** Les divergences rapportées plus bas venaient pour
+> une part de l'ordre des requêtes `start`, et le temps de calcul des balises y était nul en horloge virtuelle. L'état
+> actuel de la reproductibilité est dans [`SIMULATION-BATCH-SCALE.md`](SIMULATION-BATCH-SCALE.md), section 4.5.
+
 ## 0. Conditions de mesure — à lire avant les chiffres
 
 * **Une seule machine** : Apple M3 Pro, 12 cœurs, 36 Go, macOS, Godot 4.7.1 (rendu Metal), Python 3.12, numpy 2.5.5,
