@@ -23,6 +23,7 @@ import time
 
 from pami.assignment import StationAssignments
 from pami.link import StationLink
+from .intent import defer_own_robot
 from .observations import NoPerception, WorldModel
 from .selection import choose
 
@@ -63,6 +64,10 @@ def main(argv=None):
     parser.add_argument("--decide-from", type=float, default=80.0)
     parser.add_argument("--final-decision", type=float, default=85.0)
     parser.add_argument("--send-until", type=float, default=85.2, help="last resend of unacknowledged decisions")
+    parser.add_argument("--own-clear-limit", type=float, default=89.0,
+                        help="main robot in the way of a path but reporting (intent link) that it will be out by this match time "
+                             "at the latest: the path stays usable, the PAMI waits for the way to clear (0 = never)")
+    parser.add_argument("--intent-max-age", type=float, default=1.5, help="oldest robot message still trusted (s)")
     parser.add_argument("--period-sim", type=float, default=0.5)
     parser.add_argument("--resend-after", type=float, default=0.3)
     parser.add_argument("--log", default=None)
@@ -90,8 +95,16 @@ def main(argv=None):
                      "summary", "radio_error"):
             print("station:", json.dumps(line, ensure_ascii=False), flush=True)
 
-    world = WorldModel(build_sources(perception, link, args.camera_port, record, args.beacon_port,
-                                     os.environ.get("MATRIX_STATION_BEACON_KEY")))
+    sources = build_sources(perception, link, args.camera_port, record, args.beacon_port,
+                            os.environ.get("MATRIX_STATION_BEACON_KEY"))
+    intents = None
+    if os.environ.get("MATRIX_STATION_INTENT_PORT") and os.environ.get("MATRIX_STATION_INTENT_KEY"):
+        from .intent import IntentSource
+        intents = IntentSource(link.team, bytes.fromhex(os.environ["MATRIX_STATION_INTENT_KEY"]),
+                               int(os.environ["MATRIX_STATION_INTENT_PORT"]))
+        sources.append(intents)
+        record("intent_on", port=int(os.environ["MATRIX_STATION_INTENT_PORT"]))
+    world = WorldModel(sources)
     assignments = StationAssignments(resend_after_s=args.resend_after)
     current, last_eval, now, warned = None, -1.0, 0.0, False
     try:
@@ -112,9 +125,16 @@ def main(argv=None):
             world.update(now)
             if samples.clock.started and args.decide_from <= now <= args.final_decision and now - last_eval >= args.period_sim:
                 last_eval = now
-                choice = choose(link.pamis, link.team, world.obstacles(now), state=world.state, now_s=now,
+                # our own robot announces it will leave: a PAMI that finds it in the way stops 0.40 m before it and resumes
+                # (pami.controller), so the path is not refused.  Anything else on the path still is.
+                obstacles, deferred = defer_own_robot(intents, now, world.obstacles(now), args.own_clear_limit,
+                                                      args.intent_max_age)
+                choice = choose(link.pamis, link.team, obstacles, state=world.state, now_s=now,
                                 unknown_policy=args.unknown_policy)
                 changed = assignments.decide(now, choice.assignment, link.pamis)
+                record("check", t=now, assignment=choice.assignment, status=choice.status,
+                       deferred_own=[[round(o.x, 2), round(o.y, 2)] for o in deferred],
+                       obstacles=[[o.label, round(o.x, 2), round(o.y, 2)] for o in obstacles])
                 if changed or current is None:
                     record("decision", t=now, assignment=choice.assignment, changed=changed,
                            versions={i: assignments.links[i].version for i in changed},
@@ -123,7 +143,8 @@ def main(argv=None):
                            status=choice.status, unknown={k: round(v, 2) for k, v in choice.unknown.items()},
                            occluded={k: round(v, 2) for k, v in choice.occluded.items()},
                            clearances={k: round(v, 2) for k, v in choice.clearances.items()},
-                           world=world.describe(now))
+                           world=world.describe(now), **({"intent": intents.latest(now)} if intents else {}),
+                           **({"deferred_own": [[round(o.x, 2), round(o.y, 2)] for o in deferred]} if deferred else {}))
                 current = choice
             if samples.clock.started and now <= args.send_until:
                 for pami_id, payload in assignments.due(now):

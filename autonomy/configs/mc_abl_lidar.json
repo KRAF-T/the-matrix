@@ -1,0 +1,7 @@
+{
+  "extends": "mc_ref_stack.json",
+  "description": "MATCH-COORDINATION-001 ablation: reference whole-stack strategy with only the swept LiDAR stopping zone (directional avoidance).",
+  "lidar": {
+    "swept_zone": true
+  }
+}

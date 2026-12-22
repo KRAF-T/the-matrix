@@ -1,0 +1,40 @@
+{
+  "extends": "stack_fast.json",
+  "description": "MATCH-COORDINATION-001 reference: whole-stack strategy (stack_fast) with the distributed-perception section of dp_base.",
+  "distributed_perception": {
+    "mode": "off",
+    "cameras": {
+      "central": {
+        "hz": 10,
+        "resolution_px": [
+          1920,
+          1080
+        ]
+      },
+      "lateral": {
+        "hz": 10,
+        "resolution_px": [
+          1920,
+          1080
+        ]
+      }
+    },
+    "node": {
+      "publish_hz": 10,
+      "processing": {
+        "time_scale": 1.0,
+        "extra_ms": 0.0
+      }
+    },
+    "network": {
+      "latency_ms": 4.0,
+      "jitter_ms": 2.0,
+      "loss": 0.005,
+      "bandwidth_kbps": 2000,
+      "background_kbps": 0,
+      "queue_limit_bytes": 65536,
+      "seed": 1
+    },
+    "fusion": {}
+  }
+}

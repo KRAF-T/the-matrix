@@ -264,7 +264,8 @@ class AutonomousController:
                             self.log('hardware_sensor_error', t=self.match_time, error=str(exc))
                 ctx = Context(self.match_time, snap, self.estimator, list(self.observations), self.robot_camera_time,
                               self.estimator.last_encoder_time, self.estimator.last_imu_time, self.lidar, self.gripper,
-                              self.beacon_fix_time, self.camera_obstructed, hardware_samples, self.hardware_descriptors)
+                              self.beacon_fix_time, self.camera_obstructed, hardware_samples, self.hardware_descriptors,
+                              self.fusion.opponents(self.match_time))
                 previous_state = self.strategy.state
                 command = self._timed("strategy", self.strategy.step, ctx)
                 if previous_state == "INIT" and self.strategy.state != "INIT":

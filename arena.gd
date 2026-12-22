@@ -724,6 +724,7 @@ func _ready() -> void:
 		gripper = configured_gripper("yellow")
 		robot.add_child(gripper)
 		gripper.setup(robot as CharacterBody3D, stones, gripper_config)
+		gripper.fault_attempts = (gripper_config.get("fault_grasp_attempts", {}) as Dictionary).get("yellow", [])
 	build_other_robot()
 	if sensor_mode and "--experimental-range-sensors" in OS.get_cmdline_user_args():
 		var experimental_config: Dictionary = sensor_configuration.simulation.get("experimental_hardware", {})
@@ -738,6 +739,7 @@ func _ready() -> void:
 		other_gripper = configured_gripper("blue")
 		other_robot.add_child(other_gripper)
 		other_gripper.setup(other_robot as CharacterBody3D, stones, gripper_config)
+		other_gripper.fault_attempts = (gripper_config.get("fault_grasp_attempts", {}) as Dictionary).get("blue", [])
 		if sensor_mode:
 			other_imu_model = preload("res://imu.gd").new()
 			var imu_pos := configured_camera_vector(imu_mount_config, "position_m", Vector3.ZERO)

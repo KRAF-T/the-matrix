@@ -1,0 +1,30 @@
+| Scenario | Strategy | n | Score median | min / max | Full returns | PAMI median | PAMI = 10 | Wall (s) |
+|---|---|---|---|---|---|---|---|---|
+| beacon_loss | coord_stack | 3 | 44 | 39 / 52 | 3/3 | 10 | 2/3 | 106 |
+| beacon_loss | ref_stack | 3 | 47 | 47 / 52 | 3/3 | 5 | 1/3 | 105 |
+| blocker | abl_time | 2 | 18 | 13 / 23 | 1/2 | 5 | 0/2 | 108 |
+| blocker | abl_time_pami | 2 | 15.5 | 13 / 18 | 0/2 | 5 | 0/2 | 106 |
+| blocker | coord_stack | 3 | 29 | 29 / 29 | 0/3 | 5 | 0/3 | 107 |
+| blocker | ref_stack | 3 | 13 | 13 / 13 | 0/3 | 5 | 0/3 | 109 |
+| idle | abl_time | 2 | 52 | 52 / 52 | 2/2 | 10 | 2/2 | 106 |
+| idle | abl_time_pami | 2 | 52 | 52 / 52 | 2/2 | 10 | 2/2 | 106 |
+| idle | coord_full | 2 | 25.5 | 23 / 28 | 2/2 | 7.5 | 1/2 | 107 |
+| idle | coord_stack | 3 | 47 | 47 / 52 | 3/3 | 5 | 1/3 | 106 |
+| idle | ref_full | 2 | 23 | 23 / 23 | 2/2 | 5 | 0/2 | 107 |
+| idle | ref_stack | 3 | 47 | 47 / 52 | 3/3 | 5 | 1/3 | 108 |
+| manip_fail | coord_stack | 3 | 47 | 44 / 52 | 3/3 | 10 | 2/3 | 106 |
+| manip_fail | ref_stack | 3 | 47 | 42 / 52 | 3/3 | 5 | 1/3 | 106 |
+| mirror | abl_time | 2 | 47 | 42 / 52 | 2/2 | 5 | 1/2 | 108 |
+| mirror | abl_time_pami | 2 | 47 | 42 / 52 | 2/2 | 5 | 1/2 | 108 |
+| mirror | coord_full | 2 | 20 | 17 / 23 | 2/2 | 5 | 0/2 | 106 |
+| mirror | coord_stack | 3 | 42 | 42 / 52 | 3/3 | 0 | 1/3 | 108 |
+| mirror | ref_full | 2 | 7 | 3 / 11 | 0/2 | 2.5 | 0/2 | 107 |
+| mirror | ref_stack | 3 | 42 | 42 / 52 | 3/3 | 0 | 1/3 | 113 |
+| net_interrupted | coord_stack | 3 | 44 | 44 / 47 | 3/3 | 10 | 2/3 | 106 |
+| net_interrupted | ref_stack | 3 | 52 | 47 / 52 | 3/3 | 10 | 2/3 | 105 |
+| net_saturated | abl_time | 2 | 44 | 44 / 44 | 2/2 | 10 | 2/2 | 106 |
+| net_saturated | abl_time_pami | 2 | 45.5 | 39 / 52 | 2/2 | 7.5 | 1/2 | 106 |
+| net_saturated | coord_stack | 3 | 52 | 39 / 52 | 3/3 | 10 | 2/3 | 106 |
+| net_saturated | ref_stack | 3 | 47 | 44 / 47 | 3/3 | 5 | 1/3 | 109 |
+| slip | coord_stack | 3 | 18 | 13 / 23 | 0/3 | 5 | 1/3 | 106 |
+| slip | ref_stack | 3 | 13 | 13 / 28 | 1/3 | 5 | 1/3 | 110 |
