@@ -94,7 +94,8 @@ tourne à la vitesse du calcul.
 ### 4.2 Shim Python (`batch/vclock_site/sitecustomize.py`)
 
 Injecté par `PYTHONPATH` uniquement si `MATRIX_VCLOCK_ADDR` est défini. Le code des programmes de match **n'est pas
-modifié**. Virtualisés : `time.sleep/monotonic/perf_counter/time` (+ `_ns`), `threading.Condition.wait` (donc `Event`,
+modifié**. Virtualisés : `time.sleep/monotonic/perf_counter/time` (+ `_ns`), le délai des sockets UDP (`settimeout` puis
+`recvfrom`), `threading.Condition.wait` (donc `Event`,
 `Queue.get/put(timeout=)`, `Semaphore`, …), `Thread.join`. Non virtualisés : `Lock.acquire(timeout=)`, sous-processus.
 Les threads rendus exécutables ensemble sont lancés **un à la fois** dans un ordre fixe.
 
@@ -160,6 +161,7 @@ même machine.
 | `distributed` : balises 2 équipes, PAMI, station | 202 | 1 et 4 workers, 4 répétitions chacun (8 matchs) | **identique** | `8f44aac` |
 | `coord_stack`, 7 scénarios sur 8 (balises, PAMI, station, lien d'intention) | 101–103 | 1 et 4 workers (21 paires) | **identique** | `8f44aac` |
 | `coord_stack`, `net_saturated` | 101–103 | 1 et 4 workers (3 paires) | **divergent** (3/3) | `8f44aac` |
+| `coord_stack`, `net_saturated`, avec le délai UDP virtuel | 101–103 | 1 et 4 workers (3 paires) | **identique** | correctif du délai UDP |
 | `mirror-cameras` (trace physique à 20 Hz seulement) | 201–204 | 1, 2, 4, 8 workers (201, 202) ; 4 et 8 (203, 204) | **identique** | `8f44aac` |
 | `pami-validation` (trace physique à 20 Hz) | 11 | 1 et 4 workers, 10 répétitions | **identique** ; journaux de décision différents à 4 workers | `8f44aac` |
 
@@ -177,9 +179,9 @@ Le mode strict ne détecte **pas** cette variation du rendu : il garantit l'ordr
 * les **programmes Rust** ne passent pas par l'horloge virtuelle ;
 * un échantillon de graines ne prouve pas l'absence d'une autre course, plus rare : comparer avec
   `batch.divergence` avant de s'appuyer sur une répétition exacte ;
-* le scénario **`net_saturated`** (radio bridée à 16 kbit/s, débit adaptatif) diverge d'une exécution à l'autre,
-  y compris à 1 worker (deux répétitions de la graine 101) ;
-  les arrivées des rapports radio diffèrent dès ≈ 1,1 s de match, cause non identifiée.
+* `net_saturated` divergeait jusqu'au commit `8f44aac` compris : le délai `settimeout` des sockets UDP suivait le temps
+  mural, et le récepteur des balises envoyait ses rapports (qui pilotent le débit adaptatif) à des instants dépendant
+  de la machine. Le shim compte désormais ce délai en temps virtuel.
 
 ### Limites restantes
 
@@ -188,8 +190,7 @@ Le mode strict ne détecte **pas** cette variation du rendu : il garantit l'ordr
 2. **Programmes Rust** : ils restent en temps réel, l'horloge virtuelle ne les couvre pas.
 3. **Performances sur un serveur Linux physique** : **non mesurées**. Les chiffres Linux viennent d'une VM Docker arm64
    sur le même Mac ; ni serveur physique, ni x86_64 natif, ni GPU NVIDIA.
-4. **`net_saturated`** non reproductible (ci-dessus).
-5. Journaux de décision des PAMI et de la station non identiques à 4 workers, à trace physique identique.
+4. Journaux de décision des PAMI et de la station non identiques à 4 workers, à trace physique identique.
 
 ## 5. Lanceur de campagnes (`batch/`)
 
@@ -273,4 +274,3 @@ timeout/kill, interruption et reprise.
 * Horloge virtuelle pour programmes Rust.
 * Transport d'image par mémoire partagée.
 * Aucune stratégie de match n'a été modifiée.
-* Cause de la divergence de `net_saturated` non identifiée.

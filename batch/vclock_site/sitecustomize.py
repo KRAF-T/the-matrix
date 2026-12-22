@@ -58,6 +58,7 @@ def _install(addr, name):
     import itertools
     import json
     import queue
+    import select
     import socket
     import threading
     import time
@@ -79,11 +80,12 @@ def _install(addr, name):
 
     class Channel:
         """A socket a thread reads from outside the virtual clock: camera stream (tcp) or datagrams (udp)."""
-        __slots__ = ('kind', 'port', 'sock', 'timeout', 'delivered', 'blocked', 'since')
+        __slots__ = ('kind', 'port', 'sock', 'timeout', 'delivered', 'blocked', 'since', 'deadline', 'wake')
 
         def __init__(self, kind, port, sock=None, timeout=None):
             self.kind, self.port, self.sock, self.timeout = kind, port, sock, timeout
             self.delivered, self.blocked, self.since = 0, False, 0.0
+            self.deadline, self.wake = None, None     # datagram timeout, in virtual time, and how to end the wait
 
         def owes(self):
             return self.kind == 'tcp' and expected.get(self.port, 0) > self.delivered
@@ -134,8 +136,13 @@ def _install(addr, name):
     def next_wake():
         wake = None
         for rec in records.values():
-            if rec.waiting and rec.deadline is not None and (wake is None or rec.deadline < wake):
-                wake = rec.deadline
+            channel = rec.channel
+            if rec.waiting:
+                deadline = rec.deadline
+            else:
+                deadline = channel.deadline if channel is not None and channel.blocked else None
+            if deadline is not None and (wake is None or deadline < wake):
+                wake = deadline
         return wake
 
     def release_due():
@@ -143,9 +150,15 @@ def _install(addr, name):
         st['due'] = False
         due = [r for r in records.values() if r.waiting and r.waiter is not None and not r.waiter.done
                and r.deadline is not None and r.deadline <= st['T'] + 1e-12]
-        for rec in sorted(due, key=lambda r: (r.deadline, r.seq)):
-            rec.waiter.done = True        # timed out (not notified)
-            pending.append(rec.waiter)
+        expired = [(rec.deadline, rec.seq, rec.waiter) for rec in due]
+        for rec in records.values():
+            ch = rec.channel
+            if ch is not None and ch.blocked and ch.deadline is not None and ch.deadline <= st['T'] + 1e-12:
+                expired.append((ch.deadline, rec.seq, DatagramTimeout(rec, ch)))
+                ch.deadline = None
+        for _, _, waiter in sorted(expired, key=lambda item: item[:2]):
+            waiter.done = True            # timed out (not notified)
+            pending.append(waiter)
         for rec in sorted(records.values(), key=lambda r: r.seq):
             ch = rec.channel
             if (ch is not None and ch.kind == 'tcp' and ch.blocked and ch.timeout is not None
@@ -248,6 +261,24 @@ def _install(addr, name):
             rec = self.rec
             rec.waiting, rec.deadline, rec.waiter = False, None, None
             self.lock.release()
+
+    class DatagramTimeout:
+        """A datagram wait whose virtual deadline has passed: queued like a sleeper, so threads still run one at
+        a time."""
+        def __init__(self, rec, channel):
+            self.rec, self.channel, self.done = rec, channel, False
+
+        def resume(self):                      # caller holds reg
+            if self.rec.channel is self.channel and self.channel.blocked:     # else a datagram got there first
+                self.channel.blocked = False
+                self.channel.wake.send(b'x')
+
+    def wake_pair():
+        pair = getattr(local, 'wake', None)
+        if pair is None:
+            pair = local.wake = socket.socketpair()
+            pair[0].setblocking(False)
+        return pair
 
     def block(rec, timeout):
         waiter = Waiter(rec)
@@ -366,6 +397,10 @@ def _install(addr, name):
                     with reg:           # server gone: never block the program on a dead clock
                         st['dead'] = True
                         for rec in list(records.values()):
+                            ch = rec.channel
+                            if ch is not None and ch.blocked and ch.wake is not None:
+                                ch.blocked = False
+                                ch.wake.send(b'x')
                             if rec.waiter is not None and not rec.waiter.done:
                                 rec.waiter.done = True
                                 rec.waiter.resume()
@@ -437,19 +472,38 @@ def _install(addr, name):
                     udp_rx[self.getsockname()[1]] += 1
             return result
         port = self.getsockname()[1]
+        timeout = self.gettimeout()
+        channel = Channel('udp', port)
+        if timeout is not None and not st['dead']:
+            # The socket's own timeout runs on the wall clock: wait for the datagram here, against a virtual deadline.
+            wake_read, channel.wake = wake_pair()
         with reg:
-            rec.channel = Channel('udp', port)
-            rec.channel.blocked = True
+            rec.channel = channel
+            channel.blocked = True
+            if channel.wake is not None:
+                channel.deadline = st['T'] + timeout
             report()
         received = False
         try:
+            if channel.wake is not None:
+                readable = select.select([self, wake_read], [], [])[0]
+                with reg:
+                    channel.deadline = None
+                    try:
+                        wake_read.recv(64)
+                    except BlockingIOError:
+                        pass
+                if self not in readable:
+                    if st['dead']:
+                        return real_recvfrom(self, *args)
+                    raise socket.timeout('timed out')
             result = real_recvfrom(self, *args)
             received = True
             return result
         finally:
             with reg:
-                if rec.channel is not None:
-                    rec.channel.blocked = False
+                channel.blocked = False
+                channel.deadline = None
                 if received:
                     udp_rx[port] += 1
                     st['reported'] = None
