@@ -155,3 +155,88 @@ Règles dérivées des mesures ci-dessus (matchs par heure ≈ cœurs × 3600 / 
 * Pour la recherche (balayages de paramètres sans caméra) : horloge virtuelle, un worker par cœur.
 * Pour des campagnes avec caméras : temps réel, `render_main: false`, un worker par cœur ; analyser en distribution
   (au moins 10 à 30 matchs par scénario), pas en répétition exacte.
+
+## 7. Coût CPU et GPU, match complet à caméras, 1 / 2 / 4 / 8 workers
+
+Décembre 2026, stratégie « pile entière » en miroir, scénario nominal, vue principale non dessinée
+(`render_main: false`), graines 201–208. Commit `ff42734`. Les mesures antérieures des sections 1 à 6 sont
+antérieures à deux corrections (la vue principale était redessinée à 30 Hz quand la configuration avait
+`dashboard_hz` ; attente murale des images) et ne se comparent pas directement.
+
+Reproduire : `python -m batch.scaling batch/campaigns/mirror-cameras.json --out runs/s --profiles virtual_noview
+realtime_noview --min-tasks 2`, puis `python -m batch.campaign run runs/s/wN.json --out runs/s/wN --workers N`.
+
+Mac : M3 Pro, 12 cœurs, 36 Go, GPU Metal. Conteneur : même machine, VM Docker arm64, 12 vCPU, 7,7 Gio,
+llvmpipe (`LP_NUM_THREADS=2`), sans GPU. La machine n'était pas vide (charge 3 à 8, dont d'autres conteneurs dans la
+VM). Sur Mac, les deux horloges tournaient dans la même campagne.
+
+Débit = workers × 3600 / durée moyenne d'un match.
+
+| Plateforme, horloge | Workers | Matchs ok | Durée/match (s) | Matchs/h | CPU-s/match | Cœurs | RSS crête (Mo) | GPU % | Score jaune |
+|---|---|---|---|---|---|---|---|---|---|
+| Mac GPU, virtuel | 1 | 2/2 | 102 | 35 | 113 | 1,1 | 439 | 14 | 34, 42 |
+| Mac GPU, virtuel | 2 | 2/2 | 114 | 63 | 126 | 1,1 | 439 | 11 | 42, 42 |
+| Mac GPU, virtuel | 4 | 4/4 | 119 | 121 | 132 | 1,1 | 435 | 18 | 34–42 |
+| Mac GPU, virtuel | 8 | 8/8 | 182 | 158 | 181 | 1,0 | 384 | 53 | 34–42 |
+| Mac GPU, temps réel | 1 | 2/2 | 102 | 35 | 107 | 1,1 | 457 | 14 | 42, 42 |
+| Mac GPU, temps réel | 2 | 2/2 | 102 | 71 | 112 | 1,1 | 467 | 15 | 34, 42 |
+| Mac GPU, temps réel | 4 | 4/4 | 103 | 140 | 121 | 1,2 | 463 | 33 | 34–42 |
+| Mac GPU, temps réel | 8 | 8/8 | 110 | 262 | 128 | 1,2 | 599 | 70 | **0–21, un 42** |
+| llvmpipe, virtuel | 1 | 1/1 | 586 | 6,1 | 1148 | 2,0 | 588 | – | 42 |
+| llvmpipe, virtuel | 2 | 2/2 | 597 | 12 | 1155 | 1,9 | 602 | – | 34, 42 |
+| llvmpipe, virtuel | 4 | 4/4 | 735 | 20 | 1401 | 1,9 | 592 | – | 34–42 |
+| llvmpipe, virtuel | 8 | 8/8 | 1261 | 23 | 1707 | 1,4 | 578 | – | 34–42 |
+| llvmpipe, temps réel | 1 | 1/1 | 547 | (invalide) | 1081 | 2,0 | 556 | – | **5** |
+| llvmpipe, temps réel | 2 | 2/2 | 577 | (invalide) | 1138 | 2,0 | 557 | – | **5** |
+| llvmpipe, temps réel | 4 | 4/4 | 724 | (invalide) | 1410 | 1,9 | 552 | – | **5** |
+| llvmpipe, temps réel | 8 | **1/8** | 549 | (invalide) | – | – | 549 | – | **5** |
+
+GPU % est mesuré pour toute la machine, pas par match.
+
+Lecture :
+
+* **Le temps réel en parallèle n'est pas fidèle au-delà d'un certain nombre de workers** : à 8 sur le Mac le facteur
+  temps réel reste à 0,91 mais les scores s'effondrent. Le facteur temps réel seul ne suffit donc pas à valider une
+  campagne. Jusqu'à 4 workers, les scores restent dans la plage du cas à 1 worker (peu d'échantillons).
+* **En virtuel les scores restent dans la même plage jusqu'à 8 workers**, au prix d'une durée plus longue. Les traces,
+  elles, ne sont pas identiques (voir SIMULATION-BATCH-SCALE 4.4).
+* **llvmpipe coûte environ 10 fois plus de CPU** par match que le Mac avec GPU, et n'est utilisable qu'en virtuel. En
+  temps réel les matchs se terminent mais avec 5 points : le résultat ne vaut rien. À 8 workers, 7 matchs sur 8
+  échouent (Godot ne répond pas au superviseur en 2 s).
+* Dimensionnement indicatif, à confirmer sur la machine cible : llvmpipe, virtuel, 4 workers pour 12 vCPU
+  (≈ 20 matchs/h) ; aller à 8 n'ajoute que 15 % de débit.
+
+## 8. Balises, PAMI et station en parallèle
+
+`batch/campaigns/distributed.json`, 2 workers, Mac : 4/4 matchs ok, ports et répertoires distincts. Temps réel : ≈106 s
+par match (facteur 0,93–0,94), virtuel : ≈243 s (0,41). Les deux répétitions virtuelles diffèrent (18-6 et 23-18).
+
+## 9. Campagne sur le code de match final (`coord_stack`, graines 101–110)
+
+`batch/campaigns/final-match.json` : les huit scénarios du banc MATCH-COORDINATION-001 (balises des deux équipes,
+PAMI, station, lien d'intention), 10 graines jamais utilisées par ce banc, horloge virtuelle, Mac, 4 workers.
+
+**Code exécuté** : merge local, non poussé, de cette branche (`ff42734`) et de `match-coordination-001` (`0d440f8`,
+PR 21 **non fusionnée** dans `main` au moment de la mesure). La campagne ne tourne pas sans ce banc :
+
+```bash
+git merge origin/match-coordination-001      # conflit dans match_supervisor.py : garder les deux côtés, child_env en dernier
+python -m batch.campaign run batch/campaigns/final-match.json --out runs/final --workers 4
+```
+
+80/80 matchs terminés, 0 pas forcé, ≈ 261 s par match.
+
+| Scénario | Matchs | Score jaune moyen | Écart-type | Min–max | Score bleu moyen |
+|---|---|---|---|---|---|
+| `idle` | 10/10 | 51,0 | 2,0 | 47–52 | 10,0 |
+| `mirror` | 10/10 | 44,5 | 2,5 | 42–47 | 42,0 |
+| `blocker` | 10/10 | 38,2 | 2,4 | 31–39 | 0,0 |
+| `net_saturated` | 10/10 | 47,8 | 4,6 | 39–52 | 10,0 |
+| `net_interrupted` | 10/10 | 51,0 | 2,0 | 47–52 | 10,0 |
+| `slip` | 10/10 | 28,0 | 6,2 | 16–36 | 10,0 |
+| `manip_fail` | 10/10 | 48,1 | 4,9 | 39–52 | 10,0 |
+| `beacon_loss` | 10/10 | 47,9 | 6,1 | 31–52 | 10,0 |
+
+Répétition de la graine 101 (8 scénarios, même charge) : **7 traces physiques identiques sur 8**, scores identiques
+sur 8 ; `mirror` diverge. Ce n'est pas une preuve de reproductibilité (une seule répétition, même machine, même charge).
+Ces scores ne se comparent pas à ceux du rapport de coordination, mesurés en temps réel.

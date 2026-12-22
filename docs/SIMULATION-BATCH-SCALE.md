@@ -12,10 +12,11 @@ identité bit à bit entre plateformes.
 | Besoin | Livré | Statut |
 |---|---|---|
 | Lancer N matchs en parallèle, isolés | `python -m batch.campaign run` (`batch/`) | mesuré sur macOS (M3 Pro) |
-| Horloge virtuelle (pas physique fixe) | `--virtual-clock` Godot + shim Python (`batch/vclock*.py`) | trace physique identique **sans caméra** (même machine) ; **non reproductible avec caméras** et plus lente que le temps réel (4.4) |
+| Horloge virtuelle (pas physique fixe) | `--virtual-clock` Godot + shim Python (`batch/vclock*.py`) | trace physique identique **sans caméra** (même machine) ; **pas reproductible avec caméras** (4.4) |
+| Balises distribuées, PAMI et station dans le lanceur | section `beacons` des campagnes | mesuré sur macOS, ports et répertoires par match |
 | Mode headless sans rendu caméra | profil `headless: true` (`--headless`) | mesuré |
-| Mode headless **avec** rendu caméra réel | profil `headless: false`, `render_main: false`, `display: xvfb` | mesuré sur macOS (Metal) ; llvmpipe **non mesuré** |
-| Image Docker Linux | `docker/Dockerfile`, `docker/entrypoint.sh` | **non construite** (démon Docker arrêté) |
+| Mode headless **avec** rendu caméra réel | profil `headless: false`, `render_main: false`, `display: xvfb` | mesuré sur macOS (Metal) et dans le conteneur Linux (llvmpipe) |
+| Image Docker Linux | `docker/Dockerfile`, `docker/entrypoint.sh` | construite et exécutée en arm64 (VM Docker Desktop) ; amd64 et serveur physique **non testés** |
 | Rapports comparatifs | `python -m batch.analyze report/compare/csv` | mesuré |
 
 ## 2. Audit et sources de non-déterminisme
@@ -36,7 +37,7 @@ Sources de non-déterminisme identifiées (D1–D9) et traitement :
 | D2 | Nombre de ticks physiques avant le départ (chute/repos des pierres) dépend du temps réel | hash des pierres différent dès t=0,03 s | `--vclock-settle-ticks` (480 ticks fixes) |
 | D3 | Le serveur physique Godot continuait à avancer pendant l'attente du verrou | pierres en avance sur le temps simulé | `PhysicsServer3D.set_active(false)` hors pas accordé |
 | D4 | Threads réveillés au même instant virtuel (course à l'ordonnanceur OS) | boucles `n`/`pose_t` différents au même instant | shim : exécution **un thread à la fois**, ordre fixe |
-| D5 | Images caméra poussées en TCP à l'heure murale | une image vue à l'époque E ou E+1 | **atténué, non éliminé** : Godot n'acquitte le pas qu'après envoi complet ; le shim ne déclare pas le processus au repos tant que des octets sont lisibles ; heuristique `settle_wall_s` |
+| D5 | Images caméra poussées en TCP à l'heure murale | une image vue à l'époque E ou E+1 | acquittement explicite (4.2) : Godot annonce le nombre de paquets écrits par port, le programme n'est au repos qu'après les avoir consommés |
 | D6 | Commandes envoyées avant l'octroi, pas encore lues par le bridge | commande appliquée à un tick ou au suivant | l'octroi n'est appliqué qu'après 3 frames de traitement |
 | D6b | Tirages aléatoires radio PAMI dans l'ordre d'arrivée des requêtes de deux processus | pertes/gigue attribuées à d'autres messages | envois radio triés (temps, émetteur) au tick suivant (horloge virtuelle seulement) |
 | D7 | Randomisation des hash Python (ordre des `set`) | ordre de décision | `PYTHONHASHSEED=0` sous horloge virtuelle |
@@ -69,7 +70,7 @@ Comparaison des options de rendu demandées :
 | Option | Utilisable | Mesuré ici |
 |---|---|---|
 | GPU + écran virtuel | oui (`RENDER_MODE=display`) | non (pas de GPU Linux) ; macOS Metal : oui |
-| CPU Mesa llvmpipe | oui (`RENDER_MODE=cpu`, `xvfb-run`) | **non mesuré** |
+| CPU Mesa llvmpipe | oui (`RENDER_MODE=cpu`, `xvfb-run`) | oui, en conteneur arm64 |
 | SubViewports seuls, sans vue principale ni tableau de bord | oui (`render_main: false`) | oui |
 | Acquisition aux seuls instants du planificateur | déjà le cas | coût par image dans `perf.jsonl` |
 
@@ -93,39 +94,44 @@ tourne à la vitesse du calcul.
 
 Injecté par `PYTHONPATH` uniquement si `MATRIX_VCLOCK_ADDR` est défini. Le code des programmes de match **n'est pas
 modifié**. Virtualisés : `time.sleep/monotonic/perf_counter/time` (+ `_ns`), `threading.Condition.wait` (donc `Event`,
-`Queue.get/put(timeout=)`, `Semaphore`, …), `Thread.join`. Non virtualisés : timeouts de sockets, `Lock.acquire(timeout=)`,
-sous-processus ; une lecture socket bloquante compte comme « en cours ».
+`Queue.get/put(timeout=)`, `Semaphore`, …), `Thread.join`. Non virtualisés : `Lock.acquire(timeout=)`, sous-processus.
+Les threads rendus exécutables ensemble sont lancés **un à la fois** dans un ordre fixe.
 
-Dans un processus, les threads rendus exécutables ensemble sont lancés **un à la fois** dans l'ordre
-(échéance, ordre de création) ; un nouveau thread s'exécute avant son créateur ; les réveils provoqués par un thread
-d'E/S (lecteur de caméra) passent en dernier.
+**Acquittement des images** (remplace l'ancienne attente murale `settle_wall_s`) :
+
+1. avec chaque instant, Godot indique combien de paquets il a écrits sur chaque port caméra (`camera_sent`) ; il ne
+   répond au `grant` qu'après écriture complète et lecteur authentifié ;
+2. `camera_stream.frames` (seul point de lecture, SDK et balises compris) acquitte un paquet quand l'appelant l'a
+   consommé ; le processus n'exécute aucune échéance du nouvel instant tant qu'il lui en manque ;
+3. les datagrammes UDP des balises sont comptés à l'envoi et à la réception ; le temps n'avance pas tant que le
+   destinataire ne les a pas lus.
+
+Un délai de sécurité de 10 s reste côté Godot ; s'il est atteint, le pas est compté dans `forced_steps` (0 dans toutes
+les campagnes mesurées). Les horodatages d'acquisition des capteurs et `clock_sync` suivent l'horloge virtuelle.
+Les lectures caméra gardent leurs timeouts, comptés en temps simulé. Avant le départ du match, les programmes sont
+libérés un par un.
 
 ### 4.3 Limites connues
 
-1. **Python uniquement.** Les programmes Rust restent en temps réel (`spec.validate` refuse un profil `virtual` avec
-   un programme non Python).
-2. Un thread qui se bloque sur un verrou réel détenu par un thread endormi en temps virtuel attend le timeout mural
-   du pas (jamais observé avec le SDK).
-3. `settle_wall_s` est une heuristique murale (octets d'image encore en vol).
-4. Pas d'identité entre plateformes (D9).
-5. Incompatible avec `observation_path` et `dashboard`.
-6. Plus lent que le temps réel quand les caméras sont rendues (0,68 contre 0,97, voir benchmark) : les barrières sont séquentielles.
-7. Option `virtual_clock.ordered` (processus libérés un par un) : expérimentale, ~12 % plus lente, n'a pas amélioré les journaux.
+1. **Python uniquement.** Les programmes Rust restent en temps réel.
+2. Un thread qui se bloque sur un verrou réel détenu par un thread endormi en temps virtuel attend le timeout du pas.
+3. Le temps de calcul des balises est nul en virtuel (seul `processing.extra_ms` est modélisé) : latence de
+   perception plus favorable qu'en réel.
+4. En ordre forcé (balises), un datagramme peut être horodaté à l'arrivée avec l'instant précédent (≤ 1 pas).
+5. Pas d'identité entre plateformes (D9). Incompatible avec `observation_path` et `dashboard`.
 
 ### 4.4 Ce qui est démontré et ce qui ne l'est pas
 
-* **Sans caméra** (PAMI + station + robot inerte) : **trace physique identique** (hash des poses, pierres, collisions,
-  20 Hz) sur **toutes** les répétitions de l'horloge virtuelle (10 × 2 scénarios × 1/2/4/8 workers, 80 matchs, 0 écart
-  de position), contre 8 à 10 traces distinctes sur 10 en temps réel (écart PAMI jusqu'à 62 mm). Les **journaux de
-  décision** ne sont en revanche identiques que dans 5 à 9 essais sur 10 : un décalage d'un à deux ticks de la première
-  ligne de journal d'un PAMI survient dans une partie des essais ; cause non élucidée (libérer les processus un par un,
-  `virtual_clock.ordered`, ne l'a pas supprimé).
-* **Avec caméras** (pile complète, deux équipes) : **non reproductible** (3 traces distinctes sur 3 répétitions, première
-  divergence de 0,75 s à ~40 s, écarts de position jusqu'à ~1,4 m). La référence en temps réel ne l'est pas non plus
-  (3 traces sur 3). Les corrections apportées ont éliminé des causes réelles (messages perdus dans le shim, course
-  commande/octroi, ordre des tirages radio) mais pas la cause restante, probablement l'arrivée des images et
-  échantillons par rapport à la barrière. Les campagnes avec caméras s'analysent en distribution (moyenne, dispersion),
-  pas en répétition exacte ; et l'horloge virtuelle y est plus lente que le temps réel (0,68 contre 0,97).
+* **Sans caméra** (PAMI + station + robot inerte) : trace physique identique sur 80 matchs (mesure de la première
+  livraison).
+* **Avec caméras : pas de reproductibilité complète.** À charge constante et faible, 3 répétitions miroir puis 2
+  répétitions avec balises, PAMI et station ont donné des traces et journaux de décision identiques. **Sous charge
+  différente, non** : sur les mêmes graines rejouées à 1, 2, 4 et 8 workers, le Mac donne jusqu'à 2 traces différentes
+  par graine et le conteneur llvmpipe une trace différente à chaque exécution ; deux matchs distribués lancés en
+  parallèle diffèrent aussi (scores 18-6 et 23-18). La divergence commence presque toujours à 0,75 s (premier
+  mouvement), par des écarts de l'ordre de 1e-7 m qui s'amplifient. **Cause non élucidée.**
+* Les campagnes avec caméras s'analysent donc en distribution, pas en répétition exacte.
+* L'horloge virtuelle conserve les scores quand la machine est chargée, contrairement au temps réel (benchmark).
 
 ## 5. Lanceur de campagnes (`batch/`)
 
@@ -141,7 +147,12 @@ Fichier de campagne (JSON) : `strategies` (programmes des deux équipes, PAMI, s
 configuration : radio, dynamique, lidar…), `profiles` (section 3), `seeds`, `repeats`, `limits`. Chaque combinaison
 produit une tâche `scénario__stratégie__profil__seed__répétition`.
 
-Isolation par match : bloc de 32 ports par worker (`--port-base`, défaut 20000), répertoire propre
+Balises : une section `beacons` (campagne ou stratégie, surchargée par le scénario) reçoit par match ses ports caméra
+et radio, son répertoire et une graine radio dérivée de la graine du match (voir `batch/campaigns/distributed.json`).
+`builder` permet de réutiliser le constructeur de configuration d'un banc existant (`batch/campaigns/final-match.json`).
+`python -m batch.scaling` écrit une campagne par nombre de workers.
+
+Isolation par match : bloc de 64 ports par worker (`--port-base`, défaut 20000), répertoire propre
 (`matches/<tâche>/`), jetons et nonces uniques par lancement (déjà fournis par `match_supervisor.py`), variable
 `MATRIX_RUN_ID`, sessions de processus séparées. Les SDK Python et Rust lisent `MATRIX_COMMAND_PORT` /
 `MATRIX_CAMERA_PORT` (seulement si `MATRIX_TEAM` correspond), donc les programmes des équipes n'ont pas besoin de
@@ -168,11 +179,10 @@ docker run --rm -v "$PWD/runs:/runs" -e RENDER_MODE=cpu -e LP_NUM_THREADS=2 euro
   run batch/campaigns/pami-validation.json --out /runs/x --workers 4
 ```
 
-**Statut : écrit, non construit, non exécuté** (le démon Docker n'était pas lancé sur la machine de développement et un
-build télécharge l'image de base, les paquets apt et l'archive Godot). Les sommes SHA-512 sont à relever dans
-`SHA512-SUMS.txt` de la release Godot 4.7.1 puis à figer dans `docker/godot.sha512`. Avec llvmpipe, garder
-`workers × LP_NUM_THREADS ≤ CPU alloués`. Chemin GPU : `RENDER_MODE=display` avec un serveur X accéléré — non testé.
-Test CPU-only, GPU Linux et macOS local demandés : **seul macOS a été exécuté**.
+**Statut : construit et exécuté en arm64** dans la VM Linux de Docker Desktop (Mesa 25.2.8 llvmpipe, sans GPU). Les
+sommes SHA-512 de Godot 4.7.1 sont figées dans `docker/godot.sha512`. La variante amd64, un serveur physique et le
+chemin GPU (`RENDER_MODE=display`) n'ont **pas** été testés. Avec llvmpipe, garder `workers × LP_NUM_THREADS ≤ CPU`, ne
+pas utiliser le temps réel (le simulateur n'y atteint que 0,18 fois le temps réel) et allonger `match_timeout_wall_s`.
 
 ## 7. Leviers de coût
 
@@ -200,8 +210,9 @@ timeout/kill, interruption et reprise.
 
 ## 9. Ce qui n'a pas été fait
 
-* Image Docker non construite ; GPU Linux, llvmpipe et serveur CPU Linux non mesurés.
-* Reproductibilité exacte avec caméras (section 4.4).
+* GPU Linux, amd64 et serveur physique non mesurés.
+* Reproductibilité exacte avec caméras (4.4).
 * Horloge virtuelle pour programmes Rust.
 * Transport d'image par mémoire partagée.
-* Aucune stratégie de match n'a été modifiée ; rien dans MATCH-COORDINATION-001 ni les expériences mécaniques.
+* Aucune stratégie de match n'a été modifiée. La campagne sur le code de match final utilise la branche
+  MATCH-COORDINATION-001 (PR 21, non fusionnée) via un merge local non poussé.
