@@ -16,12 +16,18 @@ the supervisor launches them today (argument arrays), with a few placeholders fo
       "limits": {"match_timeout_wall_s": 400, "max_rss_mb": 8000}
     }
 
+A campaign may instead name a ``builder`` ("module:function"), called as ``function(strategy, scenario, seed, out)`` and
+returning the path of a supervisor configuration, as the match benches of the repository do
+(``examples.match_coordination.matrix:build``). The scenarios and strategies are then only names passed to it; the
+runner keeps the clock, rendering and isolation: it moves every port, output directory and log into the match directory.
+
 Placeholders in strategy commands and in profile ``supervisor`` / ``godot_args`` values: ``{run_dir}``, ``{log_dir}``,
 ``{seed}``, ``{team}`` (strategy commands only), ``{python}``.
 """
 from __future__ import annotations
 
 import copy
+import importlib
 import itertools
 import json
 import os
@@ -66,7 +72,8 @@ def validate(campaign):
     for key in ('strategies', 'scenarios', 'profiles'):
         if not isinstance(campaign.get(key), dict) or not campaign[key]:
             raise ValueError(f'campaign needs a non-empty "{key}" object')
-    for name, strategy in campaign['strategies'].items():
+    built = 'builder' in campaign
+    for name, strategy in ({} if built else campaign['strategies']).items():
         for team in ('yellow', 'blue'):
             command = strategy.get(team)
             if team == 'blue' and strategy.get('mode', 'dual') != 'dual':
@@ -86,7 +93,7 @@ def validate(campaign):
         for profile_name, profile in campaign['profiles'].items():
             if profile.get('clock') == 'virtual' and any(
                     not (os.path.basename(c[0]).startswith('python') or c[0].endswith('/python') or c[0].endswith('python3'))
-                    for c in (strategy.get('yellow'), strategy.get('blue')) if c):
+                    for c in (strategy.get('yellow'), strategy.get('blue')) if c and not built):
                 raise ValueError(f'profile {profile_name} uses the virtual clock, which only supports Python programs '
                                  f'(strategy {name} launches a different executable)')
 
@@ -189,6 +196,57 @@ def controller_env(profile, clock, fields, task):
     return env
 
 
+def _build_external(task, campaign, run_dir, ports, fields):
+    """A bench's own configuration, isolated: its ports, output paths and seeds of the radio replaced."""
+    module, _, function = campaign['builder'].partition(':')
+    bench = run_dir / 'bench'
+    path = getattr(importlib.import_module(module), function)(task.strategy, task.scenario, task.seed, bench)
+    config = json.loads(Path(path).read_text(encoding='utf-8'))
+    profile = campaign['profiles'][task.profile]
+    sensor_file = Path(config['sensor_config'])
+    sensors = json.loads(sensor_file.read_text(encoding='utf-8'))
+    if isinstance(sensors['simulation'].get('pami'), dict):
+        sensors['simulation']['pami'].update(base_port=ports['pami_base'], station_command_port=ports['station_command'],
+                                             station_camera_port=ports['station_camera'])
+    sensor_file.write_text(json.dumps(sensors, indent=1), encoding='utf-8')
+    config.update(command_port=ports['command'], camera_port=ports['camera'], supervisor_port=ports['supervisor'])
+    if config.get('beacons'):
+        config['beacons'].update(base_port=ports['beacon_cameras'], udp_base_port=ports['beacon_udp'],
+                                 out_dir=str(run_dir / 'beacons'))
+    if config.get('intent'):
+        config['intent_port'] = ports['beacon_udp'] + 17
+    return _finish(config, task, campaign, profile, run_dir, fields)
+
+
+def _finish(config, task, campaign, profile, run_dir, fields):
+    """Profile settings that apply to every configuration: clock, rendering, traces, environment."""
+    limits = campaign.get('limits', {})
+    clock = profile.get('clock', 'realtime')
+    godot_args = ['--physics-trace={}:every={}'.format(run_dir / 'physics_trace.jsonl', int(profile.get('trace_every', 6)))]
+    if profile.get('perf_log'):
+        godot_args.append('--perf-log=' + str(run_dir / 'perf.jsonl'))
+    if profile.get('render_main') is False:
+        godot_args.append('--render-main=0')
+    if profile.get('evaluation', config.get('mode', 'dual') == 'dual'):
+        godot_args.append('--evaluation')
+    config['godot_args'] = godot_args + _fill(profile.get('godot_args', []), fields)
+    config['godot'] = campaign.get('godot', 'godot')
+    config['env'] = {**config.get('env', {}), **controller_env(profile, clock, fields, task)}
+    config['headless'] = bool(profile.get('headless', False))
+    config['startup_timeout_wall_s'] = limits.get('startup_timeout_wall_s', 90)
+    config['match_timeout_wall_s'] = limits.get('match_timeout_wall_s', 400)
+    if profile.get('engine_args'):
+        config['engine_args'] = profile['engine_args']
+    elif not config['headless']:
+        config['engine_args'] = ['--disable-vsync']
+    if profile.get('godot_env'):
+        config['godot_env'] = _fill(profile['godot_env'], fields)
+    if clock == 'virtual':
+        config['virtual_clock'] = {'trace': str(run_dir / 'clock_trace.jsonl'), **profile.get('virtual_clock', {})}
+    config.update(_fill(profile.get('supervisor', {}), fields))
+    return config
+
+
 def build(task, campaign, run_dir: Path, ports):
     """Write the sensor configuration of this match and return its supervisor configuration (a dict)."""
     profile = campaign['profiles'][task.profile]
@@ -198,6 +256,9 @@ def build(task, campaign, run_dir: Path, ports):
     log_dir = run_dir / 'logs'
     log_dir.mkdir(parents=True, exist_ok=True)
     fields = {'run_dir': str(run_dir), 'log_dir': str(log_dir), 'seed': task.seed, 'python': sys.executable}
+
+    if 'builder' in campaign:
+        return _build_external(task, campaign, run_dir, ports, fields)
 
     sensor_path = scenario.get('sensor_config', strategy.get('sensor_config', campaign.get('sensor_config')))
     if sensor_path is None:
@@ -253,6 +314,9 @@ def build(task, campaign, run_dir: Path, ports):
         config['pamis'] = _fill(strategy['pamis'], fields)
     if 'station' in strategy:
         config['station'] = _fill(strategy['station'], fields)
+    if strategy.get('intent'):            # robot -> station link (MATCH-COORDINATION-001): one UDP port per match
+        config['intent'] = True
+        config['intent_port'] = ports['beacon_udp'] + 17
     beacons = scenario_beacons(campaign, strategy, scenario)
     if beacons:
         if headless:

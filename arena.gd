@@ -2094,7 +2094,9 @@ func _process(_delta: float) -> void:
 ## dashboard_hz > 0: draw the main window only when due. The decision is taken in _process, before this
 ## iteration's draw. Camera captures do not depend on it (forced draws).
 func gate_window_draw() -> void:
-	if dashboard_hz <= 0.0 or DisplayServer.get_name() == "headless":
+	# render_main=false wins over a configured dashboard rate: the main window is then never drawn.
+	if dashboard_hz <= 0.0 or DisplayServer.get_name() == "headless" \
+			or (not render_main and "--dashboard" not in OS.get_cmdline_user_args()):
 		return
 	var now := Time.get_ticks_usec()
 	var due := now >= next_window_draw_us

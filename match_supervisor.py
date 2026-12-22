@@ -277,7 +277,10 @@ def run(config):
                 raise RuntimeError(f'simulator exited during startup ({simulator.returncode})')
             try:
                 sock = socket.create_connection(('127.0.0.1', supervisor_port), timeout=.5)
-                sock.settimeout(35 if lossless_nonvisual or lossless_cameras else 2)
+                if vclock_config is not None:      # a grant replies once its images are rendered: slow on a software GPU
+                    sock.settimeout(float(vclock_config.get('step_timeout_wall_s', 20.0)) + 10.0)
+                else:
+                    sock.settimeout(35 if lossless_nonvisual or lossless_cameras else 2)
                 break
             except OSError:
                 if time.monotonic() >= deadline:

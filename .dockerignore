@@ -8,4 +8,6 @@ __pycache__
 .DS_Store
 sdk/rust/target
 docs/robot-design-exploration-001
-hardware_lab
+results
+**/target
+*.tar

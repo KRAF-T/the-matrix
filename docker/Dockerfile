@@ -48,10 +48,14 @@ RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r /tmp/requir
 
 COPY . /opt/eurobot-sim
 # Import the project once so that no run ever has to (and every run starts from the same imported cache).
+# Godot exits 0 even when a script does not parse (a file missing from the build context): check the log, then
+# load the main scene's script for real.
 RUN godot --headless --path . --editor --import --quit >/tmp/import.log 2>&1 || { cat /tmp/import.log; exit 1; }
+RUN timeout 120 godot --headless --path . --quit-after 5 >>/tmp/import.log 2>&1; \
+    ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script" /tmp/import.log
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh && useradd -m -u 1000 sim && chown -R sim /opt/eurobot-sim
+RUN chmod +x /usr/local/bin/entrypoint.sh && useradd -m -u 10001 sim && mkdir -p /runs && chown -R sim /opt/eurobot-sim /runs
 USER sim
 # Results go to a volume: docker run -v "$PWD/runs:/runs" ...
 VOLUME ["/runs"]
