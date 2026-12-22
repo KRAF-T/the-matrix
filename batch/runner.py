@@ -158,6 +158,7 @@ def run_match(task, campaign, out_dir: Path, slot: int, port_base: int, stop_eve
             preexec = lambda: os.nice(int(limits['nice']))        # noqa: E731
         env = os.environ.copy()
         env['PYTHONUNBUFFERED'] = '1'
+        env['MATRIX_REPORT_RUSAGE'] = '1'          # CPU accounting line (match_supervisor.py)
         out, err = open(run_dir / 'supervisor.out', 'w'), open(run_dir / 'supervisor.err', 'w')
         t0 = time.monotonic()
         proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=out, stderr=err, start_new_session=True,

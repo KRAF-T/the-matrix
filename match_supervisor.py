@@ -510,9 +510,11 @@ def main():
         return 1
     finally:
         # CPU used by the simulator and the controllers (children waited for by _stop), for resource accounting.
-        import resource
-        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
-        print(json.dumps({'event': 'rusage', 'user_s': usage.ru_utime, 'sys_s': usage.ru_stime}), flush=True)
+        # Only on request (the batch runner): otherwise the last line of stdout stays the final match state.
+        if os.environ.get('MATRIX_REPORT_RUSAGE') == '1':
+            import resource
+            usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+            print(json.dumps({'event': 'rusage', 'user_s': usage.ru_utime, 'sys_s': usage.ru_stime}), flush=True)
     return 0
 
 

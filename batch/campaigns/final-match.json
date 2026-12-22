@@ -1,12 +1,12 @@
 {
   "name": "final-match",
-  "description": "Final match code (MATCH-COORDINATION-001, coord_stack) in its eight validation scenarios, on new seeds. Needs examples/match_coordination (PR 21).",
+  "description": "Final match code (MATCH-COORDINATION-001, coord_stack) in its eight validation scenarios, on new seeds. Uses examples/match_coordination.",
   "godot": "godot",
   "builder": "examples.match_coordination.matrix:build",
   "strategies": {"coord_stack": {}},
   "scenarios": {"idle": {}, "mirror": {}, "blocker": {}, "net_saturated": {}, "net_interrupted": {}, "slip": {},
                 "manip_fail": {}, "beacon_loss": {}},
-  "profiles": {"virtual_noview": {"clock": "virtual", "headless": false, "render_main": false, "controller_threads": 1,
+  "profiles": {"virtual_noview": {"clock": "virtual", "headless": false, "render_main": false, "controller_threads": 1, "tick_log": true,
                                   "fidelity": "reference sensors, virtual clock, main view not drawn"}},
   "seeds": [101, 102, 103, 104, 105, 106, 107, 108, 109, 110],
   "limits": {"match_timeout_wall_s": 1800, "startup_timeout_wall_s": 180}

@@ -1,7 +1,7 @@
 .godot/
 /captures/
 /__pycache__/
-/.venv/
+/.venv
 .DS_Store
 
 __pycache__/
