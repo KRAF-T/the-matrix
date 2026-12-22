@@ -214,10 +214,14 @@ def run_match(task, campaign, out_dir: Path, slot: int, port_base: int, stop_eve
                            'score_detail': {t: {k: v for k, v in d.items() if k != 'zones'} for t, d in detail.items()}})
         if info['virtual_clock']:
             vc = info['virtual_clock']
-            result['virtual_clock'] = {k: vc[k] for k in ('steps', 'forced_steps', 'wall_grant_s', 'wall_barrier_s', 'late')
+            result['virtual_clock'] = {k: vc[k] for k in ('steps', 'strict', 'forced_steps', 'wall_grant_s', 'wall_barrier_s', 'late')
                                        if k in vc}
+        vc = result.get('virtual_clock') or {}
         if reason:
             result['status'] = reason
+        elif vc.get('strict') and vc.get('forced_steps'):
+            result['status'] = 'invalid'
+            result['error'] = [f"strict virtual clock: {vc['forced_steps']} forced synchronisation barrier(s)"]
         elif proc.returncode == 0 and end and result['end_reason'] == 'duration_elapsed':
             result['status'] = 'ok'
         else:
@@ -231,6 +235,11 @@ def run_match(task, campaign, out_dir: Path, slot: int, port_base: int, stop_eve
             with open(trace, 'rb') as src, gzip.open(str(trace) + '.gz', 'wb', compresslevel=6) as dst:
                 shutil.copyfileobj(src, dst)
             trace.unlink()
+        ticks = run_dir / 'tick_log.jsonl'
+        if ticks.exists():
+            with open(ticks, 'rb') as src, gzip.open(str(ticks) + '.gz', 'wb', compresslevel=6) as dst:
+                shutil.copyfileobj(src, dst)
+            ticks.unlink()
         perf = perf_summary(run_dir / 'perf.jsonl')
         if perf:
             result['perf'] = perf

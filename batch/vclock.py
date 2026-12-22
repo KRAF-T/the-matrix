@@ -246,7 +246,7 @@ class ClockDriver:
     """Runs the steps. ``request(action, **kw)`` is the supervisor's RPC to Godot."""
 
     def __init__(self, server, request, tick_hz, *, max_step_s=0.1, step_timeout_wall_s=20.0,
-                 trace_path=None, ordered=False):
+                 trace_path=None, ordered=False, strict=False):
         if tick_hz <= 0:
             raise ValueError('tick_hz must be positive')
         self.server, self.request = server, request
@@ -254,6 +254,7 @@ class ClockDriver:
         self.max_step_s = max(self.dt, float(max_step_s))
         self.timeout = float(step_timeout_wall_s)
         self.ordered = bool(ordered)
+        self.strict = bool(strict)
         self.t0 = None                 # virtual time at which the match started (simulated time 0)
         self.next_wake = None
         self.steps = 0
@@ -269,8 +270,13 @@ class ClockDriver:
         return T_START + n * self.dt
 
     def initial_barrier(self):
-        """After every process connected: let each of them run until its first sleep."""
-        complete, self.next_wake = self.server.advance_ordered(self.server.T, self.timeout)
+        """After every process connected: let each of them run until its first sleep.
+
+        All at once, never one at a time: a "start" request is only answered when both teams have sent theirs
+        (match_bridge.gd), so a program released alone would wait for one that is not running.
+        """
+        self.server.broadcast(self.server.T)
+        complete, self.next_wake = self.server.wait_quiescent(self.timeout)
         if not complete:
             self.forced += 1
 
@@ -292,15 +298,16 @@ class ClockDriver:
                 self.forced += 1
         else:
             state = self.request('status', now_s=round(target, 9))
+        if state.get('start_hold_timeout'):
+            self.forced += 1
         if state['lifecycle'] == 'ended':
             return state
         now = time.monotonic()
         self.wall_grant += now - mark
         mark = now
         expect = state.get('camera_sent', {})
-        # Until the match starts the programs always run one at a time: which of two "ready" requests the simulator
-        # serves first would otherwise decide the instant at which each program sees the start.
-        if self.ordered or self.t0 is None:
+        # Before the start they run together, for the same reason as in ``initial_barrier``.
+        if self.ordered and self.t0 is not None:
             complete, self.next_wake = server.advance_ordered(target, self.timeout, expect)
         else:
             server.broadcast(target, expect)
@@ -315,8 +322,18 @@ class ClockDriver:
                                          'complete': complete}, separators=(',', ':')) + '\n')
         return state
 
+    def violation(self):
+        """In strict mode, why the run is invalid (a synchronisation barrier was forced), else None.
+
+        A forced barrier means the wall clock decided what happened: the match may look normal and still depend on
+        the load of the machine."""
+        if not self.strict or not self.forced:
+            return None
+        return (f'strict virtual clock: {self.forced} forced synchronisation barrier(s), '
+                f'first {json.dumps(self.server.late[:1]) if self.server.late else "camera flush or start hold"}')
+
     def summary(self):
-        return {'steps': self.steps, 'forced_steps': self.forced, 'late': self.server.late[:20],
+        return {'steps': self.steps, 'strict': self.strict, 'forced_steps': self.forced, 'late': self.server.late[:20],
                 'wall_s': round(time.monotonic() - self.started_wall, 3),
                 'wall_grant_s': round(self.wall_grant, 3), 'wall_barrier_s': round(self.wall_barrier, 3)}
 

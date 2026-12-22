@@ -269,5 +269,7 @@ func status_reply() -> Dictionary:
 	if arena.vclock_enabled:
 		reply["camera_sent"] = arena.camera_sent()
 		reply["camera_flush_timeout"] = grant_flush_timed_out
+		reply["start_hold_timeout"] = arena.vclock_start_hold_expired
+		arena.vclock_start_hold_expired = false
 		grant_flush_timed_out = false
 	return reply

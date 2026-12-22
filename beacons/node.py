@@ -10,7 +10,10 @@ It reproduces separately:
 * acquisition rate   : the camera rate is set in the simulator (``simulation.cameras.<id>.hz``); ``acquisition_hz``
                        can decimate further on the beacon;
 * processing time    : measured on this machine, optionally scaled / increased to emulate a slower computer
-                       (``processing.time_scale``, ``processing.extra_ms``) — an assumption, not a Pi benchmark;
+                       (``processing.time_scale``, ``processing.extra_ms``) — an assumption, not a Pi benchmark.
+                       ``processing.model`` replaces the measurement by a stated cost that depends only on the image
+                       and on a seed (see ``modelled_ms``). Under the virtual clock, where work takes no time, the
+                       model is always used (``DEFAULT_MODEL`` when the configuration gives none);
 * publication rate   : ``publish_hz`` (periodic batches, heartbeat even with no observation) or ``on_result``;
 * beacon outages     : ``outages`` windows (match clock) during which the computer neither analyses nor publishes;
 * view occlusions    : ``occlusions`` windows during which part of the image is masked (the beacon keeps
@@ -22,8 +25,10 @@ Raw frames can be kept locally (``record_raw``) for diagnosis; the robot never n
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import random
 import secrets
 import signal
 import socket
@@ -75,6 +80,25 @@ class NodeConfig:
         if unknown:
             raise ValueError(f"unknown beacon node keys: {sorted(unknown)}")
         return cls(**(data or {}))
+
+
+# Calibrated on the development Mac (median 13.5 ms for a 1920x1080 image, decoding included, see
+# docs/validation/DISTRIBUTED-PERCEPTION-001.md). It is a placeholder for the beacon computer, not a Pi measurement.
+DEFAULT_MODEL = {"fixed_ms": 2.0, "per_megapixel_ms": 5.5, "jitter_ms": 0.0, "seed": 0}
+
+
+def modelled_ms(model, megapixels, beacon_id, sequence):
+    """Processing time of one image: a function of its size, the beacon and the frame number only, never of the
+    host. The jitter is drawn from a generator seeded with (seed, beacon, sequence)."""
+    unknown = set(model) - set(DEFAULT_MODEL)
+    if unknown:
+        raise ValueError(f"unknown processing model keys: {sorted(unknown)}")
+    m = {**DEFAULT_MODEL, **model}
+    ms = float(m["fixed_ms"]) + float(m["per_megapixel_ms"]) * megapixels
+    if m["jitter_ms"]:
+        key = hashlib.sha256(f"{m['seed']}:{beacon_id}:{sequence}".encode()).digest()
+        ms += random.Random(key).gauss(0.0, float(m["jitter_ms"]))
+    return max(0.0, ms)
 
 
 ADAPTIVE_DEFAULTS = {"enabled": False, "min_hz": 2.0, "max_hz": 20.0, "step_hz": 1.0, "max_loss": 0.05,
@@ -197,6 +221,11 @@ class BeaconNode:
                                        max_reprojection_px=config.max_reprojection_px, camera_id=camera_id,
                                        robot_method=config.robot_method, detection=config.detection,
                                        coverage=coverage_cfg)
+        proc = config.processing or {}
+        self.model = proc.get("model")
+        if self.model is None and os.environ.get("MATRIX_VCLOCK_ADDR"):
+            self.model = dict(DEFAULT_MODEL)
+        self.megapixels = calibration.width * calibration.height / 1e6
         self.camera = LatestFrame(camera_port, token, raw_dir, config.record_raw.get("every_n", 1))
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.reports = None
@@ -209,7 +238,7 @@ class BeaconNode:
         self.proc_ms = []
         self.stats = {"batches": 0, "bytes_sent": 0, "observations": 0, "valid": 0, "send_errors": 0,
                       "outage_skipped": 0, "decimated": 0, "processed": 0, "coalesced": 0, "dropped_budget": 0,
-                      "reports": 0, "reboots": 0, "down_skipped": 0, "boots": []}
+                      "reports": 0, "reboots": 0, "down_skipped": 0, "model_overruns": 0, "boots": []}
         self.down_until = None
         self.done_reboots = set()
         self.stop = threading.Event()
@@ -293,7 +322,11 @@ class BeaconNode:
                                                   occlusion_mask(region) if occ else None, region)
         measured = time.perf_counter() - t0
         proc = self.cfg.processing or {}
-        emulated = measured * float(proc.get("time_scale", 1.0)) + float(proc.get("extra_ms", 0.0)) / 1000.0
+        base = measured if self.model is None else modelled_ms(
+            self.model, self.megapixels, self.beacon_id, frame.camera_sequences[self.camera_id]) / 1000.0
+        emulated = base * float(proc.get("time_scale", 1.0)) + float(proc.get("extra_ms", 0.0)) / 1000.0
+        if self.model is not None and measured > emulated:
+            self.stats["model_overruns"] += 1          # real time only: the host is slower than the modelled computer
         if emulated > measured:
             time.sleep(emulated - measured)
         ms = 1000.0 * emulated
@@ -441,7 +474,7 @@ class BeaconNode:
                 "rejected_unconfirmed": self.pipeline.rejected_unconfirmed,
                 "adaptive": {"final_hz": round(self.adaptive.hz, 2), "history": self.adaptive.history[-200:]}
                 if self.adaptive.enabled else None,
-                "config": self.cfg.__dict__}
+                "processing_model": self.model, "config": self.cfg.__dict__}
 
 
 def _addr(text):

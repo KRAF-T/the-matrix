@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PORT_STRIDE = 64          # ports reserved per worker slot: command(2), camera(2+3), supervisor, PAMI, station, beacons
 
 PROFILE_KEYS = {'clock', 'headless', 'render_main', 'cameras', 'display', 'engine_args', 'godot_args', 'godot_env', 'env',
-                'sensor_overlay', 'virtual_clock', 'supervisor', 'fidelity', 'description', 'evaluation', 'trace_every', 'perf_log', 'controller_threads', 'hashseed'}
+                'sensor_overlay', 'virtual_clock', 'supervisor', 'fidelity', 'description', 'evaluation', 'trace_every', 'tick_log', 'perf_log', 'controller_threads', 'hashseed'}
 LIMIT_KEYS = {'match_timeout_wall_s', 'startup_timeout_wall_s', 'task_timeout_wall_s', 'max_rss_mb', 'cpus_per_match',
               'nice', 'sample_interval_s'}
 
@@ -223,6 +223,8 @@ def _finish(config, task, campaign, profile, run_dir, fields):
     limits = campaign.get('limits', {})
     clock = profile.get('clock', 'realtime')
     godot_args = ['--physics-trace={}:every={}'.format(run_dir / 'physics_trace.jsonl', int(profile.get('trace_every', 6)))]
+    if profile.get('tick_log'):
+        godot_args.append('--tick-log={}'.format(run_dir / 'tick_log.jsonl'))
     if profile.get('perf_log'):
         godot_args.append('--perf-log=' + str(run_dir / 'perf.jsonl'))
     if profile.get('render_main') is False:
@@ -242,7 +244,9 @@ def _finish(config, task, campaign, profile, run_dir, fields):
     if profile.get('godot_env'):
         config['godot_env'] = _fill(profile['godot_env'], fields)
     if clock == 'virtual':
-        config['virtual_clock'] = {'trace': str(run_dir / 'clock_trace.jsonl'), **profile.get('virtual_clock', {})}
+        # Campaigns are strict unless the profile says otherwise: a forced barrier invalidates the match.
+        config['virtual_clock'] = {'trace': str(run_dir / 'clock_trace.jsonl'), 'strict': True,
+                                   **profile.get('virtual_clock', {})}
     config.update(_fill(profile.get('supervisor', {}), fields))
     return config
 
@@ -288,6 +292,8 @@ def build(task, campaign, run_dir: Path, ports):
     clock = profile.get('clock', 'realtime')
     headless = bool(profile.get('headless', False))
     godot_args = ['--physics-trace={}:every={}'.format(run_dir / 'physics_trace.jsonl', int(profile.get('trace_every', 6)))]
+    if profile.get('tick_log'):
+        godot_args.append('--tick-log={}'.format(run_dir / 'tick_log.jsonl'))
     if profile.get('perf_log'):
         godot_args.append('--perf-log=' + str(run_dir / 'perf.jsonl'))
     if profile.get('render_main') is False:
@@ -334,6 +340,8 @@ def build(task, campaign, run_dir: Path, ports):
     if profile.get('godot_env'):
         config['godot_env'] = _fill(profile['godot_env'], fields)
     if clock == 'virtual':
-        config['virtual_clock'] = {'trace': str(run_dir / 'clock_trace.jsonl'), **profile.get('virtual_clock', {})}
+        # Campaigns are strict unless the profile says otherwise: a forced barrier invalidates the match.
+        config['virtual_clock'] = {'trace': str(run_dir / 'clock_trace.jsonl'), 'strict': True,
+                                   **profile.get('virtual_clock', {})}
     config.update(_fill(profile.get('supervisor', {}), fields))
     return config

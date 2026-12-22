@@ -241,6 +241,7 @@ var next_window_draw_us := 0
 var vclock_enabled := false
 var vclock_grant_s := 0.0
 var vclock_waiting := false
+var vclock_start_hold_expired := false
 
 
 func camera_streams() -> Array:
@@ -294,6 +295,8 @@ var render_main := true
 ## runs agree line for line exactly when their physics agrees to that precision.
 var trace_file: FileAccess = null
 var trace_every := 6
+const TickLog := preload("res://tick_log.gd")
+var tick_log: TickLog = null
 
 
 func configure_loop_timing(settings: Dictionary) -> bool:
@@ -317,6 +320,11 @@ func configure_loop_timing(settings: Dictionary) -> bool:
 				push_error("Cannot open the physics trace file")
 				return false
 			trace_every = maxi(1, int(spec[1])) if spec.size() > 1 else 6
+		elif arg.begins_with("--tick-log="):
+			tick_log = TickLog.new()
+			if not tick_log.open(arg.trim_prefix("--tick-log="), self):
+				push_error("Cannot open the tick log file")
+				return false
 		elif arg.begins_with("--vclock-settle-ticks="):
 			vclock_settle_ticks = maxi(0, int(arg.trim_prefix("--vclock-settle-ticks=")))
 		elif arg.begins_with("--vclock-command-latency="):
@@ -1777,6 +1785,8 @@ func acquire_physical_lidar(time: float) -> void:
 		if sensor_mode:
 			lidar_samples.append(delivered)
 			observe("yellow", "measurement", delivered)
+			if tick_log != null:
+				tick_log.sample("yellow", delivered)
 			if lidar_samples.size() > LIDAR_QUEUE_LIMIT:
 				lidar_samples.pop_front()
 		if lidar_display:
@@ -2217,6 +2227,8 @@ func physics_step(delta: float) -> void:
 		next_feedback_time = simulation_time + 0.1
 	if trace_file != null and match_started and not match_ended and physics_tick % trace_every == 0:
 		write_physics_trace()
+	if tick_log != null and match_started:
+		tick_log.state()
 	if evaluation_enabled:
 		evaluation_robot_velocity = (robot.global_position - previous_robot_position) / delta
 		evaluation_opponent_velocity = (other_robot.global_position - previous_opponent_position) / delta
@@ -2296,6 +2308,8 @@ func physics_step(delta: float) -> void:
 				var delivered: Dictionary = pair[0].pop_front()
 				delivered.erase("_deliver_at")
 				pair[1].append(delivered)
+				if tick_log != null:
+					tick_log.sample(pair[2], delivered)
 				observe(pair[2], "measurement", delivered)
 				if pair[1].size() > ENCODER_QUEUE_LIMIT: pair[1].pop_front()
 		if dual_robot and central_camera_owner not in ["yellow", "both", "per_team"]:
@@ -2626,6 +2640,8 @@ func acquire_other_lidar(time: float) -> void:
 		var delivered: Dictionary = other_pending_lidar.pop_front().scan
 		other_lidar_samples.append(delivered)
 		observe("blue", "measurement", delivered)
+		if tick_log != null:
+			tick_log.sample("blue", delivered)
 		if other_lidar_samples.size() > LIDAR_QUEUE_LIMIT: other_lidar_samples.pop_front()
 
 

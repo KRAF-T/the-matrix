@@ -181,9 +181,9 @@ def run(config):
     vclock_config = config.get('virtual_clock')
     if vclock_config is not None:
         if not isinstance(vclock_config, dict) or set(vclock_config) - {'max_step_s', 'step_timeout_wall_s',
-                                                                         'command_latency_s', 'trace', 'ordered'}:
+                                                                         'command_latency_s', 'trace', 'ordered', 'strict'}:
             raise ValueError('virtual_clock must be an object (max_step_s, step_timeout_wall_s, '
-                             'command_latency_s, trace, ordered)')
+                             'command_latency_s, trace, ordered, strict)')
         if config.get('observation_path') is not None or config.get('dashboard'):
             raise ValueError('virtual_clock cannot be combined with observation recording or the dashboard')
         if fixed_fps is None:
@@ -392,7 +392,8 @@ def run(config):
                                  step_timeout_wall_s=vclock_config.get('step_timeout_wall_s', 20.0),
                                  trace_path=vclock_config.get('trace'),
                                  # Several beacons feed one emulated radio: its seeded draws need a fixed arrival order.
-                                 ordered=bool(vclock_config.get('ordered', beacons is not None)))
+                                 ordered=bool(vclock_config.get('ordered', beacons is not None)),
+                                 strict=bool(vclock_config.get('strict', False)))
             clock.wait_for(list(controllers) + (beacons.process_names() if beacons is not None else []),
                            startup_timeout)
             driver.initial_barrier()
@@ -407,6 +408,10 @@ def run(config):
                 if code is not None and code != 0:
                     raise RuntimeError(f'{team} controller exited with status {code}')
             state = driver.step() if driver is not None else read_status()
+            if driver is not None and driver.violation():
+                # Stop at once and publish no score: the rest of the match could not be used.
+                print(json.dumps({'event': 'virtual_clock', **driver.summary()}), flush=True)
+                raise RuntimeError(driver.violation())
             drain_observations(drain_all=state['lifecycle'] == 'ended')
             if state['lifecycle'] != last_state:
                 print(json.dumps({'event': 'lifecycle', **state}), flush=True)

@@ -256,5 +256,27 @@ class VirtualClockTests(unittest.TestCase):
         self.assertGreaterEqual(driver._grid(T_START + 0.0123), T_START + 0.0123)
 
 
+class StrictModeTests(unittest.TestCase):
+    """A forced synchronisation barrier invalidates a strict run, whatever forced it."""
+
+    def driver(self, strict, state):
+        server = ClockServer()
+        self.addCleanup(server.close)
+        driver = ClockDriver(server, lambda action, **kw: dict(state), 120, step_timeout_wall_s=0.2, strict=strict)
+        driver.step()
+        return driver
+
+    def test_camera_flush_and_start_hold_timeouts_invalidate_a_strict_run(self):
+        for flag in ('camera_flush_timeout', 'start_hold_timeout'):
+            state = {'lifecycle': 'running', 'time': 0.0, flag: True}
+            self.assertIn('strict virtual clock', self.driver(True, state).violation())
+            tolerant = self.driver(False, state)
+            self.assertIsNone(tolerant.violation())
+            self.assertGreater(tolerant.summary()['forced_steps'], 0)
+
+    def test_a_clean_step_is_valid(self):
+        self.assertIsNone(self.driver(True, {'lifecycle': 'running', 'time': 0.0}).violation())
+
+
 if __name__ == '__main__':
     unittest.main()

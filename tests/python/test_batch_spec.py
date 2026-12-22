@@ -138,5 +138,23 @@ class AnalysisTests(unittest.TestCase):
             self.assertEqual(diff['max_dev_blue_m'], 0.0)
 
 
+class BeaconProcessingModelTests(unittest.TestCase):
+    """The beacon computer's processing time is stated, not measured on the host."""
+
+    def test_depends_on_image_beacon_and_frame_only(self):
+        from beacons.node import modelled_ms
+        model = {'fixed_ms': 2.0, 'per_megapixel_ms': 5.0, 'jitter_ms': 3.0, 'seed': 4}
+        first = [modelled_ms(model, 2.0, 'yellow-central', n) for n in range(50)]
+        self.assertEqual(first, [modelled_ms(model, 2.0, 'yellow-central', n) for n in range(50)])
+        self.assertNotEqual(first, [modelled_ms(model, 2.0, 'blue-central', n) for n in range(50)])
+        self.assertTrue(all(ms >= 0.0 for ms in first))
+        self.assertEqual(modelled_ms({'fixed_ms': 1.0, 'per_megapixel_ms': 4.0}, 2.5, 'x', 0), 11.0)
+
+    def test_unknown_key_is_refused(self):
+        from beacons.node import modelled_ms
+        with self.assertRaises(ValueError):
+            modelled_ms({'per_pixel_ms': 1.0}, 2.0, 'x', 0)
+
+
 if __name__ == '__main__':
     unittest.main()

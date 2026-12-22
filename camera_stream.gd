@@ -512,6 +512,9 @@ func collect_versioned_frame_body() -> void:
 			"schema_version": 1, "session_id": session_id,
 			"calibration_id": "sim_%s_%dx%d_v1%s" % [camera_settings.get(id, {}).get("calibration_label", id), output.size.x, output.size.y, camera_settings.get(id, {}).get("calibration_suffix", "")], "encoding": "jpeg",
 			"width": output.size.x, "height": output.size.y, "payload_size": jpeg.size()})
+		var host := get_parent()
+		if host != null and host.get("tick_log") != null:
+			host.tick_log.camera(self, descriptors.back(), jpeg)
 		if frame_tap.is_valid():
 			frame_tap.call(tap_owner, id, descriptors.back(), output)
 	if not match_session_id.is_empty():
