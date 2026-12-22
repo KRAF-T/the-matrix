@@ -31,7 +31,10 @@ var sensor_lidar_enabled := true
 var camera_mount_config: Dictionary = {}
 var camera_target_config: Dictionary = {}
 const STONE_MASS := 0.09
-const ROBOT_PUSH_FORCE := 12.0
+const ROBOT_PUSH_FORCE := 12.0 # provisional traction limit, N
+var robot_mass_kg := 6.0 # provisional; replace with a measured mass
+var other_robot_mass_kg := 6.0
+var robot_push_force_n := ROBOT_PUSH_FORCE
 const ROBOT_SPEED := 0.35
 
 const ROBOT_TURN_RATE := 1.6
@@ -422,13 +425,24 @@ func _ready() -> void:
 			drivetrain = preload("res://revd_drivetrain.gd").new()
 		if str(other_dynamics_profile.drivetrain.get("model", "")) == "revd":
 			other_drivetrain = preload("res://revd_drivetrain.gd").new()
-		drivetrain.configure(dynamics_profile.drivetrain)
-		other_drivetrain.configure(other_dynamics_profile.drivetrain)
 		encoder_settings = dynamics_profile.encoder
 		other_encoder_settings = other_dynamics_profile.encoder
 		encoder_rng.seed = int(encoder_settings.get("random_seed", int(settings.get("random_seed", 0)) + 1))
 		other_encoder_rng.seed = int(settings.get("blue_encoder_random_seed", encoder_rng.seed + 100003))
 		var physical: Dictionary = config.get("physical_provisional", {})
+		robot_mass_kg = float(physical.get("robot_mass_kg", dynamics_profile.drivetrain.get("mass_kg", 6.0)))
+		other_robot_mass_kg = float(physical.get("other_robot_mass_kg", other_dynamics_profile.drivetrain.get("mass_kg", robot_mass_kg)))
+		robot_push_force_n = float(physical.get("robot_push_force_n", ROBOT_PUSH_FORCE))
+		if not is_finite(robot_mass_kg) or robot_mass_kg <= 0.0 or not is_finite(other_robot_mass_kg) or other_robot_mass_kg <= 0.0 or not is_finite(robot_push_force_n) or robot_push_force_n <= 0.0:
+			push_error("Robot contact masses and force must be finite and positive")
+			get_tree().quit(1)
+			return
+		if str(dynamics_profile.drivetrain.get("model", "")) == "revd":
+			dynamics_profile.drivetrain["mass_kg"] = robot_mass_kg
+		if str(other_dynamics_profile.drivetrain.get("model", "")) == "revd":
+			other_dynamics_profile.drivetrain["mass_kg"] = other_robot_mass_kg
+		drivetrain.configure(dynamics_profile.drivetrain)
+		other_drivetrain.configure(other_dynamics_profile.drivetrain)
 		wheel_order = physical.get("wheel_order", CANONICAL_WHEELS)
 		var sorted_order := wheel_order.duplicate()
 		sorted_order.sort()
@@ -2452,9 +2466,174 @@ func drive_robot(delta: float) -> void:
 		wheels[i].rotation.x = fmod(wheels[i].rotation.x - wheel_speed * delta, TAU)
 
 
+## The held stone is kinematic, so a shape query alone cannot transfer momentum
+## to a free carton in its path. Apply a bounded impulse while retaining the
+## collision guard; static, frozen, sideways and overhead bodies are not pushed.
+func payload_contacts(actuator: Gripper, target: Transform3D) -> Array[Dictionary]:
+	var query := PhysicsShapeQueryParameters3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = actuator.STONE_SIZE - Vector3(0.004, 0.004, 0.004)
+	query.shape = shape
+	query.transform = target
+	query.collision_mask = 3
+	query.exclude = actuator.excluded_rids()
+	return get_world_3d().direct_space_state.intersect_shape(query, 32)
+
+
+func has_fixed_contact(contacts: Array[Dictionary]) -> bool:
+	for contact in contacts:
+		var body := contact.collider as RigidBody3D
+		if body == null or body.freeze:
+			return true
+	return false
+
+
+func is_supported_carton(payload: RigidBody3D, other: RigidBody3D) -> bool:
+	if not is_instance_valid(payload) or not is_instance_valid(other):
+		return false
+	var local := payload.to_local(other.global_position)
+	return local.y > 0.05 and local.y < 0.14 and absf(local.x) < 0.32 and absf(local.z) < 0.11
+
+
+## Approximate the inertial load of an aligned stack when its bottom is pushed.
+## This only scales a bounded impulse; it never freezes or attaches the boxes.
+func supported_contact_mass(stone: RigidBody3D) -> float:
+	var total := stone.mass
+	var base := stone
+	var visited: Array[RigidBody3D] = [stone]
+	for _layer in range(2):
+		var next: RigidBody3D
+		for other in stones:
+			if not is_instance_valid(other) or other.freeze or other.collision_layer == 0 or visited.has(other):
+				continue
+			var local := base.to_local(other.global_position)
+			if absf(local.y - Gripper.STONE_SIZE.y) < 0.015 and absf(local.x) < 0.02 and absf(local.z) < 0.02 \
+					and absf(base.global_basis.x.dot(other.global_basis.x)) > 0.99:
+				next = other
+				break
+		if next == null:
+			break
+		total += next.mass
+		visited.append(next)
+		base = next
+	return total
+
+
+## Inelastic normal impulse using reduced mass, bounded by the provisional traction.
+## The robot remains kinematic: this approximates the transfer, not full recoil.
+func contact_impulse(robot_mass: float, load_mass: float, deficit: float, delta: float, count: int = 1) -> float:
+	if robot_mass <= 0.0 or load_mass <= 0.0 or delta <= 0.0 or count <= 0:
+		return 0.0
+	var reduced_mass := robot_mass * load_mass / (robot_mass + load_mass)
+	return minf(robot_push_force_n * delta / count, reduced_mass * maxf(0.0, deficit))
+
+
+func push_payload_blockers(actuator: Gripper, target: Transform3D, motion: Vector3, delta: float, mass: float = -1.0) -> bool:
+	if motion.length_squared() < 0.000000001 or not is_instance_valid(actuator.held):
+		return false
+	var direction := motion.normalized()
+	var bodies: Array[RigidBody3D] = []
+	for contact in payload_contacts(actuator, target):
+		var other := contact.collider as RigidBody3D
+		if other == null or other.freeze or bodies.has(other) or is_supported_carton(actuator.held, other):
+			continue
+		var offset := other.global_position - actuator.held.global_position
+		if Vector3(offset.x, 0, offset.z).dot(direction) <= 0.02:
+			continue
+		bodies.append(other)
+	var moving := false
+	for other in bodies:
+		var along := other.linear_velocity.dot(direction)
+		moving = moving or along > maxf(0.001, 0.1 * motion.length() / delta)
+		var deficit := maxf(0.0, motion.length() / delta - along)
+		var impulse := contact_impulse(robot_mass_kg if mass <= 0.0 else mass, supported_contact_mass(other), deficit, delta, bodies.size())
+		other.apply_central_impulse(direction * impulse)
+	return moving
+
+
+## The collision query stops rotation but does not itself push dynamic bodies.
+## Transfer a bounded tangential impulse and keep the query as the guard.
+func push_rotation_blockers(contacts: Array[Dictionary], pivot: Vector3, turn_rate: float, delta: float, payload: RigidBody3D = null, mass: float = -1.0) -> bool:
+	var bodies: Array[RigidBody3D] = []
+	for contact in contacts:
+		var other := contact.collider as RigidBody3D
+		if other == null or other.freeze or bodies.has(other):
+			continue
+		# An upper carton already resting on the payload is a load, not a
+		# separate obstacle to which we may add an artificial push.
+		if is_supported_carton(payload, other):
+			continue
+		bodies.append(other)
+	var moving := false
+	for other in bodies:
+		var lever := other.global_position - pivot
+		lever.y = 0.0
+		if lever.length_squared() < 0.000001:
+			continue
+		var tangent := Vector3.UP.cross(lever).normalized() * signf(turn_rate)
+		var target_speed := absf(turn_rate) * lever.length()
+		var along := other.linear_velocity.dot(tangent)
+		moving = moving or along > maxf(0.001, 0.1 * target_speed)
+		var deficit := maxf(0.0, target_speed - along)
+		var impulse := contact_impulse(robot_mass_kg if mass <= 0.0 else mass, supported_contact_mass(other), deficit, delta, bodies.size())
+		other.apply_central_impulse(tangent * impulse)
+	return moving
+
+
+## The kinematic test and the node transform can be out of sync at high tick
+## rates. Check candidate poses against fixed bodies before applying motion.
+func robot_fixed_overlap_at(body: CharacterBody3D, actuator: Gripper, candidate: Transform3D) -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.collision_mask = body.collision_mask
+	query.exclude = actuator.excluded_rids()
+	for child in body.get_children():
+		if child is CollisionShape3D and not child.disabled:
+			query.shape = child.shape
+			query.transform = candidate * child.transform
+			if has_fixed_contact(get_world_3d().direct_space_state.intersect_shape(query, 32)):
+				return true
+	return false
+
+
+func limit_static_axis(body: CharacterBody3D, actuator: Gripper, motion: Vector3) -> Vector3:
+	# Preserve the existing recovery behavior if a scenario starts overlapped.
+	if motion.length_squared() < 0.000000001 or robot_fixed_overlap_at(body, actuator, body.global_transform):
+		return motion
+	var candidate := body.global_transform
+	candidate.origin += motion
+	if not robot_fixed_overlap_at(body, actuator, candidate):
+		return motion
+	var low := 0.0
+	var high := 1.0
+	for _i in range(8):
+		var mid := (low + high) / 2.0
+		candidate = body.global_transform
+		candidate.origin += motion * mid
+		if robot_fixed_overlap_at(body, actuator, candidate):
+			high = mid
+		else:
+			low = mid
+	return motion * low
+
+
+## If the diagonal is stopped by a fixed obstacle, preserve safe tangential
+## motion instead of scaling both components to almost zero at every tick.
+func limit_static_motion(body: CharacterBody3D, actuator: Gripper, motion: Vector3) -> Vector3:
+	var best := limit_static_axis(body, actuator, motion)
+	if best.length_squared() >= motion.length_squared() * 0.999999:
+		return best
+	for axis_motion in [Vector3(motion.x, 0.0, 0.0), Vector3(0.0, 0.0, motion.z)]:
+		var candidate := limit_static_axis(body, actuator, axis_motion)
+		if candidate.dot(motion) > best.dot(motion):
+			best = candidate
+	return best
+
+
 func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: Vector3, delta: float) -> void:
+	var contact_mass := robot_mass_kg if body == robot else other_robot_mass_kg
 	var start_position := body.global_position
 	var rotation_blocked := false
+	var rotation_blocker_moving := false
 	if command.z != 0.0:
 		var shape_query := PhysicsShapeQueryParameters3D.new()
 		var candidate := body.global_transform.rotated_local(Vector3.UP, command.z * delta)
@@ -2467,18 +2646,30 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 			if child is CollisionShape3D and not child.disabled:
 				shape_query.shape = child.shape
 				shape_query.transform = candidate * child.transform
-				if not get_world_3d().direct_space_state.intersect_shape(shape_query, 1).is_empty():
+				var contacts := get_world_3d().direct_space_state.intersect_shape(shape_query, 32)
+				if not contacts.is_empty():
+					rotation_blocker_moving = push_rotation_blockers(contacts, body.global_position, command.z, delta, null, contact_mass) and not has_fixed_contact(contacts)
 					rotation_clear = false
 					break
-		if rotation_clear and (not actuator.held or actuator.payload_clear(candidate * actuator.held_relative)):
+		if rotation_clear and actuator.held and not actuator.payload_clear(candidate * actuator.held_relative):
+			var contacts := payload_contacts(actuator, candidate * actuator.held_relative)
+			rotation_blocker_moving = push_rotation_blockers(contacts, body.global_position, command.z, delta, actuator.held, contact_mass) and not has_fixed_contact(contacts)
+			rotation_clear = false
+		if rotation_clear:
 			body.global_transform = candidate
 		else:
 			rotation_blocked = true
 	var motion := (body.global_basis.x * command.x - body.global_basis.z * command.y) * delta
+	var intended_motion := motion
+	motion = limit_static_motion(body, actuator, motion)
+	var payload_blocked := false
+	var payload_moving := false
 	if actuator.held and motion.length_squared() > 0.000000001:
 		var payload_target := body.global_transform * actuator.held_relative
 		payload_target.origin += motion
 		if not actuator.payload_clear(payload_target):
+			payload_blocked = true
+			payload_moving = push_payload_blockers(actuator, payload_target, motion, delta, contact_mass) and not has_fixed_contact(payload_contacts(actuator, payload_target))
 			motion = Vector3.ZERO
 			actuator.status = "déplacement bloqué"
 	var collision := body.move_and_collide(motion, true)
@@ -2496,8 +2687,8 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 			push.y = 0.0
 			if push.length_squared() > 0.01:
 				push = push.normalized()
-				var speed_deficit := maxf(0.0, 3.0 * motion.length() / delta - stone.linear_velocity.dot(push))
-				var impulse := minf(ROBOT_PUSH_FORCE * delta, stone.mass * speed_deficit)
+				var speed_deficit := maxf(0.0, maxf(0.0, motion.dot(push) / delta) - stone.linear_velocity.dot(push))
+				var impulse := contact_impulse(contact_mass, supported_contact_mass(stone), speed_deficit, delta)
 				stone.apply_central_impulse(push * impulse)
 		var normal := collision.get_normal()
 		normal.y = 0.0
@@ -2511,9 +2702,9 @@ func move_robot_body(body: CharacterBody3D, actuator: Gripper, model, command: V
 		body.position += motion
 	body.position.y = 0.0
 	if sensor_mode:
-		var intended_distance := motion.length()
-		var progress := (body.global_position - start_position).dot(motion) / (intended_distance * intended_distance) if intended_distance > 0.000001 else 1.0
-		var obstruction := (intended_distance > 0.000001 and progress < float(model.config.get("collision_blocked_fraction", 0.5))) or (rotation_blocked and intended_distance <= 0.000001)
+		var intended_distance := intended_motion.length()
+		var progress := (body.global_position - start_position).dot(intended_motion) / (intended_distance * intended_distance) if intended_distance > 0.000001 else 1.0
+		var obstruction := (intended_distance > 0.000001 and progress < float(model.config.get("collision_blocked_fraction", 0.5)) and not (payload_blocked and payload_moving)) or (rotation_blocked and not rotation_blocker_moving and intended_distance <= 0.000001)
 		model.resolve_obstruction(obstruction, delta)
 		if model.has_method("observe_body_velocity") and delta > 0.0:
 			# Le modèle d'efforts garde sa propre vitesse : on lui rend celle que les collisions ont laissée.
@@ -2694,8 +2885,8 @@ func update_other_robot(time: float) -> void:
 		push.y = 0.0
 		if push.length_squared() > 0.01:
 			push = push.normalized()
-			var deficit := maxf(0.0, ROBOT_SPEED * 3.0 - stone.linear_velocity.dot(push))
-			stone.apply_central_impulse(push * minf(ROBOT_PUSH_FORCE * get_physics_process_delta_time(), stone.mass * deficit))
+			var deficit := maxf(0.0, maxf(0.0, motion.dot(push) / get_physics_process_delta_time()) - stone.linear_velocity.dot(push))
+			stone.apply_central_impulse(push * contact_impulse(other_robot_mass_kg, supported_contact_mass(stone), deficit, get_physics_process_delta_time()))
 	body.position.y = 0.0
 
 

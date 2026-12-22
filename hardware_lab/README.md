@@ -165,3 +165,25 @@ La comparaison en match utilise `hardware_lab/range_series.py` : télémètre mo
 Chaque série conserve ses sources, son manifeste, ses journaux et les scores partiels ; `report_range_series.py DOSSIER` génère un rapport. `resume_series.py DOSSIER` conserve les essais interrompus séparément et reprend les cas manquants. Les séries emploient des serveurs locaux et une fenêtre Godot graphique et prennent au moins 100 secondes par match. La configuration `range_beacon_match.json` active en outre le recalage existant par caméra centrale ; cette activation est une hypothèse expérimentale, pas une preuve d'amélioration sous stress. Les séries et résolutions utilisées doivent être vérifiées dans leurs manifestes respectifs.
 
 Pour le recalage sous stress, `range_beacon_dual_match.json` active les caméras centrale et latérale à 1280 × 720, 5 Hz (`range_beacon_dual_sensors.json`). L’estimateur conserve ses contrôles d’innovation ; les journaux distinguent détections, rejets de balise et corrections effectivement acceptées. Dans les six matchs de validation, une prise a été confirmée mais la pile est arrivée hors de la zone prévue : il s’agit d’une piste expérimentale et non d’un réglage validé pour le match. Voir `results/rapport-deux-cameras-stress.md`. Les configurations et sources exactes utilisées pour les séries sont archivées dans leurs manifestes, avant l’ajout des fichiers de lancement autonomes.
+
+
+## Contact des cartons et masse du robot
+
+Le contact utilise une masse robot configurable (6 kg par défaut) et une force maximale configurable (12 N par défaut), toutes deux provisoires. Le robot reste cinématique : le transfert d'impulsion ne simule pas intégralement son recul. Les cartons restent libres sauf celui tenu par la pince expérimentale. Le détail des hypothèses et des résultats figure dans [le rapport](v2_results/rapport-masse-contact-001.md).
+
+Après un nouveau clonage, importer les ressources une première fois avec `godot --headless --editor --path . --quit`. Les essais de contact se lancent ensuite sans rendu graphique :
+
+```sh
+.venv/bin/python hardware_lab/run_carton_push_checks.py --out /tmp/essai-poussee-carton
+.venv/bin/python hardware_lab/run_carton_push_matrix.py --out /tmp/matrice-poussee-carton
+```
+
+`hardware_lab/godot_jolt.py` lance Jolt via une configuration temporaire, sans modifier `project.godot`. Le canal de vérité terrain est réservé au superviseur et activé seulement avec `--evaluation --evaluation-carton-trace`.
+
+Pour reproduire un match autonome avec une nouvelle graine, sans chemins propres à une machine :
+
+```sh
+.venv/bin/python hardware_lab/run_carton_match.py --out /tmp/match-carton --profile nominal --seed 6
+```
+
+Le dossier de sortie ne doit pas déjà exister. Ajouter `--realtime` pour éviter l'accélération du temps simulé. Le résultat peut échouer à l'acquisition ; les journaux sont conservés pour analyse.
