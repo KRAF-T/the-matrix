@@ -12,3 +12,6 @@ __pycache__/
 
 # batch campaign outputs (SIMULATION-BATCH-SCALE-001)
 results/
+
+# Godot turns every CSV it sees into .translation resources
+*.translation
